@@ -1,21 +1,24 @@
-# Android / Gradle
-.gradle/
+# Native builds
+build/
 **/build/
-local.properties
+cmake-build-*/
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+*.app/
+*.dmg
+*.exe
+*.msi
+*.pdb
+*.dSYM/
+.vs/
 .idea/
-*.iml
-.externalNativeBuild/
-.cxx/
-captures/
-*.apk
-*.aab
-*.jks
-*.keystore
-keystore.properties
+.DS_Store
 .env
 .env.*
-.DS_Store
-
+*.p12
+*.pfx
+*.key
 # Private audio and locally generated data
 *.mp3
 *.wav

@@ -1,14 +1,14 @@
 # 1. Visión y alcance
-Crear una cabina DJ completa de bolsillo que permita importar archivos locales autorizados, prepararlos, mezclarlos en vivo con precisión, grabar la sesión y conservar su biblioteca. La aspiración es alcanzar las capacidades centrales de VirtualDJ y evolucionar hacia una experiencia profesional optimizada para multitouch, no replicar su interfaz de escritorio ni usar su marca o recursos.
+Crear una cabina DJ completa de escritorio que permita importar archivos locales autorizados, prepararlos, mezclarlos en vivo con precisión, grabar la sesión y conservar su biblioteca. La aspiración es alcanzar las capacidades centrales de VirtualDJ y evolucionar hacia una experiencia profesional optimizada para escritorio, teclado y hardware MIDI, sin replicar su interfaz ni usar su marca o recursos.
 
-**Principio:** local-first y offline-by-default. No login, API, base de datos remota, suscripción, streaming ni permiso de Internet en la primera APK. El producto trabaja exclusivamente sobre archivos que el usuario selecciona y tiene autorización de usar. Las integraciones futuras se aíslan y no son necesarias para mezclar.
+**Principio:** local-first y offline-by-default. No login, API, base de datos remota, suscripción, streaming ni dependencia de Internet en la primera versión. El producto trabaja exclusivamente sobre archivos que el usuario selecciona y tiene autorización de usar. Las integraciones futuras se aíslan y no son necesarias para mezclar.
 
-**Target:** teléfono Android en horizontal como cabina principal, tablet para modo Pro y vertical para biblioteca/preparación y controles compactos. La app funciona también sin controlador externo.
+**Target:** macOS y Windows, escritorio y portátil, ventana redimensionable, teclado/ratón y controlador MIDI opcional. Cabina inicial 1280×800 y 1920×1080; no requiere hardware adicional.
 
 # 2. Mapa funcional completo por familias de VirtualDJ
 
 Benchmark basado en [la descripción de funcionalidades](https://virtualdj.com/products/virtualdj/features.html) y [el índice del manual](https://virtualdj.com/manuals/virtualdj.html) de VirtualDJ 2026. Se mapean las familias principales y sus controles, no cada parámetro, plugin o modelo de hardware existente. 
-Fases: **MVP** = primera APK funcional; **P1** = DJ avanzado; **P2** = profesional; **P3** = ecosistema opcional.
+Fases: **MVP** = primer MVP desktop funcional; **P1** = DJ avanzado; **P2** = profesional; **P3** = ecosistema opcional.
 
 ## A. Cabina y mezcla en vivo
 | Área | Funcionalidades propuestas | Fase |
@@ -28,7 +28,7 @@ Fases: **MVP** = primera APK funcional; **P1** = DJ avanzado; **P2** = profesion
 ## B. Biblioteca, preparación y automatización
 | Área | Funcionalidades propuestas | Fase |
 |---|---|---|
-| Archivos | Selección de pistas/carpetas con Android SAF, importación en lote, MP3, WAV PCM, AAC/M4A y FLAC verificados; escuchar preview, SD/USB compatibles, archivos no disponibles/relink | MVP |
+| Archivos | Selección de pistas/carpetas con selector de archivos/carpetas y filesystem nativos, importación en lote, MP3, WAV PCM, AAC/M4A y FLAC verificados; escuchar preview, SD/USB compatibles, archivos no disponibles/relink | MVP |
 | Biblioteca | Búsqueda por título/artista/álbum, género, BPM, key, duración, fecha, rating; filtros combinados, orden, metadatos, favoritas, tags, listas, carpetas y smart playlists | MVP/P1 |
 | Análisis | Análisis batch en segundo plano, BPM, downbeats, beatgrid, key, energía/loudness, forma de onda multirresolución, caché, prioridad para pistas cargadas, progreso y cancelación | MVP/P1 |
 | Preparación | Editor de beatgrid con BPM y primer beat manual, tempo variable, cue points/POI, editor tags, corregir análisis, historial de cambios, reclasificar sin alterar archivo original | MVP/P1 |
@@ -47,7 +47,7 @@ Fases: **MVP** = primera APK funcional; **P1** = DJ avanzado; **P2** = profesion
 | Entradas | Micrófono/line-in si hardware y permisos lo permiten, ganancia, mute, talkover, loopback explícito, protección contra feedback y meter | P2 |
 | Controladores | MIDI USB y BLE MIDI donde compatible, detección/desconexión, MIDI learn, perfiles de mapeo, feedback LED, soporte de knobs, faders, pads y jogs | P1/P2 |
 | Equipos avanzados | Mezclador externo multicanal, HID propietario mediante adaptadores certificados, DVS/timecode con hardware compatible, red Link (licencia), sincronización con iluminación DMX/OS2L | P2/P3 |
-| Motor y fiabilidad | Medición de latencia, xruns, prevención clipping, selección buffers, ahorro térmico, manejo de llamadas y salida desconectada, calibración/dispositivos soportados | MVP/P1 |
+| Motor y fiabilidad | Medición de latencia, xruns, prevención clipping, selección buffers, ahorro térmico, manejo de suspensión, cambios de dispositivo y salida desconectada, calibración/dispositivos soportados | MVP/P1 |
 
 ## D. Diferenciadores y ecosistema
 | Área | Funcionalidades propuestas | Fase |
@@ -59,6 +59,6 @@ Fases: **MVP** = primera APK funcional; **P1** = DJ avanzado; **P2** = profesion
 | Karaoke | Archivos locales de karaoke compatibles, letra sincronizada si existe en archivo autorizado, cola de participantes, tono, pantalla secundaria, música de transición | P3 |
 | Ecosistema online | Catálogos con licencias específicas, sincronización/backup nube, charts, recomendaciones sociales, solicitudes de audiencia, propinas, broadcast radio/video/podcast, colaboración remota | P3, fuera de alcance offline |
 | Control remoto | Modo controlador desde otra tablet/teléfono por red LAN, código de emparejamiento y permisos, separación del master; no requiere necesariamente servidor público | P3 |
-| Extensiones | Presets y perfiles de mapeo declarativos primero; plugins/DSP y scripting restringidos después, con análisis de seguridad y licencias; no asumir compatibilidad VST de escritorio en Android | P2/P3 |
+| Extensiones | Presets y perfiles de mapeo declarativos primero; plugins/DSP y scripting restringidos después, con análisis de seguridad y licencias; evaluar VST/AU y licencias por plataforma | P2/P3 |
 
 Referencias funcionales específicas: [stems](https://virtualdj.com/stems/), [pads](https://virtualdj.com/manuals/virtualdj/interface/decks/decksadvanced/pads.html), [forma de onda](https://virtualdj.com/manuals/virtualdj/interface/topsection/rhythmwave.html), [editor BPM](https://virtualdj.com/manuals/virtualdj/editors/bpmeditor.html), [automix](https://virtualdj.com/manuals/virtualdj/interface/browser/sideview/automix.html), [OneLibrary](https://virtualdj.com/manuals/virtualdj/interface/database/cdjexport.html), [AI Prompt](https://virtualdj.com/manuals/virtualdj/interface/database/aiprompt.html).
