@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-DESTINATION = ROOT / "build/package/Pulsos/DJ-Desktop-source.zip"
+DESTINATION = ROOT / "build/package/Ataques/DJ-Desktop-source.zip"
 FILES = (
     "AGENTS.md", "README.md", ".clang-format", ".clang-tidy", ".editorconfig", ".gitignore",
     "CMakeLists.txt", "CMakePresets.json", "cmake/Desktop.cmake", "cmake/SQLite.cmake",

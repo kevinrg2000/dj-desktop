@@ -29,7 +29,117 @@ auto signatures(double rate) -> Track
     }
     return track;
 }
+
+struct AttackResponse
+{
+    float peak{};
+    int peakFrame{}, excursions{}, lastAboveThreshold{-1};
+
+    void measure(float sample, int frame, int rate)
+    {
+        if (sample > peak)
+        {
+            peak = sample;
+            peakFrame = frame;
+        }
+        if (std::abs(sample) <= 0.1F)
+            return;
+        constexpr int kHalfMillisecondsPerSecond = 2000;
+        if (lastAboveThreshold < 0 ||
+            (frame - lastAboveThreshold) * kHalfMillisecondsPerSecond > rate)
+            ++excursions;
+        lastAboveThreshold = frame;
+    }
+};
 } // namespace
+
+TEST_CASE("Key lock preserves isolated attacks at every tested phase", "[key-attack]")
+{
+    for (const int rate : {32000, 44100, 48000})
+    {
+        auto track = blank(static_cast<std::size_t>(rate), rate);
+        for (const double speed : {0.84, 0.92, 1.0, 1.08, 1.16})
+        {
+            CAPTURE(rate, speed);
+            int missed{}, repeated{};
+            bool finite = true;
+            float minimumPeak = 1.0F, stereoError{};
+            double maximumErrorMs{};
+            for (int phase = 0; phase < 80; ++phase)
+            {
+                // Move one attack by a quarter millisecond between independent runs.
+                const auto hit = static_cast<std::size_t>(rate / 10 + phase * rate / 4000);
+                track.left[hit] = 1.0F;
+                track.right[hit] = -1.0F;
+                KeyLock lock;
+                AttackResponse left, right;
+                for (int frame = 0; frame < rate / 5; ++frame)
+                {
+                    const auto sample = lock.next(track, frame * speed, 1.0, speed, 0.0, 0.0);
+                    finite &= std::isfinite(sample.left) && std::isfinite(sample.right);
+                    stereoError = std::max(stereoError, std::abs(sample.left + sample.right));
+                    left.measure(sample.left, frame, rate);
+                    right.measure(-sample.right, frame, rate);
+                }
+                const auto expected = static_cast<double>(hit) / speed;
+                for (const auto &response : {left, right})
+                {
+                    missed += response.excursions == 0 ? 1 : 0;
+                    repeated += response.excursions > 1 ? 1 : 0;
+                    minimumPeak = std::min(minimumPeak, response.peak);
+                    maximumErrorMs = std::max(
+                        maximumErrorMs, std::abs(response.peakFrame - expected) * 1000.0 / rate);
+                }
+                track.left[hit] = track.right[hit] = 0.0F;
+            }
+            CHECK(finite);
+            CHECK(missed == 0);
+            CHECK(repeated == 0);
+            CHECK(minimumPeak >= 0.95F);
+            CHECK(maximumErrorMs <= 4.0);
+            CHECK(stereoError <= 0.000001F);
+        }
+    }
+}
+
+TEST_CASE("Key lock keeps distinct left and right attacks over a low background", "[key-attack]")
+{
+    for (const auto rate : {32000, 44100, 48000})
+    {
+        for (const auto gapMs : {2, 5, 8})
+        {
+            auto track = blank(static_cast<std::size_t>(rate / 4), rate);
+            for (std::size_t i = 0; i < track.left.size(); ++i)
+            {
+                track.left[i] = static_cast<float>((i * 17) % 127) / 2048.F - .03F;
+                track.right[i] = -track.left[i];
+            }
+            const auto first = static_cast<std::size_t>(rate * 11 / 100);
+            const auto gap = static_cast<std::size_t>(gapMs * rate / 1000);
+            track.left[first] = .9F;
+            track.right[first + gap] = -.75F;
+            for (const auto speed : {.84, 1.16})
+            {
+                CAPTURE(rate, gapMs, speed);
+                const double ratio = rate / 48000.;
+                KeyLock lock;
+                AttackResponse left, right;
+                for (int i = 0; i < 9600; ++i)
+                {
+                    const auto sample = lock.next(track, i * ratio * speed, ratio, speed, 0, 0);
+                    left.measure(sample.left, i, 48000);
+                    right.measure(-sample.right, i, 48000);
+                }
+                CHECK(left.excursions == 1);
+                CHECK(right.excursions == 1);
+                CHECK(left.peak > .4F);
+                CHECK(right.peak > .3F);
+                CHECK(std::abs((right.peakFrame - left.peakFrame) * ratio -
+                               static_cast<double>(gap)) <= 1.);
+            }
+        }
+    }
+}
 
 TEST_CASE("Key lock preserves sample spacing and anti-phase stereo through tempo changes")
 {

@@ -24,7 +24,7 @@ En la configuración MIDI de este paquete el fader usa 128 valores y centra tant
 | ±16 % | 0,302 BPM | 0,454 BPM | 0,192 BPM | 0,384 BPM |
 | ±50 % | 0,945 BPM | 1,417 BPM | 0,600 BPM | 1,200 BPM |
 
-El paso nominal es BPM de origen × amplitud total del rango / intervalos. Los botones – y + hacen bend de ±4 % mientras se mantienen pulsados. La resolución indicada es la que decodifica este programa. La capacidad de la consola y sus posibles mensajes complementarios requieren medición física.
+El paso nominal es BPM de origen × amplitud total del rango / intervalos. En la versión actual, el botón − frena un 4 % y + pasa de +0,5 % a +10 % en medio segundo. Al soltar vuelve al ajuste del fader. [Guía de tempo y reversa](USO.md). La resolución indicada es la que decodifica este programa. La capacidad de la consola y sus posibles mensajes complementarios requieren medición física.
 
 ## Incorporado en TempoFino
 

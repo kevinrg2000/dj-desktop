@@ -1,3 +1,17 @@
+# Ataques · bloqueo de tono en Mac · 27 de diciembre de 2026
+
+[App local](build/package/Ataques/DJ%20Desktop.app) · [Comparación de 21 tareas](docs/BENCHMARK.md) · [QA](build/benchmark/key/qa/report.md) · [Artefactos](build/benchmark/key/artifacts.sha256)
+
+Sobre `b5dfc69`, Key alinea los fragmentos que contienen un mismo ataque aislado en reproducción sin loop a velocidad constante. Las dos [regresiones](build/benchmark/key/red-pairs.log) pasaron de 38 aserciones fallidas a [180 correctas](build/benchmark/key/green.log). Se agregó KeyLockQualityTests.cpp para separar la medición de periodo, correlación y nivel de las regresiones de transporte. El manifiesto de QA de siete unidades tiene SHA-256 `aa1f455002ceef11349e83c063e1a5edd13bdce3ee4dbc1a1296a69a2a23ff49`.
+
+- [Release](build/benchmark/key/test-release.log) y [Debug](build/benchmark/key/test-debug.log) en macOS arm64, 3/3 suites con 373 casos del núcleo, 20 de dispositivos simulados y cabina JUCE de prueba. Formato completo y lint dirigido sin errores. [ASan/UBSan](build/benchmark/key/check-sanitizers.log) y [TSan](build/benchmark/key/check-tsan.log) pasaron 10 casos y 148.030 aserciones por ejecución. [Cobertura](build/benchmark/key/coverage.log) de KeyLock.cpp de 97,31 % de líneas y 84,51 % de ramas.
+- [Medición propia](build/benchmark/key/results.log) de dos decks y grabación en memoria en 44,1/48 kHz y 128/256/512 muestras. Peor p99 de 2,775 % antes y 2,636 % después. En otra prueba de QA bajo carga, un bloque superó su presupuesto. No se reprodujo en los dos barridos alternados de [QA](build/benchmark/key/qa/perf-summary.log). No acredita latencia física, ausencia de cortes ni calidad percibida.
+- [Paquete local](build/benchmark/key/package.log) con firma ad hoc y 16 pruebas del kit de fuentes en Mac. Se verificó que Pulsos sigue intacto. Se conservaron la sesión y la biblioteca del usuario. Pruebas con datos numéricos sin audio físico.
+
+**Pendiente.** Medir y corregir las duplicaciones que persisten en loops y al mover el tempo durante un ataque. Faltan aprobación visual para los [saltos y la cola](docs/design/saltos-cola.md), auditoría de sonido especializada, CI remota, hardware, Windows y Numark física. La rama de trabajo sigue sin integrar en main.
+
+---
+
 # Pulsos · biblioteca y mezcla en Mac · 27 de diciembre de 2026
 
 [Benchmark de 21 tareas](docs/BENCHMARK.md) · [Guía de mezcla](docs/USO.md) · [Copia y recuperación](docs/BIBLIOTECA.md#copiar-la-biblioteca-o-recuperar-una-copia) · [App local](build/package/Pulsos/DJ%20Desktop.app) · [Informe de QA](build/benchmark/copia/qa/report.md)

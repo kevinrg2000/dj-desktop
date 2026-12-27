@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
 
 namespace dj::audio::detail
 {
@@ -57,6 +58,9 @@ struct Source
 
     auto read(double frame) const noexcept -> Stereo
     {
+        // Zero-pad a shifted grain instead of repeating a boundary transient.
+        if (!loop && (frame < begin || frame >= end))
+            return {};
         const auto position = constrain(frame);
         const auto index = static_cast<std::size_t>(position);
         auto next = index + 1;
@@ -71,6 +75,75 @@ struct Source
                      static_cast<float>(position - static_cast<double>(index)));
     }
 };
+
+struct Grain
+{
+    double position, span, speed, ratio;
+};
+
+// A guard on either side of both grains keeps a short burst inside the
+// detection window throughout the overlap. Reject sustained or periodic peaks.
+auto attack(const Source &source, Grain grain) noexcept -> std::optional<double>
+{
+    constexpr double kMaxFrames = 8192.;
+    constexpr double kCrestSquared = 25.; // 5 times the local stereo RMS.
+    const auto guard = 1.5 * grain.span;
+    const auto begin = std::max(source.begin, std::floor(grain.position - guard));
+    const auto end =
+        std::min(source.end, std::ceil(grain.position + 2. * grain.speed * grain.span + guard));
+    if (end - begin > kMaxFrames || end - begin < 64.)
+        return {};
+    const auto start = static_cast<std::size_t>(begin);
+    const auto count = static_cast<std::size_t>(end - begin);
+    std::array<float, 8> peaks{};
+    double sum{};
+    float peak{};
+    std::size_t pivot{};
+    for (std::size_t bin = 0; bin < peaks.size(); ++bin)
+    {
+        const auto limit = start + (bin + 1) * count / peaks.size();
+        for (auto i = start + bin * count / peaks.size(); i < limit; ++i)
+        {
+            const auto frame = source.physical(i);
+            const auto l = source.track.left[frame], r = source.track.right[frame];
+            const auto energy = l * l + r * r;
+            sum += energy;
+            peaks[bin] = std::max(peaks[bin], energy);
+            if (energy > peak)
+            {
+                peak = energy;
+                pivot = i;
+            }
+        }
+    }
+    if (!(peak * (end - begin) > sum * kCrestSquared) ||
+        std::ranges::count_if(peaks, [peak](float e) { return e >= .25F * peak; }) > 3)
+        return {};
+    return static_cast<double>(pivot);
+}
+
+// Both grains must place the landmark on the same output sample. Near an
+// endpoint, pin that endpoint instead so the attack cannot truncate the track.
+auto attackStart(const Source &source, Grain grain) noexcept -> std::optional<double>
+{
+    if (grain.speed < .4 || grain.ratio < 1. / kMaxSampleRate)
+        return {};
+    const auto landmark = attack(source, grain);
+    if (!landmark)
+        return {};
+    auto pivot = *landmark;
+    const auto last = source.end - 1.;
+    if (pivot <= grain.span)
+        pivot = 0.;
+    else if (pivot >= last - grain.span)
+        pivot = last;
+    // EOF has to land on the last available output sample, never one past it.
+    const auto rounding = pivot == last ? 0. : .5;
+    constexpr double kSampleRoundoff = 1.e-7;
+    const auto step = grain.speed * grain.ratio;
+    const auto frames = std::floor((pivot - grain.position) / step + rounding + kSampleRoundoff);
+    return pivot - frames * grain.ratio;
+}
 
 // One shared offset preserves the stereo image, including anti-phase channels.
 // Stagger sparse probes to avoid repeatedly comparing the same phase.
@@ -151,7 +224,7 @@ auto KeyLock::next(const Track &track, double position, double ratio, double spe
 
     if (phase == hop)
     {
-        outgoing = hop == 0 ? position : source.constrain(incoming);
+        outgoing = hop == 0 ? position : (loop ? source.constrain(incoming) : incoming);
         phase = 0;
         const auto desired = std::min(track.sampleRateHz * kHopSeconds, length * 0.25);
         hop = static_cast<int>(
@@ -159,7 +232,14 @@ auto KeyLock::next(const Track &track, double position, double ratio, double spe
         const auto span = hop * ratio;
         const auto target = source.grainStart(position, speed, span);
         unityIncoming = speed == 1.0;
-        incoming = unityIncoming ? position : align(source, outgoing, target, span);
+        // A loop may contain intentional repetitions. Preserve its original grain search.
+        const auto start = !bounded && !unityIncoming
+                               ? attackStart(source, {position, span, speed, ratio})
+                               : std::nullopt;
+        if (start)
+            incoming = *start;
+        else
+            incoming = unityIncoming ? position : align(source, outgoing, target, span);
     }
 
     const auto x = static_cast<float>(phase) / static_cast<float>(hop);
