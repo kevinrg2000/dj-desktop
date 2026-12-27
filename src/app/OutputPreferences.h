@@ -1,0 +1,28 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+
+namespace dj::audio
+{
+class StereoOutput;
+struct OutputSettings;
+} // namespace dj::audio
+
+namespace dj::app
+{
+// Message thread only. A null file disables persistence for injected backends.
+class OutputPreferences final
+{
+  public:
+    explicit OutputPreferences(const juce::File &target) : file(target) {}
+    static auto location() -> juce::File;
+    [[nodiscard]] auto adaptiveEq() const -> bool;
+    [[nodiscard]] auto saveEq(bool enabled) const -> bool;
+    [[nodiscard]] auto restore(audio::StereoOutput &output) const -> juce::String;
+    [[nodiscard]] auto save(audio::StereoOutput &output, const audio::OutputSettings &choice) const
+        -> juce::String;
+
+  private:
+    juce::File file;
+};
+} // namespace dj::app

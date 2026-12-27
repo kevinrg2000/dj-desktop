@@ -1,0 +1,727 @@
+#include "../audio/devices/TestBackend.h"
+#include "SilentCabin.h"
+#include "app/LiveControls.h"
+#include "features/library/TrackBrowser.h"
+#include "infrastructure/MediaInfo.h"
+#include "infrastructure/catalog/Catalog.h"
+
+#include <algorithm>
+#include <chrono>
+#include <stdexcept>
+#include <thread>
+
+#if JUCE_MAC
+#include <CoreFoundation/CFRunLoop.h>
+#endif
+
+namespace
+{
+using dj::audio::Deck;
+using dj::audio::State;
+
+void expect(bool condition, const char *message)
+{
+    if (!condition)
+        throw std::runtime_error(message);
+}
+
+struct TestFolder
+{
+    juce::File file = juce::File::getCurrentWorkingDirectory().getNonexistentChildFile(
+        "browser-check", juce::String{});
+    TestFolder() { expect(file.createDirectory().wasOk(), "create browser fixture folder"); }
+    ~TestFolder() { file.deleteRecursively(); }
+};
+
+constexpr int kRate = 48000;
+constexpr int kFrames = 8192;
+
+void putSilentWav(const juce::File &file, int frames = kFrames)
+{
+    juce::FileOutputStream output(file);
+    expect(output.openedOk(), "open browser WAV fixture");
+    const auto bytes = frames * 2;
+    expect(output.write("RIFF", 4) && output.writeInt(bytes + 36) && output.write("WAVEfmt ", 8) &&
+               output.writeInt(16) && output.writeShort(1) && output.writeShort(1) &&
+               output.writeInt(kRate) && output.writeInt(kRate * 2) && output.writeShort(2) &&
+               output.writeShort(16) && output.write("data", 4) && output.writeInt(bytes) &&
+               output.writeRepeatedByte(0, static_cast<std::size_t>(bytes)),
+           "write silent browser fixture");
+}
+
+template <typename Component> auto childOf(dj::ui::TrackBrowser &browser) -> Component &
+{
+    for (auto *child : browser.getChildren())
+    {
+        if (auto *result = child->findChildWithID("library-results"))
+            if (auto *typed = dynamic_cast<Component *>(result))
+                return *typed;
+        if (auto *typed = dynamic_cast<Component *>(child))
+            return *typed;
+    }
+    throw std::runtime_error("browser control not found");
+}
+
+struct BrowserFixture
+{
+    std::unique_ptr<dj::audio::test::TestBackend> backend =
+        std::make_unique<dj::audio::test::TestBackend>();
+    dj::audio::test::Hardware &hardware = backend->hw;
+    dj::app::Session session{std::move(backend)};
+    dj::ui::TrackBrowser browser{session};
+
+    auto tick() -> dj::app::ViewState
+    {
+        std::array<float, 128> left{}, right{};
+        std::array<float *, 2> channels{left.data(), right.data()};
+        expect(hardware.callback != nullptr, "browser test backend open");
+        hardware.callback->audioDeviceIOCallbackWithContext(nullptr, 0, channels.data(), 2, 128,
+                                                            {});
+        const auto silent = [](float value) { return value == 0.0F; };
+        expect(std::ranges::all_of(left, silent) && std::ranges::all_of(right, silent),
+               "browser test output is silent");
+        auto view = session.poll();
+        browser.show(view);
+        return view;
+    }
+
+    void waitFor(const auto &condition, const char *message)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        do
+        {
+            if (condition(tick()))
+                return;
+            std::this_thread::yield();
+        } while (std::chrono::steady_clock::now() < deadline);
+        throw std::runtime_error(message);
+    }
+
+    void waitReady(const juce::File &file, int frames = kFrames,
+                   std::uint64_t expectedGeneration = 0, Deck deck = Deck::a)
+    {
+        const auto index = static_cast<std::size_t>(deck);
+        waitFor(
+            [&](const auto &view)
+            {
+                return view.engine.decks[index].state == State::ready &&
+                       view.engine.decks[index].durationSeconds ==
+                           static_cast<double>(frames) / kRate &&
+                       !view.tracks[index].loading &&
+                       view.tracks[index].name == file.getFileName() &&
+                       (expectedGeneration == 0 ||
+                        view.tracks[index].generation == expectedGeneration);
+            },
+            "load browser selection without starting playback");
+    }
+
+    auto manualLoad(Deck deck, const juce::File &file) -> std::uint64_t
+    {
+        const auto generation = session.load(deck, file);
+        expect(generation != 0, "manual browser fixture load accepted");
+        browser.noteManualLoad(deck, file, generation);
+        return generation;
+    }
+};
+
+void checkDockedDrag()
+{
+    struct Host final : juce::Component, juce::DragAndDropContainer
+    {
+    } host;
+    const TestFolder folder;
+    const auto file = folder.file.getChildFile("Dragged.wav");
+    const auto alternate = folder.file.getChildFile("Second.wav");
+    putSilentWav(file);
+    putSilentWav(alternate);
+    BrowserFixture test;
+    auto &browser = test.browser;
+    host.addAndMakeVisible(browser);
+    browser.setDocked(true);
+    browser.setSize(960, 185);
+    browser.openFolder(folder.file);
+    auto &table = childOf<juce::TableListBox>(browser);
+    test.waitFor([&](const auto &) { return table.getTableListBoxModel()->getNumRows() == 2; },
+                 "find docked drag fixtures");
+    juce::SparseSet<int> row;
+    row.addRange({0, 1});
+    auto &model = *table.getTableListBoxModel();
+    const auto begin = [&]
+    {
+        const auto description = model.getDragSourceDescription(row);
+        expect(!description.isVoid(), "docked row is a drag source");
+        return juce::DragAndDropTarget::SourceDetails{description, &table, {}};
+    };
+
+    auto gesture = begin();
+    expect(!browser.trackDrag(Deck::b, {gesture.description, &host, {}}, true),
+           "reject drag description from another component");
+    expect(browser.trackDrag(Deck::b, gesture, false), "preview a valid destination");
+    test.waitReady(alternate, kFrames, test.manualLoad(Deck::b, alternate), Deck::b);
+    expect(!browser.trackDrag(Deck::b, gesture, true), "drop rejects a changed deck generation");
+
+    gesture = begin();
+    const auto backup = file.getSiblingFile("Original.wav");
+    expect(file.moveFileTo(backup), "replace source after first drag check");
+    putSilentWav(file);
+    expect(!browser.trackDrag(Deck::a, gesture, true), "drop rejects a substituted file");
+    expect(test.session.loadGeneration(Deck::a) == 0, "wrong source never queues a load");
+    expect(file.deleteFile() && backup.moveFileTo(file), "restore silent drag fixture");
+
+    gesture = begin();
+    test.session.play(Deck::b);
+    expect(!browser.trackDrag(Deck::b, gesture, false), "drop preview rejects play request");
+    expect(browser.trackDrag(Deck::a, gesture, true), "drop queues the validated track");
+    expect(!browser.trackDrag(Deck::a, gesture, true), "drop consumes its description");
+    test.waitReady(file);
+}
+
+void checkHistory()
+{
+    const TestFolder local, elsewhere;
+    const auto first = local.file.getChildFile("Earlier.wav");
+    const auto mainCopy = local.file.getChildFile("Same.wav");
+    const auto otherCopy = elsewhere.file.getChildFile("Same.wav");
+    constexpr int kOtherFrames = 2 * kFrames;
+    putSilentWav(first);
+    putSilentWav(mainCopy);
+    putSilentWav(otherCopy, kOtherFrames);
+
+    BrowserFixture test;
+    auto &browser = test.browser;
+    auto &list = childOf<juce::ListBox>(browser);
+    browser.openFolder(elsewhere.file);
+    test.waitFor([&list](const auto &) { return list.getListBoxModel()->getNumRows() == 1; },
+                 "select a homonym in an explicit second folder");
+    test.waitReady(first, kFrames, test.manualLoad(Deck::a, first));
+    const auto mainGeneration = test.manualLoad(Deck::a, mainCopy);
+    test.waitReady(mainCopy, kFrames, mainGeneration);
+
+    // Both commands reach the control thread before any callback or view refresh.
+    test.session.play(Deck::a);
+    browser.load(Deck::a);
+    const auto playing = test.tick();
+    expect(playing.engine.decks[0].state == State::playing &&
+               playing.tracks[0].generation == mainGeneration,
+           "reject Play then Load in one update without replacing the playing homonym");
+    test.session.pause(Deck::a);
+    test.waitFor([](const auto &view) { return view.engine.decks[0].state == State::paused; },
+                 "pause protected deck");
+    browser.previous(Deck::a);
+    test.waitReady(first);
+
+    test.manualLoad(Deck::a, otherCopy);
+    test.session.cancel(Deck::a);
+    test.waitFor(
+        [](const auto &view)
+        { return view.engine.decks[0].state == State::empty && view.tracks[0].generation == 0; },
+        "wait for explicitly cancelled load");
+    browser.previous(Deck::a);
+    test.waitReady(mainCopy, kFrames);
+
+    test.manualLoad(Deck::a, otherCopy);
+    const auto overriding = test.session.load(Deck::a, mainCopy);
+    expect(overriding != 0, "same-name replacement accepted");
+    test.waitReady(mainCopy, kFrames, overriding);
+    browser.previous(Deck::a);
+    test.waitReady(first);
+
+    test.waitReady(mainCopy, kFrames, test.manualLoad(Deck::b, mainCopy), Deck::b);
+    test.waitReady(otherCopy, kOtherFrames, test.manualLoad(Deck::b, otherCopy), Deck::b);
+    browser.previous(Deck::b);
+    test.waitReady(mainCopy, kFrames, 0, Deck::b);
+    expect(test.tick().tracks[0].name == first.getFileName(), "deck B history leaves A unchanged");
+}
+void checkReanalysisPresentation()
+{
+    using namespace dj;
+    using library::ReanalysisState;
+    BrowserFixture test;
+    auto &browser = test.browser;
+    browser.setSize(960, 250);
+    auto &model = browser.library();
+    model.ready = true;
+    model.page.rows.resize(3);
+    model.page.total = 3;
+    model.notice = "Aviso de prueba";
+    auto &job = model.reanalysis;
+    job = {.id = 7,
+           .state = ReanalysisState::running,
+           .current = 21,
+           .currentRevision = 5,
+           .processed = 24,
+           .total = 57,
+           .rows = {{22, library::ReanalysisRowState::verified}}};
+    browser.setDocked(true);
+    auto &table = childOf<juce::TableListBox>(browser);
+    auto *rows = dynamic_cast<ui::BrowserTable *>(table.getParentComponent());
+    auto *progress = dynamic_cast<juce::Label *>(browser.findChildWithID("library-reanalysis"));
+    auto *notice = dynamic_cast<juce::Label *>(browser.findChildWithID("library-notice"));
+    expect(rows && progress && notice && progress->isVisible() && notice->isVisible(),
+           "dedicated reanalysis footer and library notice are both visible");
+    expect(progress->getText() == juce::String::fromUTF8("42 % · 24/57") &&
+               progress->getDescription().contains(juce::String::fromUTF8("Reanálisis")) &&
+               notice->getText() == "Aviso de prueba" &&
+               !notice->getBounds().intersects(progress->getBounds()),
+           "compact progress, accessible description and nonoverlapping library notice");
+    const auto footer = browser.createComponentSnapshot(browser.getLocalBounds());
+    const auto y = progress->getY() - 1;
+    expect(footer.getPixelAt(100, y) == ui::style::kDeckA &&
+               footer.getPixelAt(800, y) == ui::style::kRule &&
+               footer.getPixelAt(100, y - 1) == ui::style::kDeckA &&
+               footer.getPixelAt(100, y - 2) != ui::style::kDeckA,
+           "fraction uses a two-pixel progress line");
+    ui::BrowserRow active{.key = 1,
+                          .decks = "AB",
+                          .title = "Pista activa",
+                          .favorite = true,
+                          .trackId = 21,
+                          .trackRevision = 5};
+    ui::BrowserRow saved{.key = 2, .title = "Pista guardada", .trackId = 22};
+    ui::BrowserRow stale{.key = 3,
+                         .title = juce::String::fromUTF8("Otra revisión"),
+                         .trackId = 21,
+                         .trackRevision = 4};
+    rows->show({active, saved, stale}, false);
+    rows->setReanalysis(&job);
+    const auto paint = [&](int row, bool selected)
+    {
+        juce::Image image(juce::Image::RGB, 150, 28, true);
+        juce::Graphics graphics(image);
+        table.getTableListBoxModel()->paintRowBackground(graphics, row, 150, 28, selected);
+        return image;
+    };
+    const auto activeInk = paint(0, false);
+    const auto savedInk = paint(1, false);
+    expect(activeInk.getPixelAt(0, 12) == activeInk.getPixelAt(2, 12) &&
+               activeInk.getPixelAt(2, 12) != activeInk.getPixelAt(3, 12) &&
+               activeInk.getPixelAt(4, 12) != paint(2, false).getPixelAt(4, 12) &&
+               savedInk.getPixelAt(50, 1) != savedInk.getPixelAt(50, 2) &&
+               paint(0, true).getPixelAt(4, 12) != activeInk.getPixelAt(4, 12),
+           "current row stripe, verified border, stale revision and selected row contrast");
+    rows->select(2);
+    expect(progress->getText() == juce::String::fromUTF8("42 % · 24/57"),
+           "changing selection preserves catalog progress");
+    const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile("reanalysis-screens");
+    expect(folder.createDirectory().wasOk(), "create reanalysis screenshot folder");
+    fixture::capture(browser, folder, "reanalisis-960");
+    browser.setSize(1280, 290);
+    browser.setDocked(true);
+    expect(progress->getText().startsWith(juce::String::fromUTF8("Reanálisis")),
+           "wide footer spells out the operation");
+    fixture::capture(browser, folder, "reanalisis-1280");
+    job.state = ReanalysisState::cancelled;
+    browser.setDocked(true);
+    expect(progress->getText().contains(juce::String::fromUTF8("cancelado 42 % · 24/57")),
+           "cancellation shows actual count");
+    job.state = ReanalysisState::completed;
+    job.processed = 57;
+    job.errors = 2;
+    job.incomplete = 3;
+    browser.setDocked(true);
+    expect(progress->getText().contains(
+               juce::String::fromUTF8("100 % · 57/57 · Errores 2 · Incompletas 3")),
+           "completion shows count, errors and incomplete outcomes");
+    fixture::capture(browser, folder, "reanalisis-terminado");
+    job.processed = job.total = job.errors = job.incomplete = 0;
+    browser.setDocked(true);
+    expect(progress->getText() == "Sin pistas para reanalizar", "no percent for empty batch");
+    const TestFolder local;
+    browser.openFolder(local.file);
+    browser.setDocked(true);
+    expect(!progress->isVisible(), "temporary folder excludes catalog reanalysis indicators");
+}
+
+#if JUCE_MAC
+void flushMenuChoice()
+{
+    const auto dispatched = std::make_shared<bool>();
+    expect(juce::MessageManager::callAsync([dispatched] { *dispatched = true; }),
+           "enqueue barrier after menu completion");
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (!*dispatched && std::chrono::steady_clock::now() < until)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, .01, true);
+    expect(*dispatched, "dispatch native menu completion");
+}
+
+void secondaryClick(juce::TableListBox &table, int row, int modifiers, bool twice = false)
+{
+    auto *component = table.getComponentForRowNumber(row);
+    expect(component != nullptr, "visible JUCE table row");
+    const auto now = juce::Time::getCurrentTime();
+    constexpr juce::Point<float> where{20.F, 6.F};
+    const juce::MouseEvent event{juce::Desktop::getInstance().getMainMouseSource(),
+                                 where,
+                                 juce::ModifierKeys{modifiers},
+                                 0.F,
+                                 0.F,
+                                 0.F,
+                                 0.F,
+                                 0.F,
+                                 component,
+                                 component,
+                                 now,
+                                 where,
+                                 now,
+                                 twice ? 2 : 1,
+                                 false};
+    if (twice)
+        component->mouseDoubleClick(event);
+    else
+    {
+        component->mouseDown(event);
+        component->mouseUp(event);
+    }
+}
+
+void useTrackMenu(bool confirm, bool screenshot = false)
+{
+    auto *menu = juce::Component::getCurrentlyModalComponent();
+    expect(menu != nullptr && menu->getNumChildComponents() >= 1, "JUCE track popup visible");
+    if (screenshot)
+    {
+        const auto folder =
+            juce::File::getCurrentWorkingDirectory().getChildFile("reanalysis-screens");
+        expect(folder.createDirectory().wasOk(), "track popup screenshots folder");
+        dj::fixture::capture(*menu, folder, "reanalizar-pista-menu");
+    }
+    if (confirm)
+        expect(menu->keyPressed({juce::KeyPress::downKey, {}, 0}), "select the first popup item");
+    expect(
+        menu->keyPressed({confirm ? juce::KeyPress::returnKey : juce::KeyPress::escapeKey, {}, 0}),
+        "choose or dismiss the native track popup");
+    flushMenuChoice();
+}
+
+void checkTrackMenu()
+{
+    using namespace dj;
+    const TestFolder folder;
+    const auto first = folder.file.getChildFile("01.wav");
+    const auto second = folder.file.getChildFile("02.wav");
+    const std::filesystem::path database{
+        folder.file.getChildFile("menu.sqlite3").getFullPathName().toStdString()};
+    {
+        library::Catalog catalog(database);
+        putSilentWav(first);
+        putSilentWav(second);
+        const std::array tracks{library::inspect(first.getFullPathName().toStdString(), true),
+                                library::inspect(second.getFullPathName().toStdString(), true)};
+        expect(catalog.add({tracks.begin(), tracks.end()}) == 2, "seed contextual reanalysis");
+        for (const auto &track : tracks)
+            catalog.saveAnalysis(catalog.find(track.path).value(),
+                                 {.frames = kFrames, .rate = kRate, .bpm100 = 12000, .key = 0});
+    }
+    auto backend = std::make_unique<audio::test::TestBackend>();
+    const auto &hardware = backend->hw;
+    app::Session session(std::move(backend));
+    ui::TrackBrowser browser(session, database);
+    browser.setSize(960, 300);
+    browser.setDocked(true);
+    auto &table = childOf<juce::TableListBox>(browser);
+    auto &library = browser.library();
+    const auto wait = [&](const auto &condition, const char *failure)
+    {
+        fixture::waitFor(
+            &hardware, session,
+            [&](const auto &view)
+            {
+                browser.show(view);
+                return condition();
+            },
+            failure);
+    };
+    wait(
+        [&]
+        {
+            return table.getTableListBoxModel()->getNumRows() == 2 && !library.searching &&
+                   !library.analyzing;
+        },
+        "catalog ready for native track menu");
+    const auto prior = library.reanalysis.id;
+    const auto selected = library.page.rows[1].id;
+    table.selectRow(0);
+    secondaryClick(table, 1, juce::ModifierKeys::rightButtonModifier);
+    expect(table.getSelectedRow() == 1, "secondary click selects the row under the pointer");
+    useTrackMenu(false, true);
+    secondaryClick(table, 1, juce::ModifierKeys::rightButtonModifier, true);
+    expect(!juce::Component::getCurrentlyModalComponent(),
+           "secondary double click does not activate a row");
+    secondaryClick(table, 0,
+                   juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::leftButtonModifier);
+    expect(table.getSelectedRow() == 0, "Control-click selects its own row on Mac");
+    table.selectRow(1);
+    useTrackMenu(true);
+    browser.show(session.poll());
+    expect(library.reanalysis.id == prior,
+           "menu cancellation and stale target leave analysis unchanged");
+    expect(table.keyPressed({juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0}),
+           "Shift F10 opens the selected track menu");
+    useTrackMenu(true);
+    wait([&] { return library.reanalysis.id != prior && library.reanalysis.singleId == selected; },
+         "first native menu item starts reanalysis for the selected track only");
+    expect(session.loadGeneration(Deck::a) == 0 && session.loadGeneration(Deck::b) == 0,
+           "track popup interaction never requests a deck load");
+}
+#endif
+
+void checkProtectedSelection(dj::ui::TrackBrowser &browser, juce::TableListBox &table,
+                             dj::app::Session &session)
+{
+    using namespace dj::ui;
+    const auto reason = juce::String("Archivo protegido (DRM)");
+    const auto row = table.getSelectedRow();
+    auto &model = *table.getTableListBoxModel();
+    auto *notice = dynamic_cast<juce::Label *>(browser.findChildWithID("library-notice"));
+    expect(notice && notice->isVisible() && notice->getText() == reason &&
+               notice->getTitle() == reason && notice->getTooltip().startsWith(reason) &&
+               notice->getWidth() >
+                   juce::GlyphArrangement::getStringWidthInt(notice->getFont(), reason),
+           "DRM reason fits and is available to assistive technology");
+    expect(model.getCellTooltip(row, BrowserTable::bpm) == reason &&
+               model.getCellTooltip(row, BrowserTable::status) == reason &&
+               model.getCellTooltip(row, BrowserTable::key) == juce::String::fromUTF8("—") &&
+               model.getCellTooltip(row, BrowserTable::gain) == juce::String::fromUTF8("—") &&
+               static_cast<juce::ListBox &>(table).getListBoxModel()->getNameForRow(row).contains(
+                   reason),
+           "protected BPM and status have descriptive tooltips, and key and gain are unavailable");
+    expect(!browser.findChildWithID("library-load-a")->isEnabled() &&
+               !browser.findChildWithID("library-load-b")->isEnabled(),
+           "protected selection disables both load buttons");
+    browser.loadFromController(Deck::a);
+    browser.load(Deck::b);
+    expect(browser.loadFeedback().contains(reason) && session.loadGeneration(Deck::a) == 0 &&
+               session.loadGeneration(Deck::b) == 0,
+           "controller and protected load routes explain why the selection cannot load");
+}
+
+void checkProtectedBrowser()
+{
+    using namespace dj;
+    const TestFolder temp;
+    const auto file = temp.file.getChildFile("ejemplo-silencio.wav");
+    putSilentWav(file);
+    auto record = library::inspect(file.getFullPathName().toStdString(), true);
+    record.status = library::Status::protectedContent;
+    const std::filesystem::path database{
+        temp.file.getChildFile("drm.sqlite3").getFullPathName().toStdString()};
+    {
+        library::Catalog catalog(database);
+        expect(catalog.add({record}) == 1, "seed synthetic DRM status alongside silent fixture");
+        catalog.append(catalog.create("Lista sintética"), catalog.find(record.path)->id);
+    }
+    app::Session session(std::make_unique<audio::test::TestBackend>());
+    ui::TrackBrowser browser(session, database);
+    browser.setSize(960, 185);
+    browser.setDocked(true);
+    auto &table = childOf<juce::TableListBox>(browser);
+    const auto wait = [&](const char *label)
+    {
+        fixture::waitFor(
+            nullptr, session,
+            [&](const auto &view)
+            {
+                browser.show(view);
+                return table.getSelectedRow() >= 0 &&
+                       browser.selectionIssue() == "Archivo protegido (DRM)";
+            },
+            label);
+        checkProtectedSelection(browser, table, session);
+    };
+    wait("catalog shows protected selection");
+    const auto gallery = juce::File::getCurrentWorkingDirectory().getChildFile("drm-screens");
+    expect(gallery.createDirectory().wasOk(), "DRM screenshots folder");
+    fixture::capture(browser, gallery, "biblioteca-drm-960");
+#if JUCE_MAC
+    expect(table.keyPressed({juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0}),
+           "protected row can open the native context menu");
+    auto *menu = juce::Component::getCurrentlyModalComponent();
+    expect(menu && menu->getNumChildComponents() >= 2,
+           "display the unavailable action and its reason");
+    auto *action = menu->getChildComponent(0)->getAccessibilityHandler();
+    auto *reason = menu->getChildComponent(1)->getAccessibilityHandler();
+    expect(action && action->getTitle() == "Reanalizar esta pista" &&
+               !action->getActions().contains(juce::AccessibilityActionType::press) && reason &&
+               reason->getTitle() == "Archivo protegido (DRM)",
+           "DRM reanalysis has no activation action and shows the reason");
+    useTrackMenu(false);
+#endif
+
+    juce::ListBox *sources{};
+    for (auto *child : browser.getChildren())
+        if (auto *list = dynamic_cast<juce::ListBox *>(child->findChildWithID("library-sources")))
+            sources = list;
+    expect(sources != nullptr, "library sources visible");
+    auto playlist = -1;
+    for (int i = 0; i < sources->getListBoxModel()->getNumRows(); ++i)
+        if (sources->getListBoxModel()->getNameForRow(i).contains(
+                juce::String::fromUTF8("Lista sintética")))
+            playlist = i;
+    expect(playlist >= 0, "synthetic playlist available");
+    sources->selectRow(playlist);
+    wait("playlist shows protected selection");
+    expect(browser.library().page.rows.front().item > 0, "check the protected playlist reference");
+
+    browser.setSize(1280, 241);
+    browser.openFolder(temp.file);
+    wait("temporary folder recognises protected status for the same stamped file");
+    fixture::capture(browser, gallery, "carpeta-drm-1280");
+}
+
+auto seedSuggestions(const std::filesystem::path &database, const juce::File &folder,
+                     const juce::File &reference) -> dj::library::Track
+{
+    using namespace dj::library;
+    std::vector<Track> tracks;
+    for (int i = 0; i < 102; ++i)
+    {
+        const auto file = i == 101 ? reference : folder.getChildFile(juce::String(i) + ".wav");
+        putSilentWav(file);
+        tracks.push_back(inspect(file.getFullPathName().toStdString(), true));
+    }
+    Catalog catalog(database);
+    expect(catalog.add(tracks) == 102, "seed two catalog pages for suggestions");
+    for (std::size_t i = 0; i < tracks.size(); ++i)
+    {
+        const auto saved = catalog.find(tracks[i].path);
+        expect(saved.has_value(), "catalog fixture available");
+        const int tempo = i == 101 ? 12000 : i == 100 ? 12060 : 9500;
+        catalog.saveAnalysis(
+            *saved, {.frames = kFrames, .rate = kRate, .bpm100 = tempo, .key = i == 100 ? 21 : 0});
+    }
+    return catalog.find(tracks.back().path).value();
+}
+
+void checkSuggestions()
+{
+    using namespace dj;
+    const TestFolder folder;
+    const auto reference = folder.file.getChildFile("reference.wav");
+    const auto path = folder.file.getChildFile("library.sqlite3").getFullPathName().toStdString();
+    const std::filesystem::path database{std::u8string(path.begin(), path.end())};
+    const auto expected = seedSuggestions(database, folder.file, reference);
+    auto backend = std::make_unique<audio::test::TestBackend>();
+    const auto &hardware = backend->hw;
+    app::Session session(std::move(backend));
+    app::LiveControls live(session);
+    ui::TrackBrowser browser(session, database);
+    browser.setSize(960, 300);
+    browser.setDocked(true);
+    auto &model = browser.library();
+    auto &table = childOf<juce::TableListBox>(browser);
+    model.setLiveControls(live);
+    const auto generation = session.load(Deck::a, reference, expected);
+    expect(generation != 0, "load suggestion reference in deck A");
+    const auto wait = [&](const auto &condition, const char *failure)
+    {
+        return fixture::waitFor(
+            &hardware, session,
+            [&](const auto &view)
+            {
+                live.update(view);
+                browser.show(view);
+                return condition(view);
+            },
+            failure);
+    };
+    wait(
+        [&](const auto &view)
+        {
+            return view.engine.decks[0].loadGeneration == generation && model.canSuggest(Deck::a) &&
+                   table.getTableListBoxModel()->getNumRows() == 100 && model.page.offset == 0;
+        },
+        "first catalog page and deck A reference ready");
+    expect(!model.canSuggest(Deck::b) && model.suggest(Deck::a), "suggest from deck A only");
+    wait([&](const auto &) { return model.suggestion.ticket != 0 && !model.suggesting; },
+         "select recommendation on its actual catalog page");
+    auto *notice = dynamic_cast<juce::Label *>(browser.findChildWithID("library-notice"));
+    expect(model.page.offset == 100 && table.getSelectedRow() == 1 && notice &&
+               table.getTableListBoxModel()
+                   ->getCellTooltip(1, ui::BrowserTable::title)
+                   .contains("Con A") &&
+               notice->getText().contains("+0,6 BPM"),
+           "show the selected candidate in its original order and explain the BPM difference");
+    expect(session.snapshot().decks[0].loadGeneration == generation &&
+               !session.snapshot().decks[1].playRequested &&
+               session.snapshot().decks[1].state == State::empty,
+           "suggestion never loads a deck or starts playback");
+    const auto screenshots =
+        juce::File::getCurrentWorkingDirectory().getChildFile("suggestion-screens");
+    expect(screenshots.createDirectory().wasOk(), "create suggestion screenshot folder");
+    fixture::capture(browser, screenshots, "sugerencia-960");
+    table.selectRow(0);
+    expect(!model.suggestion.ticket && !table.getTableListBoxModel()
+                                            ->getCellTooltip(1, ui::BrowserTable::title)
+                                            .contains("Con A"),
+           "choosing another row clears the suggestion and its prefix");
+}
+} // namespace
+
+void checkBrowser()
+{
+    checkHistory();
+    checkDockedDrag();
+    checkReanalysisPresentation();
+    checkProtectedBrowser();
+#if JUCE_MAC
+    checkTrackMenu();
+#endif
+    checkSuggestions();
+    const TestFolder folder, initial;
+    const auto first = folder.file.getChildFile("01.wav");
+    const auto second = folder.file.getChildFile(juce::String::fromUTF8("02 Ñ.WAV"));
+    putSilentWav(first);
+    putSilentWav(second);
+    expect(folder.file.getChildFile("no-audio.txt").create().wasOk(), "create unsupported fixture");
+    putSilentWav(initial.file.getChildFile("discard.wav"));
+
+    BrowserFixture test;
+    auto &browser = test.browser;
+    auto &list = childOf<juce::ListBox>(browser);
+    browser.setSize(960, 50);
+    browser.openFolder(initial.file);
+    browser.openFolder(folder.file);
+    test.waitFor([&list](const auto &) { return list.getListBoxModel()->getNumRows() == 2; },
+                 "index only eligible files in the most recent folder");
+    expect(!browser.expanded(), "browser begins collapsed");
+
+    browser.browse(1);
+    browser.load(Deck::a);
+    test.waitReady(second);
+    browser.browse(-1);
+    test.session.play(Deck::a);
+    test.waitFor([](const auto &view) { return view.engine.decks[0].state == State::playing; },
+                 "verify playback protection");
+    browser.load(Deck::a);
+    expect(test.tick().tracks[0].name == second.getFileName(), "do not replace a playing deck");
+
+    test.session.pause(Deck::a);
+    test.waitFor([](const auto &view) { return view.engine.decks[0].state == State::paused; },
+                 "pause browser test track");
+    browser.load(Deck::a);
+    test.waitReady(first);
+    browser.previous(Deck::a);
+    test.waitReady(second);
+
+    browser.pressBrowse();
+    expect(browser.expanded(), "browse press expands list");
+    browser.setSize(960, 260);
+    auto &search = childOf<juce::TextEditor>(browser);
+    for (const auto *query : {"\xc3\xb1", "n\xcc\x83"})
+    {
+        search.setText(juce::String::fromUTF8(query), false);
+        search.onTextChange();
+        expect(list.getListBoxModel()->getNumRows() == 1,
+               "filter matches both composed and decomposed Unicode");
+    }
+    browser.load(Deck::b);
+    test.waitFor(
+        [&second](const auto &view)
+        {
+            return view.engine.decks[1].state == State::ready &&
+                   view.tracks[1].name == second.getFileName();
+        },
+        "load filtered selection in deck B");
+    browser.pressBrowse();
+    expect(!browser.expanded(), "browse press collapses list");
+}

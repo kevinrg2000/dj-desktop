@@ -1,0 +1,9 @@
+Checks: >
+  -*,clang-analyzer-*,bugprone-branch-clone,bugprone-infinite-loop,
+  bugprone-narrowing-conversions,bugprone-use-after-move,
+  cppcoreguidelines-init-variables,cppcoreguidelines-pro-type-reinterpret-cast,
+  modernize-use-nullptr,performance-unnecessary-copy-initialization,
+  portability-simd-intrinsics,readability-avoid-const-params-in-decls,
+  readability-simplify-boolean-expr
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(^|[/\\])src[/\\]'

@@ -1,0 +1,163 @@
+#pragma once
+
+#include "Capture.h"
+#include "MasterRecorder.h"
+#include "MasterScope.h"
+#include "Performance.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace dj::audio
+{
+inline constexpr std::size_t kMaxTrackFrames = 24'000'000;
+inline constexpr std::size_t kSampleSlotCount = 8;
+
+struct Track
+{
+    double sampleRateHz{};
+    std::vector<float> left;
+    std::vector<float> right;
+    // Fourth roots of the per-band linear trims, prepared off the render thread.
+    std::array<float, 3> eqRoots{1.F, 1.F, 1.F};
+};
+
+struct LoadOptions
+{
+    std::uint64_t generation{};
+    // A saved position requires a nonzero generation and a free, empty deck.
+    std::optional<std::uint64_t> pausedFrame{};
+    bool replacePlaying{};
+};
+
+enum class Deck
+{
+    a,
+    b,
+    count
+};
+inline constexpr auto kDeckCount = static_cast<std::size_t>(Deck::count);
+
+enum class State
+{
+    empty,
+    ready,
+    playing,
+    paused,
+    ended
+};
+
+struct BeatReference
+{
+    std::uint64_t generation{};
+    double bpm{}, anchorSeconds{};
+};
+using PhaseGrid = std::array<BeatReference, kDeckCount>;
+
+struct DeckSnapshot
+{
+    State state{State::empty};
+    double positionSeconds{};
+    double durationSeconds{};
+    float level{1.0F};
+    // A transport or track edit has not reached the published audio block yet.
+    bool commandPending{};
+    std::array<bool, kSampleSlotCount> sampleActive{};
+    float peak{};                   // Absolute stereo maximum before the channel fader, last block.
+    bool playRequested{};           // Includes accepted edits awaiting the next audio block.
+    std::uint64_t loadGeneration{}; // Last applied load, zero after unload.
+    bool spinning{}, reversing{};
+};
+
+struct Snapshot
+{
+    std::array<DeckSnapshot, kDeckCount> decks{};
+    float crossfader{0.5F};
+    bool connected{};
+    std::uint64_t clockFrames{};
+    float peakLeft{}, peakRight{}; // Last block after master gain, before clipping.
+    std::uint64_t phaseTicket{};
+    bool aligned{};
+};
+
+// One serialized control thread owns all methods except render. Never call control
+// methods from the real-time thread. Quiesce render before prepare, disconnect or
+// destruction. Without an output, edits apply immediately and play is rejected.
+class Engine final
+{
+  public:
+    Engine();
+    ~Engine();
+    Engine(const Engine &) = delete;
+    auto operator=(const Engine &) -> Engine & = delete;
+
+    auto prepare(double sampleRateHz) noexcept -> bool;
+    void disconnect() noexcept;
+
+    // A false result means the command was not accepted. The engine consumes
+    // ownership of the decoded buffers even if it rejects a replacement.
+    auto load(Deck deck, std::unique_ptr<Track> track, LoadOptions options = {}) noexcept -> bool;
+    auto unload(Deck deck) noexcept -> bool;
+    // Control thread only. Copy original stereo PCM at the acknowledged playhead.
+    [[nodiscard]] auto copyPausedSlice(Deck deck, std::uint64_t generation,
+                                       std::uint64_t frames) const -> std::unique_ptr<Track>;
+    auto play(Deck deck, float launchSpeed = 0.F) noexcept -> bool;
+    auto setReverse(Deck deck, bool enabled) noexcept -> bool;
+    auto updateSpin(Deck deck, float velocity) noexcept -> bool;
+    auto cancelSpin(Deck deck) noexcept -> bool { return updateSpin(deck, 0.F); }
+    // Stops are accepted for loaded decks even when the normal command ring
+    // is full. Return pauses and seeks together at the next block boundary.
+    auto pause(Deck deck) noexcept -> bool;
+    auto returnToCue(Deck deck, double seconds) noexcept -> bool;
+    // Coalesced platter seeks retain the requested play state even in large MIDI batches.
+    auto jog(Deck deck, double seconds) noexcept -> bool;
+    auto seek(Deck deck, double seconds) noexcept -> bool;
+    // Enter the selected loop in the direction active when audio consumes the command.
+    auto returnToLoop(Deck deck) noexcept -> bool;
+    auto setLevel(Deck deck, float normalized) noexcept -> bool;
+    auto setCrossfader(float normalized) noexcept -> bool;
+    auto setPerformance(Deck deck, const Performance &settings) noexcept -> bool;
+    // Zero length stops the slot. Use repeat on both edges of a held pad so
+    // the release remains available even when the ordinary command ring is full.
+    auto triggerSample(Deck deck, unsigned slot, double startSeconds, double lengthSeconds,
+                       bool repeat = false) noexcept -> bool;
+    // Zero rejects a request. A nonzero ticket is confirmed in the next published block.
+    auto syncPhase(Deck follower, const PhaseGrid &grid) noexcept -> std::uint64_t;
+    void cancelPhase() noexcept;
+    void setAdaptiveEq(bool enabled) noexcept;
+    [[nodiscard]] auto adaptiveEq() const noexcept -> bool;
+    auto setMaster(float gain) noexcept -> bool;
+    // Monitor crossfade: zero selects pre-fader decks, one selects the master.
+    auto setMonitor(bool a, bool b, float mix, float volume) noexcept -> bool;
+    // Headphones only. Invalidate before changing an independent cue device.
+    auto previewClip(std::unique_ptr<Track>, bool loop, bool replaceAtWrap) noexcept -> bool;
+    void stopClipPreview() noexcept;
+    void invalidateClipPreview() noexcept;
+    [[nodiscard]] auto clipPreviewEpoch() const noexcept -> std::uint64_t;
+    [[nodiscard]] auto clipPreviewActive() const noexcept -> bool;
+    [[nodiscard]] auto clipPreviewSeconds() const noexcept -> double;
+    [[nodiscard]] auto snapshot() const noexcept -> Snapshot;
+    [[nodiscard]] auto captureStatus() const noexcept -> CaptureStatus;
+    auto armCapture(CaptureSource source, std::uint64_t anchor, int bpm100, int bars) noexcept
+        -> bool;
+    void cancelCapture() noexcept;
+    // Consumes a terminal status. Only a complete take returns audio.
+    auto takeCapture() noexcept -> std::unique_ptr<Track>;
+    auto recorder() noexcept -> MasterRecorder &;
+    // Drain completed 5 ms windows of the clipped stereo master, oldest first.
+    auto readScope(std::span<ScopePoint> destination) noexcept -> std::size_t;
+
+    // Single audio consumer. Each non-null channel spans at least frames samples.
+    void render(float *left, float *right, int frames, float *cueLeft = nullptr,
+                float *cueRight = nullptr) noexcept;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};
+} // namespace dj::audio

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DJ Desktop · Líneas de compás</title>
+<style>
+*{box-sizing:border-box}body{background:#0d1012;color:#edf1f3;font:15px system-ui;margin:4vw auto;padding:0 3vw;max-width:1240px}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}h1{font-size:23px;letter-spacing:-.025em}h2{font-size:15px}p,small{color:#b6c3cb}nav{justify-content:flex-start;margin:1rem 0}
+select,button{font:inherit;color:inherit;background:#20272c;border:1px solid #657680;border-radius:5px;padding:6px 10px}
+button[aria-pressed=true]{color:#10171c;background:#8edcff}canvas{width:100%;display:block}section{display:flex;gap:2rem}section>div{flex:1;min-width:0}strong{color:#ffebb0}footer{margin-top:2rem;border-top:1px solid #3d464d}small{font-weight:500}
+.meter{display:grid;grid-template-columns:1fr 84px 1fr;align-items:center;min-height:46px;background:#101214}
+.meter>span{text-align:right;padding-right:10px;font-size:12px;color:#bac6cd}
+#lights{display:grid;grid-template-columns:repeat(4,15px);gap:4px;padding:6px}
+#lights i{background:#373c41;height:7px;border-radius:3px}
+</style>
+<header><h1>DJ Desktop · Líneas de compás</h1><small>Propuesta visual · Sin audio</small></header>
+<p>La línea vertical coincide con el primer tiempo de cada compás. El cabezal blanco queda fijo.</p>
+<nav><button id="toggle" aria-pressed="true">Ver líneas</button><label>Ventana <select id="zoom"><option>4</option><option selected>8</option><option>16</option><option>32</option></select> s</label><label>Duración <select id="duration"><option>2</option><option selected>4</option><option>8</option></select> min</label><label><input type="checkbox" id="group" checked> Agrupar si no caben</label></nav>
+<div class="meter"><span>Máster</span><div id="lights" role="img"></div></div>
+<canvas id="detail" style="height:192px"></canvas>
+<section><div><h2 style="color:#6dd1ff">A · 120 BPM</h2><canvas id="first" style="height:52px"></canvas></div><div><h2 style="color:#ffae70">B · 128 BPM</h2><canvas id="second" style="height:52px"></canvas></div></section>
+<footer><p id="legend"></p><small>Datos gráficos ilustrativos · 4/4</small></footer>
+<script>
+const el = id => document.getElementById(id);
+function canvas(id){
+ const c=el(id), w=Math.max(1,c.clientWidth),h=c.clientHeight,d=devicePixelRatio||1;
+ c.width=w*d;c.height=h*d;
+ const g=c.getContext('2d');g.scale(d,d);return [g,w,h];
+}
+function draw(){
+ const [ctx,W]=canvas('detail'),zoom=Number(el('zoom').value),total=60*Number(el('duration').value);
+ const lines=el('toggle').getAttribute('aria-pressed')==='true',groups=[];
+ const lights=el('lights'),labels=[];
+ lights.replaceChildren();
+ for(const [n,bpm,ink,id] of [[0,120,'#6dd1ff','first'],[1,128,'#ffae70','second']]){
+ const period=60/bpm,pos=total*.415,beatOffset=n*.25;
+ const beat=Math.floor((pos-beatOffset)/period)%4;
+ labels.push((n?'B':'A')+' · tiempo '+(beat+1));
+ for(let k=0;k<4;k++){
+ const light=document.createElement('i');
+ if(k===beat)light.style.background=ink;
+ lights.appendChild(light);
+ }
+ lights.setAttribute('aria-label',labels.join(', '));
+ for(const small of [false,true]){
+ const [g,w,h]=small?canvas(id):[ctx,W,95],start=small?0:pos-zoom/2,span=small?total:zoom;
+ const X=t=>(t-start)*w/span,space=w*4*period/span;let step=1;
+ if(small&&el('group').checked)while(space*step<3)step*=2;
+ if(small)groups.push((n?'B':'A')+' · '+(step===1?'cada compás':'cada '+step+' compases'));
+ g.save();g.translate(0,small?0:n*96);g.fillStyle='#181d21';g.fillRect(0,0,w,h);
+ const height=h-(small?0:21);
+ for(let x=0;x<w;x++){
+ const t=start+span*x/w,frac=((t-beatOffset)/period)%1;
+ const amp=height*(.11+.23*Math.exp(-8*frac)+.08*Math.sin(t*3+n)**2)*(.55+.44*Math.sin(x*38+n*9)**2);
+ g.fillStyle=ink;g.fillRect(x,height/2-amp,1,amp*2);
+ }
+ for(let i=0;i*period+beatOffset<total;i++){
+ const x=X(i*period+beatOffset);if(x<0||x>=w)continue;
+ const one=i%4===0;
+ if(lines&&i%(step*4)===0){g.fillStyle=small?'#ffefac66':'#ffefacaa';g.fillRect(Math.round(x),0,1,height)}
+ if(!small){g.fillStyle=one?'#ffefac':ink;g.fillRect(x-(one?2:1),height+6,one?5:2,one?9:4);
+ if(one&&space>54){g.font='10px system-ui';g.fillText(String(i/4+1),x+6,height+14)}}
+ }
+ g.fillStyle='white';g.fillRect(X(pos)-1,0,2,h);
+ if(small){g.strokeStyle='#ffffff9a';g.strokeRect(X(pos-zoom/2),.5,w*zoom/total,h-1)}
+ g.restore();
+ }
+ }
+ el('legend').textContent=lines?groups.join('      /      '):'Solo pulsos en la vista superior';
+}
+el('toggle').onclick=()=>{el('toggle').setAttribute('aria-pressed',String(el('toggle').getAttribute('aria-pressed')!=='true'));draw()};
+window.onresize=draw;document.onchange=draw;draw();
+</script>
+</html>

@@ -1,6 +1,6 @@
 # Roadmap desktop: de núcleo funcional a cabina profesional
 
-Estas estimaciones son orientativas; ninguna fase está implementada. Los gates incorporan ejecución real en macOS y Windows, CI y QA independiente.
+La Fase 0 está en validación local. Consulta el [registro de pruebas y pendientes](../CHECKPOINT.md). Los gates incorporan ejecución real en macOS y Windows, CI y QA independiente.
 
 | Fase | Entrega | Gate |
 |---|---|---|
@@ -9,6 +9,18 @@ Estas estimaciones son orientativas; ninguna fase está implementada. Los gates 
 | 2 — DJ avanzado | Keylock, pads, FX, beat jump, sampler, playlists inteligentes, automix, MIDI, PFL | Pruebas reproducibles, calidad de DSP y matriz de hardware |
 | 3 — Pro | 4 decks, stems offline, mezcla armónica, sandbox preescucha, DVS/HID evaluados | Benchmarks y licencias adecuados; hardware real |
 | 4 — Ecosistema | Video/karaoke, export interoperable, catálogos oficiales y otras integraciones opt-in | Compatibilidad, licencia y privacidad; core sigue offline |
+
+## Prioridad de Kevin para las fases 1 y 2
+
+**Cuatro etapas aprobadas para Mac.** [Estudio de Compases](PLAN_ESTUDIO_COMPASES.md) amplía la edición actual con creación y recorte de sonidos, Pintar, preescucha privada, cuatro carriles, variaciones, secuencia y salida a deck o WAV. La [mesa interactiva](design/estudio-compases.html) muestra el flujo sin audio. Consulta la [guía del Estudio de Compases](COMPASES.md) para utilizar la aplicación nativa.
+
+El [adelanto local de Mac](NUMARK_LIVE.md) incluye ondas con zoom, ventana de máster, lista de archivos, aprendizaje MIDI, mezcla, PFL y controles de ambos decks. Se mantienen pendientes los gates de la fase 0, la correspondencia física de mandos y canales, y el resto del MVP. Kevin aprobó adelantar en Mac la [biblioteca persistente](BIBLIOTECA.md), las listas y la restauración en pausa. Explorar por carpeta sigue siendo temporal hasta confirmar el guardado.
+
+Kevin aprobó [Compases](COMPASES.md) en Mac con captura de A, B y máster, montaje de dos carriles y envío en pausa. La configuración de la Numark física se reserva para el final. El aprendizaje MIDI y los controles en la aplicación se prueban mientras tanto con eventos simulados. Kevin aprobó la [grabación continua del máster](GRABACION_MASTER.md) en Mac, con destino explícito y recuperación manual. Kevin aprobó la [rejilla de tempo](REJILLA.md) en Mac para ajustar BPM y primer tiempo por pista. Consulta CHECKPOINT para la evidencia de cada entrega. Quedan pendientes la validación Windows y las pruebas físicas de la Numark.
+
+Usar la [maqueta separada de la Mixtrack Pro FX](design/mixtrack.html) y su [matriz de interacción](design/mixtrack.md). Validar con Kevin el detalle sincronizado de las dos pistas y el reflejo de cada control observable de la consola, incluido el estado de modos, palancas, efectos y preescucha. El movimiento de un knob físico y el valor aplicado deben distinguirse hasta que coincidan. Un mando que no envíe datos mostrará una indicación de control físico. Para la onda de la mezcla final, analizar la señal después de efectos y crossfader mediante una cola acotada independiente. Descartar datos visuales si se llena y mantener intacta la salida de audio. Verificar aparte los audífonos USB con reloj independiente.
+
+El paquete local [MezclaAdaptativa](PLAN_MEZCLA_ADAPTATIVA.md) adelanta la EQ global con perfil por canción, Sync puntual de pulso, Hot Cues y último loop por revisión, guías provisionales, seguimiento de giro por tiempo MIDI y progreso del reanálisis. Permanecen pendientes la calibración física, CI y Windows.
 
 ## Primera vertical
 - Configurar proyecto mínimo CMake, estándares y CI Mac/Windows; validar ambos toolchains antes de crecer.
@@ -33,3 +45,9 @@ Estas estimaciones son orientativas; ninguna fase está implementada. Los gates 
 | Builds | Debug y Release, CI y tests ejecutados; packaging y apertura real |
 
 Cumplir Definition of Done de AGENTS.md. No usar canciones de terceros fuera de material local autorizado. Para release público, gates de firma, licencias y seguridad. No publicar ni comprar nada sin autorización.
+
+## Cabina integrada en Mac
+
+El [diseño de cabina](PLAN_CABINA_DJ.md) mantiene las ondas, los decks y la biblioteca a la vista. La [respuesta de la Mixtrack](PLAN_MIXTRACK_RESPUESTA.md) cubre el retorno provisional de luces, Scratch y la longitud de loop. Quedan pendientes las pruebas físicas de la consola, Windows y los gates de CI.
+
+En la validación local de Mac, TempoFino incorpora ajuste manual de precisión y selección armónica bajo demanda en la biblioteca filtrada. Siguen pendientes la evaluación musical y la comprobación de la resolución real de la Mixtrack. Los gates de la fase base se mantienen.

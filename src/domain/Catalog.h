@@ -1,0 +1,109 @@
+#pragma once
+
+#include "domain/BeatGrid.h"
+#include "domain/TrackAnalysis.h"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace dj::library
+{
+using Id = std::int64_t;
+enum class Status
+{
+    pending,
+    available,
+    missing,
+    denied,
+    changed,
+    incompatible,
+    protectedContent
+};
+enum class Sort
+{
+    title,
+    artist,
+    duration,
+    added,
+    bpm,
+    key,
+    gain,
+    album,
+    genre,
+    format,
+    folder,
+    status
+};
+struct Track
+{
+    Id id{}, revision{}, item{};
+    std::string path, identity, title, artist, album, genre;
+    std::int64_t size{}, modified{};
+    double seconds{}, rate{};
+    Status status{Status::pending};
+    bool favorite{};
+    std::optional<grid::BeatGrid> grid{};
+    std::optional<Analysis> analysis{};
+    int analysisVersion{};
+};
+[[nodiscard]] inline auto sameSource(const Track &a, const Track &b) -> bool
+{
+    return !a.identity.empty() && a.identity == b.identity && a.size == b.size &&
+           a.modified == b.modified;
+}
+// A manual grid supplies its own tempo and phase. A partial result from the
+// current pass is reusable so ambiguous files are not retried at every start.
+[[nodiscard]] inline auto currentAnalysis(const Track &track) -> bool
+{
+    if (!track.analysis)
+        return false;
+    return track.analysisVersion == kAnalysisVersion ||
+           (track.analysisVersion >= kFirstGapOnlyAnalysisVersion &&
+            track.analysisVersion < kAnalysisVersion && track.analysis->key >= 0 &&
+            (track.grid || (track.analysis->bpm100 > 0 && track.analysis->pulseFrame &&
+                            track.analysis->firstBeatFrame)));
+}
+struct Playlist
+{
+    Id id{};
+    std::string name;
+    int count{};
+};
+struct Query
+{
+    std::string text, folder, genre;
+    Id playlist{};
+    Sort sort{Sort::bpm};
+    bool favorites{}, issues{}, available{};
+    int offset{};
+    bool descending{};
+    bool playlistSort{};
+    bool folderPreview{};
+    Id anchor{};
+    std::vector<std::string> previewPaths{};
+};
+struct Page
+{
+    std::vector<Track> rows;
+    int total{};
+    int offset{};
+};
+struct Saved
+{
+    Track track;
+    std::int64_t frame{};
+    double rate{};
+    Id revision{};
+};
+using Memory = std::array<std::optional<Saved>, 2>;
+struct Sources
+{
+    std::vector<Playlist> lists;
+    std::vector<std::string> folders, genres;
+    Memory saved;
+    int total{}, issues{}, favorites{};
+};
+} // namespace dj::library

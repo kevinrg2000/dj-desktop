@@ -1,0 +1,7 @@
+# Reanálisis individual
+
+Kevin pide abrir el menú con clic secundario y comenzar únicamente al elegir la acción. La fila bajo el puntero debe quedar seleccionada. Control + clic en Mac y Mayús + F10 en la fila ofrecen acceso equivalente. Cancelar o pulsar dos veces con el botón secundario nunca carga ni analiza la canción. No ofrecer la acción para directorios o espacios vacíos. El menú guarda una referencia estable a la fila y la comprueba al elegir.
+
+En el catálogo y en playlists, volver a medir una sola fuente por identidad, ruta y revisión, sin barrer la biblioteca ni usar el análisis anterior. Escribir solo el análisis si el archivo sigue correspondiendo. Conservar la rejilla manual, los Hot Cues, el loop, las listas y el audio que está sonando. Si la fuente está guardada y visible desde una carpeta, usar el catálogo. Si es temporal, actualizar solo la sesión de esa carpeta y descartar respuestas tardías. No importar automáticamente. Rechazar solicitudes simultáneas y señalar indisponibilidad. Mostrar estado de la fila y resultado al pie. Un archivo sin pulso o tono puede terminar incompleto.
+
+Probar con silencio y referencias sintéticas. Medir que cambia solo el análisis elegido, verificar una segunda pista testigo, playlist duplicada, cancelación, archivo cambiado o ausente, menú cancelado, selección por clic y por teclado, cambio de carpeta, cierre, estados de error y escritorio a diferentes tamaños. Sin audio físico ni cambios a las preferencias de Kevin.

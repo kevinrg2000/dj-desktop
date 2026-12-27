@@ -1,0 +1,562 @@
+#include "Engine.h"
+#include "ClipPreview.h"
+#include "Latest.h"
+#include "PhaseSync.h"
+#include "TransportQueue.h"
+#include "domain/Vinyl.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <optional>
+#include <utility>
+
+namespace dj::audio
+{
+namespace
+{
+static_assert(std::atomic<bool>::is_always_lock_free);
+static_assert(std::atomic<float>::is_always_lock_free);
+static_assert(std::atomic<unsigned>::is_always_lock_free);
+static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
+
+auto validRate(double rate) noexcept -> bool { return rate >= 1.0 && rate <= 768000.0; }
+
+auto normalized(float value) noexcept -> bool { return value >= 0.0F && value <= 1.0F; }
+
+using detail::Action;
+using detail::Command;
+
+struct Publication
+{
+    Snapshot data;
+    detail::Progress progress;
+};
+
+struct Control
+{
+    // Only this producer can replace or reclaim PCM. Audio swaps its owner
+    // with a command, never mutating the samples. Never export this observer.
+    const Track *source{};
+    bool playing{};
+    bool loaded{};
+    bool loadPending{};
+    std::uint64_t lastCommand{};
+    double duration{}, sourceRate{};
+    Performance settings;
+    detail::Latest<detail::Parameters> parameters;
+};
+} // namespace
+
+struct Engine::Impl
+{
+    detail::TransportQueue transport;
+    detail::PhaseSync phase;
+    std::array<Control, kDeckCount> controls{};
+    std::array<std::atomic<float>, kDeckCount> levels{1.0F, 1.0F};
+    std::atomic<float> crossfader{0.5F};
+    detail::Latest<Publication> snapshots;
+    detail::Latest<detail::Monitor> monitor;
+    std::atomic<float> master{1.0F};
+    std::atomic<bool> adaptive{};
+    detail::OutputMix mix;
+    detail::Peaks peaks;
+    detail::MasterScope scope;
+    detail::Capture capture;
+    detail::ClipPreview preview;
+    MasterRecorder recorder;
+    double rate{48000.0};
+
+    std::array<detail::Voice, kDeckCount> voices{};
+    detail::Ramp cross{0.5F};
+    std::uint64_t clock{};
+    detail::Progress progress;
+    int fadeLength{1};
+    bool connected{};
+
+    auto observe() noexcept -> Snapshot
+    {
+        const auto &latest = snapshots.read();
+        auto snapshot = latest.data;
+        transport.reclaim(latest.progress);
+        preview.reclaim();
+        for (std::size_t i = 0; i < controls.size(); ++i)
+        {
+            auto &control = controls[i];
+            snapshot.decks[i].commandPending = latest.progress.sequence < control.lastCommand;
+            if (!snapshot.decks[i].commandPending)
+            {
+                const auto state = snapshot.decks[i].state;
+                control.playing = state == State::playing;
+                control.loaded = state != State::empty;
+                control.loadPending = false;
+            }
+            snapshot.decks[i].playRequested = control.playing;
+        }
+        return snapshot;
+    }
+
+    auto accept(Control &control, const Command &command) const noexcept -> bool
+    {
+        if (command.action == Action::replace)
+        {
+            const auto live = command.load.replacePlaying;
+            if (control.playing != live || (control.loadPending && command.track) ||
+                (live && (!connected || !command.track || !command.load.generation ||
+                          command.load.pausedFrame)))
+                return false;
+
+            control.playing = false;
+            control.source = command.track.get();
+            control.loaded = command.track != nullptr;
+            control.sourceRate = command.track ? command.track->sampleRateHz : 0;
+            control.duration =
+                command.track ? static_cast<double>(command.track->left.size()) / control.sourceRate
+                              : 0;
+            control.settings.loop = false;
+            control.parameters.publish(detail::prepareParameters(control.settings, rate));
+            control.loadPending = control.loadPending || control.loaded;
+            return true;
+        }
+        if (!control.loaded || (command.action == Action::play && !connected))
+            return false;
+        if (command.action == Action::sample)
+            return command.duration == 0 || (connected && command.seconds < control.duration);
+        if (command.action == Action::play)
+            control.playing = true;
+        return true;
+    }
+
+    auto submit(Command command) noexcept -> bool
+    {
+        observe();
+        const auto index = static_cast<std::size_t>(command.deck);
+        if (index >= controls.size() || transport.full())
+            return false;
+        if (!accept(controls[index], command))
+            return false;
+
+        if (command.action == Action::replace)
+            capture.replacing(index);
+        controls[index].lastCommand = transport.push(std::move(command));
+        flushIfStopped();
+        return true;
+    }
+
+    auto stop(Deck deck, std::optional<double> cue, bool jogging = false) noexcept -> bool
+    {
+        observe();
+        const auto index = static_cast<std::size_t>(deck);
+        if (index >= controls.size() || !controls[index].loaded)
+            return false;
+        auto &control = controls[index];
+        control.playing = jogging && control.playing;
+        // A coalesced pause can predate a pad release still awaiting the next block.
+        const auto sequence = transport.stop(index, cue, control.playing);
+        control.lastCommand = std::max(control.lastCommand, sequence);
+        flushIfStopped();
+        return true;
+    }
+
+    auto target(Deck deck, double seconds) const noexcept -> double
+    {
+        const auto i = static_cast<std::size_t>(deck);
+        if (i < controls.size() && controls[i].settings.loop)
+        {
+            const auto &p = controls[i].settings;
+            return loopPosition(seconds, p.loopStart, p.loopEnd);
+        }
+        return std::max(0., seconds);
+    }
+
+    void beginBlock() noexcept
+    {
+        peaks = {};
+        const auto &request = phase.pending();
+        progress = transport.consume(voices);
+        const bool adapt = adaptive.load(std::memory_order_relaxed);
+
+        for (std::size_t i = 0; i < voices.size(); ++i)
+        {
+            voices[i].level.set(levels[i].load(std::memory_order_relaxed), fadeLength);
+            voices[i].set(controls[i].parameters.read(), adapt);
+        }
+        phase.consume(request, progress.sequence, voices, connected && !capture.busy());
+        mix.set(master.load(std::memory_order_relaxed), monitor.read(), fadeLength);
+        cross.set(crossfader.load(std::memory_order_relaxed), fadeLength);
+    }
+
+    void publish() noexcept
+    {
+        Snapshot snapshot{{voices[0].snapshot(), voices[1].snapshot()},
+                          cross.target,
+                          connected,
+                          clock,
+                          peaks.left,
+                          peaks.right};
+        snapshot.decks[0].peak = peaks.a;
+        snapshot.decks[1].peak = peaks.b;
+        phase.report(snapshot);
+        snapshots.publish({snapshot, progress});
+    }
+
+    void flushIfStopped() noexcept
+    {
+        if (!connected)
+        {
+            beginBlock();
+            publish();
+        }
+    }
+};
+
+Engine::Engine() : impl(std::make_unique<Impl>()) {}
+Engine::~Engine() = default;
+
+auto Engine::prepare(double sampleRateHz) noexcept -> bool
+{
+    impl->connected = validRate(sampleRateHz);
+    const auto rate = impl->connected ? sampleRateHz : 48000.0;
+    impl->rate = rate;
+    impl->scope.reset(rate);
+    impl->preview.configure(rate);
+    if (impl->connected)
+    {
+        try
+        {
+            for (auto &voice : impl->voices)
+                voice.processor.prepare(rate);
+        }
+        catch (const std::bad_alloc &)
+        {
+            impl->connected = false;
+        }
+    }
+    impl->recorder.configure(impl->connected ? rate : 0.0);
+    impl->capture.configure(impl->connected ? rate : 0.0, impl->clock);
+    for (auto &control : impl->controls)
+        control.parameters.publish(detail::prepareParameters(control.settings, rate));
+    impl->beginBlock();
+    impl->fadeLength = detail::rampFrames(rate);
+    for (auto &voice : impl->voices)
+        voice.configure(rate, impl->fadeLength);
+    impl->cross = detail::Ramp{impl->cross.target};
+    impl->mix.set(impl->master.load(), impl->monitor.read(), 0);
+    impl->publish();
+    return impl->connected;
+}
+
+void Engine::disconnect() noexcept { prepare(0.0); }
+
+auto Engine::load(Deck deck, std::unique_ptr<Track> track, LoadOptions options) noexcept -> bool
+{
+    if (!track || !validRate(track->sampleRateHz) || track->left.empty() ||
+        track->left.size() > kMaxTrackFrames || track->left.size() != track->right.size())
+        return false;
+    for (float root : track->eqRoots)
+        if (!std::isfinite(root) || root < .94406F || root > 1.F)
+            return false;
+    if (options.pausedFrame)
+    {
+        const auto i = static_cast<std::size_t>(deck);
+        if (i >= kDeckCount || !options.generation || *options.pausedFrame > track->left.size())
+            return false;
+        const auto current = snapshot().decks[i];
+        if (current.state != State::empty || current.commandPending || current.playRequested)
+            return false;
+    }
+    Command command{Action::replace, deck, 0.0, std::move(track)};
+    command.load = options;
+    return impl->submit(std::move(command));
+}
+
+auto Engine::unload(Deck deck) noexcept -> bool { return impl->submit({Action::replace, deck}); }
+
+auto Engine::copyPausedSlice(Deck deck, std::uint64_t generation, std::uint64_t frames) const
+    -> std::unique_ptr<Track>
+try
+{
+    const auto i = static_cast<std::size_t>(deck);
+    if (i >= kDeckCount || !generation || !frames)
+        return {};
+    const auto state = snapshot().decks[i];
+    if (state.loadGeneration != generation || state.commandPending || state.playRequested ||
+        (state.state != State::paused && state.state != State::ready) ||
+        std::ranges::any_of(state.sampleActive, [](bool active) { return active; }))
+        return {};
+    const auto *source = impl->controls[i].source;
+    if (!source || (source->sampleRateHz != 44100. && source->sampleRateHz != 48000.) ||
+        frames > 4 * static_cast<std::uint64_t>(source->sampleRateHz))
+        return {};
+    const auto position = state.positionSeconds * source->sampleRateHz;
+    const auto size = source->left.size();
+    if (!std::isfinite(position) || position < 0. || position >= static_cast<double>(size))
+        return {};
+    const auto start = static_cast<std::size_t>(std::llround(position));
+    if (frames > size - start)
+        return {};
+    const auto left = std::span(source->left).subspan(start, frames);
+    const auto right = std::span(source->right).subspan(start, frames);
+    const auto finite = [](float x) { return std::isfinite(x); };
+    if (!std::ranges::all_of(left, finite) || !std::ranges::all_of(right, finite))
+        return {};
+    auto result = std::make_unique<Track>();
+    result->sampleRateHz = source->sampleRateHz;
+    result->left.assign(left.begin(), left.end());
+    result->right.assign(right.begin(), right.end());
+    return result;
+}
+catch (const std::bad_alloc &)
+{
+    return {};
+}
+
+auto Engine::play(Deck deck, float launchSpeed) noexcept -> bool
+{
+    if (!vinyl::validRate(launchSpeed))
+        return false;
+    Command command{Action::play, deck};
+    command.launchSpeed = launchSpeed;
+    return impl->submit(std::move(command));
+}
+
+auto Engine::setReverse(Deck deck, bool enabled) noexcept -> bool
+{
+    const auto i = static_cast<std::size_t>(deck);
+    if (i >= kDeckCount || !impl->controls[i].loaded)
+        return false;
+    if (enabled && (!impl->connected || !impl->observe().decks[i].playRequested))
+        return false;
+    if (enabled)
+        impl->phase.cancel();
+    impl->controls[i].lastCommand = impl->transport.setReverse(i, enabled);
+    impl->flushIfStopped();
+    return true;
+}
+
+auto Engine::updateSpin(Deck deck, float velocity) noexcept -> bool
+{
+    const auto i = static_cast<std::size_t>(deck);
+    if (i >= kDeckCount || !impl->controls[i].loaded || !vinyl::validRate(velocity) ||
+        (velocity != 0.F && (!impl->connected || !impl->controls[i].playing)))
+        return false;
+    impl->controls[i].lastCommand = impl->transport.updateSpin(i, velocity);
+    impl->flushIfStopped();
+    return true;
+}
+
+auto Engine::pause(Deck deck) noexcept -> bool { return impl->stop(deck, std::nullopt); }
+
+auto Engine::returnToCue(Deck deck, double seconds) noexcept -> bool
+{
+    return std::isfinite(seconds) && impl->stop(deck, impl->target(deck, seconds));
+}
+
+auto Engine::jog(Deck deck, double seconds) noexcept -> bool
+{
+    return std::isfinite(seconds) && impl->stop(deck, impl->target(deck, seconds), true);
+}
+
+auto Engine::seek(Deck deck, double seconds) noexcept -> bool
+{
+    if (!std::isfinite(seconds))
+        return false;
+    return impl->submit({Action::seek, deck, impl->target(deck, seconds)});
+}
+
+auto Engine::returnToLoop(Deck deck) noexcept -> bool
+{
+    const auto i = static_cast<std::size_t>(deck);
+    if (i >= kDeckCount || !impl->controls[i].settings.loop)
+        return false;
+    const auto &settings = impl->controls[i].settings;
+    Command command{Action::loopEntry, deck, settings.loopStart};
+    command.loopEnd = settings.loopEnd;
+    return impl->submit(std::move(command));
+}
+
+auto Engine::setLevel(Deck deck, float value) noexcept -> bool
+{
+    const auto index = static_cast<std::size_t>(deck);
+    if (index >= impl->levels.size() || !normalized(value))
+        return false;
+    impl->levels[index].store(value, std::memory_order_relaxed);
+    impl->flushIfStopped();
+    return true;
+}
+
+auto Engine::setCrossfader(float value) noexcept -> bool
+{
+    if (!normalized(value))
+        return false;
+    impl->crossfader.store(value, std::memory_order_relaxed);
+    impl->flushIfStopped();
+    return true;
+}
+
+auto Engine::setPerformance(Deck deck, const Performance &settings) noexcept -> bool
+{
+    const auto index = static_cast<std::size_t>(deck);
+    if (index >= impl->controls.size() || !detail::valid(settings))
+        return false;
+    auto &control = impl->controls[index];
+    if (settings.loop &&
+        (!control.loaded || settings.loopStart < 0 || settings.loopEnd > control.duration ||
+         std::ceil(settings.loopStart * control.sourceRate) >=
+             std::ceil(settings.loopEnd * control.sourceRate) ||
+         std::round(settings.loopStart * control.sourceRate) >=
+             std::round(settings.loopEnd * control.sourceRate)))
+        return false;
+    control.settings = settings;
+    control.parameters.publish(detail::prepareParameters(settings, impl->rate));
+    impl->flushIfStopped();
+    return true;
+}
+
+auto Engine::triggerSample(Deck deck, unsigned slot, double start, double length,
+                           bool repeat) noexcept -> bool
+{
+    if (slot >= kSampleSlotCount || !std::isfinite(start) || !std::isfinite(length) || start < 0 ||
+        length < 0)
+        return false;
+    if (repeat && length == 0)
+    {
+        const auto i = static_cast<std::size_t>(deck);
+        if (i >= kDeckCount || !impl->controls[i].loaded)
+            return false;
+        impl->controls[i].lastCommand = impl->transport.releaseSample(i, slot);
+        impl->flushIfStopped();
+        return true;
+    }
+    Command command{Action::sample, deck, start, {}, slot, length};
+    command.repeat = repeat;
+    return impl->submit(std::move(command));
+}
+
+auto Engine::syncPhase(Deck follower, const PhaseGrid &grid) noexcept -> std::uint64_t
+{
+    if (!impl->connected || impl->capture.busy())
+        return 0;
+    return impl->phase.request(follower, grid, impl->transport.sequence(), snapshot());
+}
+
+void Engine::cancelPhase() noexcept { impl->phase.cancel(); }
+
+void Engine::setAdaptiveEq(bool enabled) noexcept
+{
+    impl->adaptive.store(enabled, std::memory_order_relaxed);
+}
+auto Engine::adaptiveEq() const noexcept -> bool
+{
+    return impl->adaptive.load(std::memory_order_relaxed);
+}
+
+auto Engine::setMaster(float gain) noexcept -> bool
+{
+    if (!normalized(gain))
+        return false;
+    impl->master.store(gain, std::memory_order_relaxed);
+    return true;
+}
+
+auto Engine::setMonitor(bool a, bool b, float mix, float volume) noexcept -> bool
+{
+    if (!normalized(mix) || !normalized(volume))
+        return false;
+    impl->monitor.publish({a, b, mix, volume});
+    return true;
+}
+
+auto Engine::previewClip(std::unique_ptr<Track> track, bool loop, bool replaceAtWrap) noexcept
+    -> bool
+{
+    return impl->connected && impl->preview.start(std::move(track), loop, replaceAtWrap);
+}
+void Engine::stopClipPreview() noexcept { impl->preview.stop(); }
+void Engine::invalidateClipPreview() noexcept { impl->preview.invalidate(); }
+auto Engine::clipPreviewEpoch() const noexcept -> std::uint64_t { return impl->preview.epoch(); }
+auto Engine::clipPreviewActive() const noexcept -> bool { return impl->preview.active(); }
+auto Engine::clipPreviewSeconds() const noexcept -> double { return impl->preview.seconds(); }
+
+auto Engine::snapshot() const noexcept -> Snapshot { return impl->observe(); }
+
+auto Engine::captureStatus() const noexcept -> CaptureStatus
+{
+    return impl->capture.status(snapshot().clockFrames);
+}
+
+auto Engine::armCapture(CaptureSource source, std::uint64_t anchor, int bpm100, int bars) noexcept
+    -> bool
+{
+    return impl->capture.arm({source, anchor, bpm100, bars}, snapshot());
+}
+
+void Engine::cancelCapture() noexcept { impl->capture.cancel(); }
+
+auto Engine::takeCapture() noexcept -> std::unique_ptr<Track> { return impl->capture.take(); }
+
+auto Engine::recorder() noexcept -> MasterRecorder & { return impl->recorder; }
+
+auto Engine::readScope(std::span<ScopePoint> destination) noexcept -> std::size_t
+{
+    return impl->scope.read(destination);
+}
+
+void Engine::render(float *left, float *right, int frames, float *cueLeft, float *cueRight) noexcept
+{
+    if (frames <= 0)
+        return;
+
+    if (!impl->connected || !left || !right)
+    {
+        impl->recorder.interrupt();
+        impl->capture.interrupt();
+        impl->preview.begin(false);
+        impl->preview.publish();
+        for (auto *channel : {left, right, cueLeft, cueRight})
+            if (channel)
+                std::fill_n(channel, frames, 0.0F);
+        return;
+    }
+
+    const bool recording = impl->recorder.beginBlock();
+    impl->beginBlock();
+    auto &capture = impl->capture;
+    const bool stereoCue = cueLeft && cueRight && cueLeft != cueRight && cueLeft != left &&
+                           cueLeft != right && cueRight != left && cueRight != right;
+    impl->preview.begin(stereoCue);
+    const bool armed = capture.begin(impl->clock, frames);
+    auto &a = impl->voices[0];
+    auto &b = impl->voices[1];
+    for (int i = 0; i < frames; ++i)
+    {
+        if (armed && i == capture.checkFrame())
+            capture.validate(a.snapshot(), b.snapshot());
+        const auto first = a.next();
+        const auto second = b.next();
+        const auto dry = detail::blend(detail::scaled(first, a.level.next()),
+                                       detail::scaled(second, b.level.next()), impl->cross.next());
+        const auto sample = detail::scaled(dry, impl->mix.master.next());
+        impl->peaks.measure(first, second, sample);
+        const auto cue = impl->mix.cue(first, second, sample, impl->preview.next());
+        if (cueLeft)
+            cueLeft[i] = cueRight ? detail::safeSample(cue.left) : 0;
+        if (cueRight)
+            cueRight[i] = cueLeft ? detail::safeSample(cue.right) : 0;
+        left[i] = detail::safeSample(sample.left);
+        right[i] = detail::safeSample(sample.right);
+        impl->scope.capture(left[i], right[i]);
+        if (armed)
+            capture.write(i, first, second, {left[i], right[i]});
+    }
+    if (armed && frames == capture.checkFrame())
+        capture.validate(a.snapshot(), b.snapshot());
+    if (recording)
+        impl->recorder.commitBlock(impl->clock, left, right, frames);
+    impl->preview.publish();
+    impl->clock += static_cast<std::uint64_t>(frames);
+    impl->publish();
+    if (armed)
+        capture.finish();
+}
+} // namespace dj::audio

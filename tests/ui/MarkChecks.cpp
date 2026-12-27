@@ -1,0 +1,337 @@
+#include "SilentCabin.h"
+#include "app/LiveControls.h"
+#include "app/OutputPreferences.h"
+#include "audio/devices/StereoOutput.h"
+#include "features/midi/MidiBindings.h"
+
+#include <chrono>
+#include <cmath>
+#include <memory>
+#include <thread>
+#include <utility>
+
+namespace
+{
+using namespace dj;
+using audio::Deck;
+using audio::State;
+using fixture::check;
+
+struct MarkFiles
+{
+    juce::File directory =
+        juce::File::getCurrentWorkingDirectory().getNonexistentChildFile("mark-check", {});
+
+    MarkFiles() { check(directory.createDirectory().wasOk(), "create isolated marks folder"); }
+    ~MarkFiles() { directory.deleteRecursively(); }
+
+    auto preferences() const -> juce::File { return directory.getChildFile("output-v1.json"); }
+};
+
+struct Rig
+{
+    explicit Rig(const juce::File &preferences, std::unique_ptr<audio::test::TestBackend> backend =
+                                                    std::make_unique<audio::test::TestBackend>())
+        : hardware(backend->hw), session(std::move(backend), preferences)
+    {
+    }
+
+    const audio::test::Hardware &hardware;
+    app::Session session;
+    app::LiveControls live{session};
+    midi::MidiBindings bindings;
+
+    auto tick() -> app::ViewState
+    {
+        fixture::renderSilentBlock(hardware);
+        const auto view = session.poll();
+        check(view.warning.isEmpty(), "engine accepted the simulated mark action");
+        live.update(view);
+        return view;
+    }
+
+    auto waitForTrack(Deck deck, std::uint64_t generation) -> app::ViewState
+    {
+        check(generation != 0, "accept track load for mark check");
+        const auto i = static_cast<std::size_t>(deck);
+        auto view = fixture::waitFor(
+            &hardware, session,
+            [i, generation](const auto &state)
+            {
+                const auto &voice = state.engine.decks[i];
+                return voice.loadGeneration == generation && !voice.commandPending &&
+                       !state.tracks[i].loading;
+            },
+            "track generation ready for mark check");
+        check(view.tracks[i].source && !view.tracks[i].source->identity.empty(),
+              "identify the isolated WAV revision");
+        live.update(view);
+        return view;
+    }
+
+    auto wait(Deck deck, std::uint64_t generation) -> app::ViewState
+    {
+        const auto i = static_cast<std::size_t>(deck);
+        auto view = waitForTrack(deck, generation);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (live.decks[i].markRequest != 0 && std::chrono::steady_clock::now() < deadline)
+        {
+            view = tick();
+            std::this_thread::yield();
+        }
+        check(live.decks[i].markRequest == 0, "timed out waiting for stored track marks");
+        return view;
+    }
+
+    void press(const juce::String &action)
+    {
+        live.dispatch(action, 1);
+        live.dispatch(action, 0);
+    }
+
+    void shifted(const juce::String &shift, const juce::String &action)
+    {
+        live.dispatch(shift, 1);
+        press(action);
+        live.dispatch(shift, 0);
+    }
+
+    void midiNote(int channel, int note, int value, bool noteOff = false)
+    {
+        const midi::Packet packet{{channel, note, true}, value, noteOff};
+        auto *binding = bindings.find(packet.address);
+        check(binding != nullptr, "transport MIDI note is mapped");
+        if (const auto event = binding->apply(packet))
+            live.dispatchMidi(*binding, *event);
+    }
+
+    void clearCue(int channel)
+    {
+        midiNote(channel, 32, 127);
+        midiNote(channel, 1, 127);
+        midiNote(channel, 32, 0);
+        midiNote(channel, 1, 64, true);
+    }
+
+    void seek(Deck deck, double seconds)
+    {
+        session.seek(deck, seconds);
+        checkPosition(tick().engine.decks[static_cast<std::size_t>(deck)], seconds);
+    }
+
+    static void checkPosition(const audio::DeckSnapshot &voice, double seconds)
+    {
+        constexpr auto kTolerance = 1. / 48000.;
+        check(std::abs(voice.positionSeconds - seconds) < kTolerance && !voice.playRequested &&
+                  voice.state != State::playing,
+              "mark action moves to the expected position without playback");
+    }
+};
+
+void checkShiftCuePaused(Rig &rig)
+{
+    rig.seek(Deck::a, 4.);
+    rig.press("a.cue");
+    rig.press("a.pad1");
+    rig.seek(Deck::a, 6.);
+    rig.seek(Deck::b, 8.);
+    rig.press("b.cue");
+    const auto &left = rig.live.decks[0];
+    const auto &right = rig.live.decks[1];
+    check(left.cue == 4. && right.cue == 8., "both decks have independent transport cues");
+    for (int i = 0; i < 2; ++i)
+    {
+        rig.clearCue(1);
+        const auto view = rig.tick();
+        Rig::checkPosition(view.engine.decks[0], 6.);
+        Rig::checkPosition(view.engine.decks[1], 8.);
+        check(left.cue == 0. && left.marks[0] == 4. && left.pfl && right.cue == 8.,
+              "Shift CUE removes only the transport cue even when repeated");
+    }
+    rig.session.play(Deck::a);
+    rig.tick();
+    rig.press("a.cue");
+    Rig::checkPosition(rig.tick().engine.decks[0], 0.);
+}
+
+void checkShiftCuePlaying(Rig &rig)
+{
+    rig.seek(Deck::b, 7.);
+    rig.shifted("b.shift", "b.half");
+    rig.seek(Deck::b, 10.);
+    rig.shifted("b.shift", "b.double");
+    rig.seek(Deck::b, 9.);
+    rig.session.play(Deck::b);
+    const auto before = rig.tick().engine.decks[1];
+    rig.clearCue(2);
+    const auto after = rig.tick().engine.decks[1];
+    const auto &right = rig.live.decks[1];
+    check(before.playRequested && after.playRequested && after.state == State::playing &&
+              std::abs(after.positionSeconds - before.positionSeconds - (128. / 48000.)) < 1.e-8,
+          "Shift CUE keeps playback moving by exactly one block within the loop");
+    check(right.cue == 0. && right.sound.loop && right.savedLoop == std::pair{7., 10.},
+          "Shift CUE clears deck B independently and preserves its loop");
+}
+
+void checkShiftCueAudition(Rig &rig)
+{
+    rig.seek(Deck::a, 3.);
+    rig.press("a.cue");
+    rig.midiNote(1, 1, 127);
+    check(rig.tick().engine.decks[0].playRequested && rig.live.decks[0].audition,
+          "CUE down on the existing marker starts temporary playback");
+    rig.midiNote(1, 32, 127);
+    rig.midiNote(1, 1, 0);
+    rig.midiNote(1, 32, 0);
+    Rig::checkPosition(rig.tick().engine.decks[0], 3.);
+    check(rig.live.decks[0].cue == 3. && !rig.live.decks[0].audition,
+          "holding Shift during an audition preserves the return point");
+}
+
+void checkTransportCues(const fixture::SilentFile &first, const fixture::SilentFile &second)
+{
+    MarkFiles files;
+    const auto headphoneBackend = []
+    {
+        auto backend = std::make_unique<audio::test::TestBackend>();
+        backend->hw.names.add("Phones");
+        return backend;
+    };
+    {
+        audio::Engine engine;
+        audio::StereoOutput output(engine, headphoneBackend());
+        const audio::OutputSettings choice{"Desk", 48000., 128, 0, false, "Phones"};
+        check(output.open(choice).isEmpty() &&
+                  app::OutputPreferences(files.preferences()).save(output, choice).isEmpty(),
+              "save separate simulated headphones");
+    }
+    Rig rig(files.preferences(), headphoneBackend());
+    rig.clearCue(1);
+    check(rig.tick().engine.decks[0].state == State::empty, "Shift CUE on an empty deck is inert");
+    rig.wait(Deck::a, rig.session.load(Deck::a, first.file));
+    rig.wait(Deck::b, rig.session.load(Deck::b, second.file));
+    rig.press("a.pfl");
+    checkShiftCuePaused(rig);
+    checkShiftCuePlaying(rig);
+    checkShiftCueAudition(rig);
+    std::cout << "PASS: Shift CUE clears the transport cue in both decks using simulated MIDI\n";
+}
+
+auto saveMarks(const MarkFiles &files, const juce::File &first, const juce::File &second)
+    -> std::shared_ptr<const library::Track>
+{
+    Rig rig(files.preferences());
+    check(!rig.live.adaptiveEq(), "first simulated session uses classic EQ");
+    rig.live.setAdaptiveEq(true);
+    check(rig.live.adaptiveEq(), "establish adaptive EQ");
+
+    const auto loaded = rig.wait(Deck::a, rig.session.load(Deck::a, first));
+    rig.wait(Deck::b, rig.session.load(Deck::b, first));
+    rig.seek(Deck::a, 2.);
+    rig.press("a.pad1");
+    rig.seek(Deck::b, 4.);
+    rig.press("b.pad2");
+    rig.seek(Deck::a, 3.);
+    rig.press("a.pad5");
+    rig.seek(Deck::b, 9.);
+    rig.press("b.pad8");
+    for (const auto &deck : rig.live.decks)
+        check(deck.marks[0] == 2. && deck.marks[1] == 4. && deck.marks[4] == 3. &&
+                  deck.marks[7] == 9.,
+              "decks sharing a source keep pad edits in both rows");
+
+    rig.seek(Deck::a, 5.);
+    rig.shifted("a.shift", "a.half");
+    rig.seek(Deck::a, 7.);
+    rig.shifted("a.shift", "a.double");
+    const auto &left = rig.live.decks[0];
+    const auto &right = rig.live.decks[1];
+    check(left.sound.loop && left.savedLoop == std::pair{5., 7.}, "store manual loop interval");
+    check(!right.sound.loop && right.savedLoop == left.savedLoop,
+          "remember the loop on both decks with only the chosen deck active");
+    rig.press("a.loop");
+    rig.tick();
+
+    rig.wait(Deck::b, rig.session.load(Deck::b, second));
+    check(!right.marks[0] && !right.marks[1] && !right.marks[4] && !right.marks[7] &&
+              !right.savedLoop && !right.sound.loop,
+          "a different file starts with independent marks and loop state");
+    rig.seek(Deck::b, 11.);
+    rig.press("b.pad3");
+    return loaded.tracks[0].source;
+}
+
+void recoverMarks(const MarkFiles &files, const juce::File &first, const juce::File &second,
+                  const library::Track &source)
+{
+    Rig rig(files.preferences());
+    check(rig.live.adaptiveEq(), "new session restores adaptive EQ preference");
+    rig.live.setAdaptiveEq(false);
+    check(!rig.live.adaptiveEq(), "switch back to classic EQ");
+
+    const auto generation = rig.session.restore(Deck::a, first, 12 * 48000, 48000, source);
+    const auto paused = rig.wait(Deck::a, generation);
+    check(paused.engine.decks[0].state == State::paused, "restore loaded deck in pause");
+    Rig::checkPosition(paused.engine.decks[0], 12.);
+    rig.wait(Deck::b, rig.session.load(Deck::b, second));
+    const auto &left = rig.live.decks[0];
+    const auto &right = rig.live.decks[1];
+    check(left.marks[0] == 2. && left.marks[1] == 4. && !left.marks[2] && left.marks[4] == 3. &&
+              left.marks[7] == 9. && left.savedLoop == std::pair{5., 7.} && !left.sound.loop,
+          "restore stored markers and last loop without activating the loop");
+    check(!right.marks[0] && !right.marks[1] && right.marks[2] == 11. && !right.savedLoop,
+          "recover a distinct set of marks on the other track");
+    rig.press("a.pad2");
+    Rig::checkPosition(rig.tick().engine.decks[0], 4.);
+    rig.press("a.pad8");
+    Rig::checkPosition(rig.tick().engine.decks[0], 9.);
+    rig.shifted("a.shift", "a.pad1");
+    rig.shifted("a.shift", "a.pad5");
+    check(!left.marks[0] && left.marks[1] == 4. && !left.marks[4] && left.marks[7] == 9.,
+          "erase one cue per row with Shift and pad");
+    rig.shifted("a.shift", "a.loop");
+    const auto recalled = rig.tick();
+    check(left.sound.loop && left.sound.loopStart == 5. && left.sound.loopEnd == 7.,
+          "Shift and Loop activate the remembered interval");
+    Rig::checkPosition(recalled.engine.decks[0], 5.);
+    Rig::checkPosition(recalled.engine.decks[1], 0.);
+}
+
+void editBeforeRestoredMarks(const MarkFiles &files, const juce::File &first,
+                             const library::Track &source)
+{
+    Rig rig(files.preferences());
+    const auto generation = rig.session.restore(Deck::a, first, 14 * 48000, 48000, source);
+    const auto loaded = rig.waitForTrack(Deck::a, generation);
+    Rig::checkPosition(loaded.engine.decks[0], 14.);
+    check(rig.live.decks[0].markRequest != 0, "issue the edit before polling the read result");
+    rig.press("a.pad2");
+    rig.press("a.pad4");
+    rig.press("a.pad7");
+    check(rig.live.decks[0].marks[3] == 14. && rig.live.decks[0].marks[6] == 14.,
+          "new cues in both rows are visible while loading saved marks");
+    // Close before polling again. The storage worker drains queued edits on shutdown.
+}
+} // namespace
+
+void checkMarks()
+{
+    MarkFiles files;
+    const fixture::SilentFile first(files.directory, "marks-a", 48000, 16);
+    const fixture::SilentFile second(files.directory, "marks-b", 44100, 16);
+    checkTransportCues(first, second);
+    const auto source = saveMarks(files, first.file, second.file);
+    recoverMarks(files, first.file, second.file, *source);
+    editBeforeRestoredMarks(files, first.file, *source);
+
+    Rig reopened(files.preferences());
+    check(!reopened.live.adaptiveEq(), "new session also remembers the switch to classic EQ");
+    const auto loaded = reopened.wait(Deck::a, reopened.session.load(Deck::a, first.file));
+    const auto &left = reopened.live.decks[0];
+    check(!left.marks[0] && left.marks[1] == 4. && left.marks[3] == 14. && !left.marks[4] &&
+              left.marks[6] == 14. && left.marks[7] == 9. && left.savedLoop == std::pair{5., 7.} &&
+              !left.sound.loop,
+          "the early cue and prior cue removal survive close alongside the other stored marks");
+    Rig::checkPosition(loaded.engine.decks[0], 0.);
+    std::cout << "PASS: local hot cues, remembered loops, and EQ mode across simulated sessions\n";
+}

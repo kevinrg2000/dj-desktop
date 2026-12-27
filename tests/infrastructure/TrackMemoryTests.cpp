@@ -1,0 +1,346 @@
+#include "infrastructure/TrackMemory.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+
+namespace dj::io
+{
+namespace
+{
+namespace sql = library::sql;
+
+constexpr auto kDuration = 92.5;
+
+class MemoryFixture
+{
+  public:
+    MemoryFixture()
+    {
+        const auto unique = std::chrono::steady_clock::now().time_since_epoch().count();
+        directory = std::filesystem::temp_directory_path() / ("dj-marks-" + std::to_string(unique));
+        REQUIRE(std::filesystem::create_directory(directory));
+    }
+
+    ~MemoryFixture()
+    {
+        std::error_code ignored;
+        std::filesystem::remove_all(directory, ignored);
+    }
+
+    auto path() const -> std::filesystem::path
+    {
+        return directory / std::filesystem::path{u8"prueba Ñ"} / "track-marks.sqlite3";
+    }
+
+  private:
+    std::filesystem::path directory;
+};
+
+auto track(std::string_view identity = "disk1:file1") -> library::Track
+{
+    library::Track result;
+    result.identity = identity;
+    result.size = 1234;
+    result.modified = -34;
+    result.rate = 48000;
+    result.status = library::Status::available;
+    return result;
+}
+
+const TrackMarks kFirst{{0., 21.5, std::nullopt, kDuration, 51., 65., 7., 8.},
+                        {{33.25, kDuration}}};
+const TrackMarks kSecond{{std::nullopt, 7.5, {}, {}, 55., {}, {}, 88.},
+                         {{14.5, 14.5 + 1. / 48000.}}};
+
+auto waitForResult(MarkQueue &queue) -> MarkQueue::Result
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    do
+    {
+        if (const auto result = queue.poll())
+            return *result;
+        std::this_thread::yield();
+    } while (std::chrono::steady_clock::now() < deadline);
+    throw std::runtime_error("Timed out waiting for a mark queue result");
+}
+} // namespace
+
+TEST_CASE("Track memory persists eight positions and the last interval across reopen",
+          "[track-memory]")
+{
+    MemoryFixture files;
+    auto first = track("disk1:file Ñ");
+    const auto second = track("disk1:file2");
+    {
+        TrackMemory memory(files.path());
+        CHECK(memory.read(first, kDuration) == TrackMarks{});
+        memory.save(first, kDuration, kFirst);
+        memory.save(second, kDuration, kSecond);
+    }
+    {
+        TrackMemory reopened(files.path());
+        first.path = "moved somewhere/other name.wav";
+        first.id = 999;
+        CHECK(reopened.read(first, kDuration) == kFirst);
+        CHECK(reopened.read(second, kDuration) == kSecond);
+        auto changed = kFirst;
+        changed.cues[1].reset();
+        changed.cues[7].reset();
+        changed.loop.reset();
+        reopened.save(first, kDuration, changed);
+        CHECK(reopened.read(first, kDuration) == changed);
+        reopened.save(first, kDuration, {});
+    }
+    TrackMemory reopened(files.path());
+    CHECK(reopened.read(first, kDuration) == TrackMarks{});
+    CHECK(reopened.read(second, kDuration) == kSecond);
+}
+
+TEST_CASE("Replacing the source revision does not inherit or overwrite other marks",
+          "[track-memory]")
+{
+    TrackMemory memory(":memory:");
+    const auto original = track();
+    memory.save(original, kDuration, kFirst);
+    auto changed = original;
+    ++changed.size;
+    CHECK(memory.read(changed, kDuration) == TrackMarks{});
+    changed = original;
+    ++changed.modified;
+    CHECK(memory.read(changed, kDuration) == TrackMarks{});
+    memory.save(changed, kDuration, kSecond);
+    CHECK(memory.read(changed, kDuration) == kSecond);
+    CHECK(memory.read(original, kDuration) == kFirst);
+}
+
+TEST_CASE("Track memory rejects invalid positions and leaves previous marks available",
+          "[track-memory]")
+{
+    TrackMemory memory(":memory:");
+    const auto source = track();
+    memory.save(source, kDuration, kFirst);
+
+    SECTION("invalid sources are not written")
+    {
+        CHECK(memory.read(track(""), kDuration) == TrackMarks{});
+        CHECK_THROWS_AS(memory.save(track(""), kDuration, kFirst), std::invalid_argument);
+        CHECK_THROWS_AS(memory.save(source, 0., kFirst), std::invalid_argument);
+    }
+    SECTION("positions must be finite and within the track")
+    {
+        for (double invalid : {-1., kDuration + 0.001, std::numeric_limits<double>::infinity(),
+                               std::numeric_limits<double>::quiet_NaN()})
+        {
+            auto marks = kFirst;
+            marks.cues[7] = invalid;
+            CHECK_THROWS_AS(memory.save(source, kDuration, marks), std::invalid_argument);
+        }
+    }
+    SECTION("loops must span at least one source frame")
+    {
+        for (const auto &interval :
+             {std::pair{12., 5.}, std::pair{12., 12.}, std::pair{12., 12. + .1 / source.rate}})
+        {
+            auto marks = kFirst;
+            marks.loop = interval;
+            CHECK_THROWS_AS(memory.save(source, kDuration, marks), std::invalid_argument);
+        }
+    }
+    CHECK(memory.read(source, kDuration) == kFirst);
+}
+
+TEST_CASE("Track memory reports malformed rows and preserves data on a blocked write",
+          "[track-memory]")
+{
+    MemoryFixture files;
+    TrackMemory memory(files.path());
+    const auto source = track();
+    memory.save(source, kDuration, kFirst);
+    const auto connection = sql::open(files.path());
+    SECTION("reject corrupt positions on read")
+    {
+        sql::execute(connection.get(), "UPDATE track_marks SET cue0=-42");
+        CHECK_THROWS_AS(memory.read(source, kDuration), std::runtime_error);
+    }
+    SECTION("leave other values untouched when the update fails")
+    {
+        {
+            sql::Transaction writer(connection.get());
+            CHECK_THROWS_AS(memory.save(source, kDuration, kSecond), std::runtime_error);
+        }
+        CHECK(memory.read(source, kDuration) == kFirst);
+        memory.save(source, kDuration, kSecond);
+        CHECK(memory.read(source, kDuration) == kSecond);
+    }
+}
+
+TEST_CASE("Track memory refuses existing files with another schema", "[track-memory]")
+{
+    MemoryFixture files;
+    const auto file = files.path();
+    std::filesystem::create_directories(file.parent_path());
+    SECTION("another SQLite format")
+    {
+        const auto connection = sql::open(file);
+        sql::execute(connection.get(),
+                     "CREATE TABLE existing(value INTEGER); INSERT INTO existing VALUES(42)");
+        CHECK_THROWS_AS(TrackMemory(file), std::runtime_error);
+        sql::Statement row(connection.get(), "SELECT value FROM existing");
+        REQUIRE(row.step());
+        CHECK(row.integer(0) == 42);
+    }
+    SECTION("future version")
+    {
+        const auto source = track();
+        TrackMemory memory(file);
+        memory.save(source, kDuration, kFirst);
+        const auto connection = sql::open(file);
+        sql::execute(connection.get(), "PRAGMA user_version=3");
+        CHECK_THROWS_AS(TrackMemory(file), std::runtime_error);
+        sql::Statement row(connection.get(), "PRAGMA user_version");
+        REQUIRE(row.step());
+        CHECK(row.integer(0) == 3);
+        CHECK(memory.read(source, kDuration) == kFirst);
+    }
+    SECTION("damaged or non database bytes")
+    {
+        const std::string fixture = "isolated fixture with no SQLite header";
+        {
+            std::ofstream output(file, std::ios::binary);
+            REQUIRE(static_cast<bool>(output << fixture));
+        }
+        CHECK_THROWS_AS(TrackMemory(file), std::runtime_error);
+        std::ifstream input(file, std::ios::binary);
+        const std::string restored{std::istreambuf_iterator<char>(input),
+                                   std::istreambuf_iterator<char>()};
+        CHECK(restored == fixture);
+    }
+}
+
+TEST_CASE("Track memory upgrades legacy marks once and rolls back an incomplete migration",
+          "[track-memory]")
+{
+    MemoryFixture files;
+    const auto file = files.path();
+    std::filesystem::create_directories(file.parent_path());
+    const auto connection = sql::open(file);
+    sql::execute(connection.get(), R"SQL(
+        CREATE TABLE track_marks(
+            identity TEXT NOT NULL CHECK(length(identity)>0),
+            size INTEGER NOT NULL CHECK(size>=0),
+            modified INTEGER NOT NULL,
+            cue0 REAL, cue1 REAL, cue2 REAL, cue3 REAL,
+            loop_start REAL, loop_end REAL,
+            PRIMARY KEY(identity,size,modified),
+            CHECK((loop_start IS NULL AND loop_end IS NULL) OR
+                (loop_start IS NOT NULL AND loop_end IS NOT NULL AND loop_end>loop_start))
+        ) STRICT, WITHOUT ROWID;
+        INSERT INTO track_marks VALUES ('disk1:file1',1234,-34,0,21.5,NULL,92.5,33.25,92.5);
+        PRAGMA application_id=0x444a544d;
+        PRAGMA user_version=1;
+    )SQL");
+    SECTION("legacy positions and interval survive and new positions start empty")
+    {
+        const auto source = track();
+        const TrackMarks legacy{{0., 21.5, std::nullopt, kDuration}, {{33.25, kDuration}}};
+        {
+            TrackMemory memory(file);
+            CHECK(memory.read(source, kDuration) == legacy);
+            memory.save(source, kDuration, kFirst);
+        }
+        TrackMemory reopened(file);
+        CHECK(reopened.read(source, kDuration) == kFirst);
+        sql::Statement version(connection.get(), "PRAGMA user_version");
+        REQUIRE(version.step());
+        CHECK(version.integer(0) == 2);
+    }
+    SECTION("a failed schema change leaves the previous schema and data available")
+    {
+        sql::execute(connection.get(), "ALTER TABLE track_marks ADD COLUMN cue5 REAL");
+        CHECK_THROWS_AS(TrackMemory(file), std::runtime_error);
+        sql::Statement version(connection.get(), "PRAGMA user_version");
+        REQUIRE(version.step());
+        CHECK(version.integer(0) == 1);
+        sql::Statement columns(connection.get(),
+                               "SELECT count(*) FROM pragma_table_info('track_marks') "
+                               "WHERE name IN ('cue4','cue6','cue7')");
+        REQUIRE(columns.step());
+        CHECK(columns.integer(0) == 0);
+        sql::Statement original(connection.get(), "SELECT cue3,loop_start FROM track_marks");
+        REQUIRE(original.step());
+        CHECK(original.real(0) == kDuration);
+        CHECK(original.real(1) == 33.25);
+    }
+}
+
+TEST_CASE("Mark queue reserves result slots and delivers tickets in order", "[track-memory]")
+{
+    constexpr std::uint64_t kCapacity = 64;
+    MarkQueue queue(":memory:");
+    const auto source = std::make_shared<const library::Track>(track());
+    CHECK(queue.submit({}, kDuration) == 0);
+    CHECK(queue.submit(source, kDuration, {}, 512U) == 0);
+    for (std::uint64_t ticket = 1; ticket <= kCapacity; ++ticket)
+        REQUIRE(queue.submit(source, kDuration) == ticket);
+    CHECK(queue.submit(source, kDuration) == 0);
+    for (std::uint64_t ticket = 1; ticket <= kCapacity; ++ticket)
+    {
+        const auto result = waitForResult(queue);
+        CHECK(result.ticket == ticket);
+        CHECK(result.success);
+        CHECK(result.marks == TrackMarks{});
+        if (ticket == 1)
+            CHECK(queue.submit(source, kDuration, {}, 0) == kCapacity + 1);
+    }
+    CHECK(waitForResult(queue).ticket == kCapacity + 1);
+    CHECK_FALSE(queue.poll().has_value());
+}
+
+TEST_CASE("Mark queue merges sparse edits and drains them when closed", "[track-memory]")
+{
+    MemoryFixture files;
+    const auto source = std::make_shared<const library::Track>(track());
+    {
+        TrackMemory memory(files.path());
+        memory.save(*source, kDuration, kFirst);
+    }
+    {
+        MarkQueue queue(files.path());
+        REQUIRE(queue.submit(source, kDuration) == 1);
+        REQUIRE(queue.submit(source, kDuration, kSecond, 1U << 1U) == 2);
+        REQUIRE(queue.submit(source, kDuration, {}, 1U) == 3);
+        REQUIRE(queue.submit(source, kDuration, kSecond, 1U << 8U) == 4);
+        REQUIRE(queue.submit(source, kDuration, {}, 1U << 1U) == 5);
+        REQUIRE(queue.submit(source, kDuration, kSecond, 1U << 1U) == 6);
+        REQUIRE(queue.submit(source, kDuration, {}, 1U << 4U) == 7);
+        REQUIRE(queue.submit(source, kDuration, {}, 1U << 7U) == 8);
+        REQUIRE(queue.submit(source, kDuration, kSecond, 1U << 7U) == 9);
+        const auto first = waitForResult(queue);
+        CHECK(first.ticket == 1);
+        CHECK(first.success);
+        CHECK(first.marks == kFirst);
+        const auto existingCue = waitForResult(queue);
+        CHECK(existingCue.ticket == 2);
+        CHECK(existingCue.success);
+        CHECK(existingCue.marks == kFirst);
+        // Pending writes complete even without consuming their results.
+    }
+    TrackMemory reopened(files.path());
+    auto expected = kFirst;
+    expected.cues[0].reset();
+    expected.cues[1] = kSecond.cues[1];
+    expected.cues[4].reset();
+    expected.cues[7] = kSecond.cues[7];
+    expected.loop = kSecond.loop;
+    CHECK(reopened.read(*source, kDuration) == expected);
+}
+} // namespace dj::io

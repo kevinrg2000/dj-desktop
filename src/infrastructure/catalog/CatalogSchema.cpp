@@ -1,0 +1,231 @@
+#include "infrastructure/catalog/CatalogSearch.h"
+#include "infrastructure/catalog/Sqlite.h"
+
+#include <array>
+#include <stdexcept>
+
+namespace dj::library::sql
+{
+namespace
+{
+constexpr std::int64_t kApplicationId = 0x444a4442;
+constexpr std::array kMigrations{
+    R"SQL(
+        PRAGMA application_id=1145717826;
+        CREATE TABLE tracks(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            path TEXT NOT NULL UNIQUE,
+            identity TEXT NOT NULL,
+            filename TEXT NOT NULL,
+            folder TEXT NOT NULL,
+            size INTEGER NOT NULL CHECK(size>=0),
+            modified INTEGER NOT NULL,
+            revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>0),
+            status INTEGER NOT NULL CHECK(status BETWEEN 0 AND 5),
+            added_at INTEGER NOT NULL DEFAULT (unixepoch())
+        ) STRICT;
+        CREATE UNIQUE INDEX tracks_identity ON tracks(identity) WHERE identity<>'';
+        CREATE INDEX tracks_folder ON tracks(folder);
+        PRAGMA user_version=1;
+    )SQL",
+    R"SQL(
+        ALTER TABLE tracks ADD COLUMN title TEXT NOT NULL DEFAULT '';
+        ALTER TABLE tracks ADD COLUMN artist TEXT NOT NULL DEFAULT '';
+        ALTER TABLE tracks ADD COLUMN album TEXT NOT NULL DEFAULT '';
+        ALTER TABLE tracks ADD COLUMN genre TEXT NOT NULL DEFAULT '';
+        ALTER TABLE tracks ADD COLUMN seconds REAL NOT NULL DEFAULT 0 CHECK(seconds>=0);
+        ALTER TABLE tracks ADD COLUMN rate REAL NOT NULL DEFAULT 0 CHECK(rate>=0);
+        ALTER TABLE tracks ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1));
+        ALTER TABLE tracks ADD COLUMN title_key TEXT NOT NULL DEFAULT '';
+        ALTER TABLE tracks ADD COLUMN artist_key TEXT NOT NULL DEFAULT '';
+        CREATE VIRTUAL TABLE track_search USING fts5(name, title, artist, album, genre,
+            tokenize='unicode61 remove_diacritics 2', prefix='2 3');
+        INSERT INTO track_search(track_search,rank) VALUES('secure-delete',1);
+        PRAGMA user_version=2;
+    )SQL",
+    R"SQL(
+        CREATE TABLE playlists(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            name_key TEXT NOT NULL UNIQUE
+        ) STRICT;
+        CREATE TABLE playlist_items(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            playlist INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+            track INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL CHECK(position>=0),
+            UNIQUE(playlist,position)
+        ) STRICT;
+        CREATE INDEX items_track ON playlist_items(track);
+        PRAGMA user_version=3;
+    )SQL",
+    R"SQL(
+        CREATE TABLE saved_decks(
+            deck INTEGER PRIMARY KEY CHECK(deck IN (0,1)),
+            track INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL CHECK(revision>0),
+            frame INTEGER NOT NULL CHECK(frame>=0),
+            rate REAL NOT NULL CHECK(rate>0)
+        ) STRICT;
+        CREATE INDEX saved_track ON saved_decks(track);
+        PRAGMA user_version=4;
+    )SQL",
+    R"SQL(
+        CREATE TABLE beat_grid(
+            track INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL CHECK(revision>0),
+            rate REAL NOT NULL CHECK(rate>0),
+            bpm100 INTEGER NOT NULL CHECK(bpm100 BETWEEN 3000 AND 30000),
+            first_frame INTEGER CHECK(first_frame>=0)
+        ) STRICT;
+        PRAGMA user_version=5;
+    )SQL",
+    R"SQL(
+        CREATE TABLE track_analysis(
+            track INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL CHECK(revision>0),
+            version INTEGER NOT NULL CHECK(version>0),
+            rate INTEGER NOT NULL CHECK(rate IN (44100,48000)),
+            frames INTEGER NOT NULL CHECK(frames BETWEEN 1 AND 24000000),
+            bpm100 INTEGER NOT NULL CHECK(bpm100=0 OR bpm100 BETWEEN 6000 AND 20000),
+            pulse INTEGER CHECK(pulse IS NULL OR (pulse>=0 AND pulse<frames AND bpm100>0)),
+            first_frame INTEGER CHECK(first_frame IS NULL OR
+                                      (first_frame>=0 AND first_frame<frames AND bpm100>0)),
+            key_index INTEGER NOT NULL CHECK(key_index BETWEEN -1 AND 23),
+            gain_db REAL NOT NULL CHECK(gain_db BETWEEN -120 AND 6),
+            peak REAL NOT NULL CHECK(peak>=0),
+            rms REAL NOT NULL CHECK(rms>=0)
+        ) STRICT;
+        PRAGMA user_version=6;
+    )SQL",
+    R"SQL(
+        ALTER TABLE track_analysis ADD COLUMN eq_low REAL CHECK(eq_low BETWEEN -2 AND 0);
+        ALTER TABLE track_analysis ADD COLUMN eq_mid REAL CHECK(eq_mid BETWEEN -2 AND 0);
+        ALTER TABLE track_analysis ADD COLUMN eq_high REAL CHECK(
+            (eq_low IS NULL AND eq_mid IS NULL AND eq_high IS NULL) OR
+            (eq_low IS NOT NULL AND eq_mid IS NOT NULL AND eq_high IS NOT NULL
+             AND eq_high BETWEEN -2 AND 0));
+        PRAGMA user_version=7;
+    )SQL",
+    R"SQL(
+        ALTER TABLE tracks ADD COLUMN protected_content INTEGER NOT NULL DEFAULT 0
+            CHECK(protected_content=0 OR (protected_content=1 AND status=5));
+        PRAGMA user_version=8;
+    )SQL",
+    R"SQL(
+        ALTER TABLE track_analysis ADD COLUMN beat_frames BLOB;
+        PRAGMA user_version=9;
+    )SQL"};
+constexpr auto kLatestVersion = static_cast<std::int64_t>(kMigrations.size());
+
+auto scalar(sqlite3 *db, const char *query) -> std::int64_t
+{
+    Statement statement(db, query);
+    if (!statement.step())
+        throw std::runtime_error("No se pudo validar la base de la biblioteca.");
+    return statement.integer(0);
+}
+
+auto version(sqlite3 *db) -> std::int64_t
+{
+    const auto current = scalar(db, "PRAGMA user_version");
+    const auto identity = scalar(db, "PRAGMA application_id");
+    if (current < 0 || current > kLatestVersion)
+        throw std::runtime_error("Esta versión de la biblioteca no es compatible.");
+    if ((current == 0 && identity == 0 && scalar(db, "SELECT count(*) FROM sqlite_schema") == 0) ||
+        (current > 0 && identity == kApplicationId))
+        return current;
+    throw std::runtime_error("La base seleccionada no pertenece a la biblioteca.");
+}
+
+void verify(sqlite3 *db)
+{
+    Statement checkDb(db, "PRAGMA quick_check");
+    if (!checkDb.step() || checkDb.text(0) != "ok")
+        throw std::runtime_error("La base de la biblioteca está dañada.");
+    Statement checkReferences(db, "PRAGMA foreign_key_check");
+    if (checkReferences.step())
+        throw std::runtime_error("La biblioteca contiene referencias dañadas.");
+}
+
+void backfillSearch(sqlite3 *db)
+{
+    Statement tracks(db, "SELECT id,filename FROM tracks");
+    Statement update(db, "UPDATE tracks SET title_key=?2 WHERE id=?1");
+    Statement insert(db, "INSERT INTO track_search(rowid,name) VALUES (?1,?2)");
+    while (tracks.step())
+    {
+        const auto sortKey = search::key(tracks.text(1));
+        for (auto *statement : {&update, &insert})
+        {
+            statement->bind(1, tracks.integer(0));
+            statement->bind(2, sortKey);
+            statement->finish();
+            statement->reset();
+        }
+    }
+}
+
+auto backup(sqlite3 *db, const std::filesystem::path &path) -> std::filesystem::path
+{
+    auto backupDir = path;
+    backupDir += ".before-migration";
+    std::error_code error;
+    if (!std::filesystem::create_directory(backupDir, error))
+        throw std::runtime_error("No se pudo reservar una copia previa a la migración.");
+    const auto backupFile = backupDir / "library.sqlite3";
+    auto destination = open(backupFile);
+    auto *copy = sqlite3_backup_init(destination.get(), "main", db, "main");
+    if (copy == nullptr)
+        throw std::runtime_error("No se pudo iniciar la copia de la biblioteca.");
+    const auto result = sqlite3_backup_step(copy, -1);
+    const auto finish = sqlite3_backup_finish(copy);
+    if (result != SQLITE_DONE)
+        check(result);
+    check(finish);
+    verify(destination.get());
+    return backupFile;
+}
+
+void applyMigrations(sqlite3 *db, std::int64_t previous)
+{
+    for (auto index = static_cast<std::size_t>(previous); index < kMigrations.size(); ++index)
+    {
+        execute(db, kMigrations.at(index));
+        if (index == 1)
+            backfillSearch(db);
+    }
+    verify(db);
+}
+} // namespace
+
+void migrate(sqlite3 *db, const std::filesystem::path &path)
+{
+    execute(db, "PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON");
+    if (scalar(db, "PRAGMA foreign_keys") != 1)
+        throw std::runtime_error("No se pudieron proteger las referencias de la biblioteca.");
+    auto previous = version(db);
+    verify(db);
+    if (previous == kLatestVersion)
+        return;
+    // Reserve the writer before creating any backup. A competing writer must
+    // leave no stale backup directory that could block the next launch.
+    Transaction transaction(db);
+    previous = version(db);
+    if (previous == kLatestVersion)
+        return;
+    const auto saved = previous > 0 ? backup(open(path).get(), path) : std::filesystem::path{};
+    applyMigrations(db, previous);
+    transaction.commit();
+    if (saved.empty())
+        return;
+    auto reopened = open(path);
+    verify(reopened.get());
+    if (version(reopened.get()) == kLatestVersion)
+    {
+        std::error_code ignored;
+        if (std::filesystem::remove(saved, ignored))
+            std::filesystem::remove(saved.parent_path(), ignored);
+    }
+}
+} // namespace dj::library::sql

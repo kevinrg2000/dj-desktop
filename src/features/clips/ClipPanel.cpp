@@ -1,0 +1,287 @@
+#include "features/clips/ClipPanel.h"
+
+#include "app/ClipStudio.h"
+#include "app/Text.h"
+#include "ui/WaveDrawing.h"
+
+#include <algorithm>
+
+namespace dj::ui
+{
+namespace
+{
+
+auto durationText(int ticks, int bpm100) -> juce::String
+{
+    const auto seconds = static_cast<double>(ticks) * 1500.0 / bpm100;
+    return waveDrawing::secondsText(seconds);
+}
+
+auto captureActive(audio::CaptureState state) -> bool
+{
+    return state == audio::CaptureState::waiting || state == audio::CaptureState::recording;
+}
+
+} // namespace
+
+ClipPanel::ClipPanel(app::ClipStudio &model, app::Session &target)
+    : studio(model), session(target), timeline(studio), bank({}, this), progressBar(progress)
+{
+    setComponentID("clips-panel");
+    setTitle(tr("Compases"));
+    setLookAndFeel(&look);
+    progressBar.setComponentID("clips-progress");
+    progressBar.setTitle(tr("Progreso de la toma"));
+    configureControls();
+    refreshProject();
+    refreshCapture();
+}
+
+ClipPanel::~ClipPanel()
+{
+    studio.stopPreview();
+    bank.setModel(nullptr);
+    setLookAndFeel(nullptr);
+}
+
+void ClipPanel::update(const app::ViewState &view)
+{
+    refreshDecks(view);
+    if (version != studio.version())
+    {
+        version = studio.version();
+        const auto message = studio.notice();
+        if (message != studioNotice)
+        {
+            studioNotice = message;
+            if (message.isNotEmpty())
+                localNotice.clear();
+        }
+        refreshProject();
+    }
+    refreshCapture();
+    timeline.refreshPlayhead();
+    refreshOutput();
+    refreshNotice();
+}
+
+void ClipPanel::refreshProject()
+{
+    const auto &all = studio.projects();
+    bool changed = projects.getNumItems() != static_cast<int>(all.size());
+    for (std::size_t i = 0; !changed && i < all.size(); ++i)
+        changed = projects.getItemText(static_cast<int>(i)) != clipText(all[i].name);
+    if (changed)
+    {
+        projects.clear(juce::dontSendNotification);
+        for (std::size_t i = 0; i < all.size(); ++i)
+            projects.addItem(clipText(all[i].name), static_cast<int>(i + 1));
+    }
+    projects.setSelectedId(studio.active() + 1, juce::dontSendNotification);
+    const auto switched = activeProject != studio.active();
+    activeProject = studio.active();
+    bank.updateContent();
+    bank.repaint();
+    if (switched)
+        blockIndex = 0;
+    if ((switched || getNumRows() > bankSize) && getNumRows() > 0)
+        bank.selectRow(switched ? 0 : getNumRows() - 1);
+    bankSize = getNumRows();
+    timeline.setBankClip(bank.getSelectedRow());
+    refreshPatterns();
+    const auto bpm = juce::String{static_cast<double>(studio.project().bpm100) / 100.0, 2}
+                         .trimCharactersAtEnd("0")
+                         .trimCharactersAtEnd(".");
+    tempo.setText(bpm.replaceCharacter('.', ',') + tr(" BPM · 4/4"), juce::dontSendNotification);
+    bankEmpty.setVisible(getNumRows() == 0);
+    timeline.updateProject(switched);
+    refreshEditor();
+}
+
+void ClipPanel::refreshEditor()
+{
+    const auto &project = studio.project();
+    const auto editable = studio.ready() && !studio.busy();
+    const auto picked = timeline.selected();
+    const auto at = timeline.tick();
+    const auto row = tr("carril ") + juce::String{timeline.lane() + 1};
+    const auto position = row + tr(" · ") + clipPosition(at);
+    cursorValue.setText(tr("Cursor · ") + position, juce::dontSendNotification);
+    selectionNotice = tr("Sin clip seleccionado");
+    split.setEnabled(false);
+    if (picked >= 0)
+    {
+        const auto &part = project.parts[static_cast<std::size_t>(picked)];
+        selectionNotice = clipText(project.clips[static_cast<std::size_t>(part.clip)].name) +
+                          tr(" · ") + position;
+        split.setEnabled(editable && at > part.start && at < part.start + part.length);
+    }
+    trim.setEnabled(editable && picked >= 0);
+    remove.setEnabled(trim.isEnabled());
+    undo.setEnabled(editable && studio.canUndo());
+    redo.setEnabled(editable && studio.canRedo());
+    const auto clip = bank.getSelectedRow();
+    add.setEnabled(editable && clip >= 0 && studio.wave(clip) != nullptr);
+    duplicate.setEnabled(trim.isEnabled());
+    refreshDestinations();
+    newProject.setEnabled(editable);
+    projects.setEnabled(editable);
+    refreshNotice();
+}
+
+void ClipPanel::refreshCapture()
+{
+    using enum audio::CaptureState;
+    const auto status = studio.status();
+    const auto active = captureActive(status.state);
+    const auto sourceIndexValue = sourceIndex();
+    const auto available = connected && liveSource[static_cast<std::size_t>(sourceIndexValue)];
+    const auto loaded = loadedSource[static_cast<std::size_t>(sourceIndexValue)];
+    const auto armed = studio.marked(sourceIndexValue);
+    const auto editable = studio.ready() && !studio.busy();
+    source.setEnabled(editable);
+    lengths.setEnabled(editable);
+    mark.setEnabled(editable && available);
+    capture.setEnabled(active || (editable && available && armed));
+    const auto action = active ? tr("Cancelar captura") : tr("Grabar desde el próximo 1");
+    capture.setButtonText(action);
+    capture.setTitle(action);
+    captureInfo.setText(status.state == waiting     ? tr("Esperando el primer tiempo")
+                        : status.state == recording ? tr("Grabando")
+                        : !connected                ? tr("Configura la salida")
+                        : !loaded                   ? tr("Carga una pista primero")
+                        : !available                ? tr("Reproduce la fuente elegida")
+                        : armed                     ? tr("Primer tiempo marcado")
+                                                    : tr("Marca el primer tiempo"),
+                        juce::dontSendNotification);
+    auto duration = durationText(captureBars() * clips::kBar, studio.project().bpm100);
+    if (active && status.end > status.start && status.rate > 0)
+    {
+        const auto samples = std::clamp(status.clock, status.start, status.end) - status.start;
+        const auto fraction =
+            static_cast<double>(samples) / static_cast<double>(status.end - status.start);
+        if (fraction != progress)
+        {
+            progress = fraction;
+            progressBar.repaint();
+        }
+        if (status.state == waiting && status.start >= status.clock)
+            duration =
+                tr("En ") + waveDrawing::secondsText(
+                                static_cast<double>(status.start - status.clock) / status.rate);
+        else
+            duration = waveDrawing::secondsText(static_cast<double>(samples) / status.rate) +
+                       " / " + duration;
+    }
+    next.setText(duration, juce::dontSendNotification);
+    captureInfo.setTooltip(captureInfo.getText());
+    progressBar.setVisible(active);
+}
+
+void ClipPanel::refreshDecks(const app::ViewState &view)
+{
+    connected = view.engine.connected;
+    monitorName = session.clipPreviewRoute();
+    for (std::size_t i = 0; i < playing.size(); ++i)
+    {
+        const auto deck = static_cast<audio::Deck>(i);
+        const auto &state = view.engine.decks[i];
+        const auto &track = view.tracks[i];
+        const auto letter = style::deckLetter(deck);
+        loadedSource[i] = !track.loading && state.state != audio::State::empty;
+        const bool sampling = std::ranges::any_of(state.sampleActive, [](bool on) { return on; });
+        liveSource[i] = (state.state == audio::State::playing && state.playRequested) || sampling;
+        playing[i] = state.playRequested;
+        const auto title = (playing[i] ? tr("Pausar ") : tr("Reproducir ")) + letter;
+        play[i].setButtonText(title);
+        play[i].setTitle(title);
+        play[i].setEnabled(connected && !track.loading && state.state != audio::State::empty);
+        empty[i].setEnabled(session.canEject(deck));
+        take[i].setEnabled(loadedSource[i] && !playing[i] && !sampling && !studio.busy() &&
+                           studio.ready());
+        const auto stateText = track.loading                        ? tr("Cargando…")
+                               : track.error.isNotEmpty()           ? tr("Error de carga")
+                               : state.state == audio::State::empty ? tr("Deck vacío")
+                               : playing[i]                         ? tr("Reproduciendo")
+                                                                    : tr("En pausa");
+        const auto caption = letter + tr(" · ") + stateText +
+                             (track.name.isNotEmpty() ? tr(" · ") + track.name : juce::String{});
+        play[i].setDescription(caption);
+        play[i].setTooltip(track.error.isNotEmpty() ? track.error : caption);
+    }
+    liveSource[2] = liveSource[0] || liveSource[1];
+    loadedSource[2] = loadedSource[0] || loadedSource[1];
+    refreshDestinations();
+}
+
+void ClipPanel::refreshDestinations()
+{
+    const bool editable = studio.ready() && !studio.busy();
+    const bool hasParts = hasAudio;
+    for (const auto deck : {audio::Deck::a, audio::Deck::b})
+    {
+        const auto i = static_cast<std::size_t>(deck);
+        const bool free = session.canRestore(deck);
+        send[i].setEnabled(editable && hasParts && free);
+        const auto message = !hasParts ? tr("Añade un clip para preparar la mezcla.")
+                             : !free   ? tr("Para enviar, vacía primero el deck detenido.")
+                                       : tr("Elegir compases y cargar en pausa");
+        if (send[i].getTooltip() != message)
+            send[i].setTooltip(message);
+    }
+}
+
+auto ClipPanel::sourceIndex() const -> int { return std::clamp(source.getSelectedId() - 1, 0, 2); }
+auto ClipPanel::captureBars() const -> int { return std::max(1, lengths.getSelectedId()); }
+
+void ClipPanel::triggerMark()
+{
+    refreshCapture();
+    if (mark.isEnabled())
+        studio.mark(sourceIndex());
+    else
+        showNotice(tr("Reproduce la fuente para marcar el primer tiempo."));
+}
+
+void ClipPanel::triggerCapture()
+{
+    refreshCapture();
+    if (captureActive(studio.status().state))
+        studio.cancel();
+    else if (capture.isEnabled())
+        studio.arm(sourceIndex(), captureBars());
+    else
+        showNotice(tr("Reproduce la fuente y marca el primer tiempo antes de grabar."));
+}
+
+void ClipPanel::showNotice(const juce::String &text, bool error)
+{
+    localNotice = text;
+    localError = error;
+    refreshNotice();
+    if (isShowing())
+        juce::AccessibilityHandler::postAnnouncement(
+            text, juce::AccessibilityHandler::AnnouncementPriority::medium);
+}
+
+void ClipPanel::showDragNotice(const juce::String &text, bool error)
+{
+    dragNotice = text;
+    dragError = error;
+    refreshNotice();
+}
+
+void ClipPanel::refreshNotice()
+{
+    const auto preview = dragNotice.isNotEmpty();
+    const auto local = localNotice.isNotEmpty();
+    const auto text = preview                     ? dragNotice
+                      : local                     ? localNotice
+                      : studioNotice.isNotEmpty() ? studioNotice
+                                                  : selectionNotice;
+    notice.setColour(juce::Label::textColourId,
+                     (preview ? dragError : local && localError) ? style::kDanger : style::kFocus);
+    notice.setText(text, juce::dontSendNotification);
+    notice.setTooltip(text);
+}
+} // namespace dj::ui

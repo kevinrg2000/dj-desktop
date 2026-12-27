@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>DJ Desktop · Biblioteca · Propuesta visual sin audio</title>
+<style>
+:root {
+  color-scheme:dark; --well:#101214; --deck:#181b1e; --panel:#202428; --rule:#373c41; --rail:#6c777e;
+  --text:#f3f5f6; --secondary:#b1bbc3; --a:#76d6ff; --b:#ffae70; --focus:#fff4a6; --danger:#ff938e;
+  --side:224px; --gutter:16px; --row:37px; --head:54px; --wave:74px; --fx:42px;
+  font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font-variant-numeric:tabular-nums; background:var(--well); color:var(--text); scrollbar-color:var(--rail) var(--well);
+}
+* {box-sizing:border-box}
+[hidden]{display:none!important}
+body {margin:0; min-width:870px; height:100dvh; min-height:600px; display:flex; flex-direction:column}
+button,input,select {font:inherit;color:inherit;background:var(--panel);border:1px solid var(--rail);border-radius:5px;padding:0 12px;min-height:34px}
+button {font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;white-space:nowrap}
+button:hover:enabled {background:#30363b;border-color:var(--secondary)}
+button:active:enabled {background:#41474d}
+button:disabled {opacity:.5;cursor:default}
+:focus-visible {outline:3px solid var(--focus);outline-offset:1px}
+::selection {background:var(--a);color:var(--well)}
+input {caret-color:var(--focus);min-width:0}
+input::placeholder {color:var(--secondary)}
+h1,h2,h3,p {margin:0}
+h1 {font-size:19px} h2 {font-size:17px} h3 {font-size:13px;color:var(--secondary)}
+svg {width:17px;height:17px;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.line {display:flex;align-items:center;gap:10px}
+.clip {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+.grow {flex:1;min-width:0}
+.muted,small {color:var(--secondary)}
+small {font-size:13px}
+.num {font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.A {--ink:var(--a);color:var(--a)} .B {--ink:var(--b);color:var(--b)} .danger {color:var(--danger)}
+header,footer,.effects,.bottom {padding:0 var(--gutter);flex:none}
+header {height:var(--head);border-bottom:1px solid var(--rule)}
+.brand {font-size:20px;font-weight:750}
+.brand svg {width:30px;height:28px;stroke-width:2.7;stroke-linecap:butt}
+header .muted {padding-left:14px;border-left:1px solid var(--rule)}
+.lane {height:var(--wave);display:grid;align-items:center;grid-template-columns:148px 1fr 148px;gap:12px;padding:0 var(--gutter);border-bottom:1px solid var(--rule)}
+.lane strong {font-size:18px} .lane b {font-size:20px} .lane small {display:block;margin-top:3px}
+.remain {text-align:right;color:var(--text)}
+.lane svg {width:100%;height:calc(var(--wave) - 10px);stroke:none}
+.effects {height:var(--fx);background:var(--deck);border-bottom:1px solid var(--rule);gap:18px;color:var(--secondary);font-size:13px}
+.effects strong {color:var(--text)}
+.effects .spread {text-align:center;word-spacing:13px;margin-left:auto} .effects .mix {margin-right:auto}
+.effects .spread strong {background:var(--text);color:var(--well);padding:4px 14px;border-radius:3px}
+main {display:grid;grid-template-columns:var(--side) minmax(0,1fr);flex:1;min-height:0}
+nav {background:var(--deck);border-right:1px solid var(--rule);overflow:auto;padding:0 9px 12px}
+nav h1 {padding-left:8px;line-height:56px}
+nav button {width:100%;justify-content:start;background:transparent;border:1px solid transparent;font-size:14px;font-weight:500;padding:0 8px;gap:9px}
+nav button:focus-visible {outline-offset:-3px}
+nav button[aria-current=true] {background:#353d43;font-weight:650}
+nav .group {justify-content:space-between;padding:0 2px 0 9px;margin:12px 0 3px;border-top:1px solid var(--rule);padding-top:8px}
+.group button {width:30px;min-height:28px;justify-content:center;padding:0;border-color:var(--rail)}
+nav small {margin-left:auto;color:var(--text);font-size:12px}
+.results {display:flex;min-height:0;flex-direction:column}
+.toolbar {padding:0 var(--gutter);height:56px;flex:none;gap:14px}
+.toolbar h2 {max-width:26%}
+.search {position:relative;max-width:580px;margin-left:auto}
+.search svg {position:absolute;left:11px;color:var(--secondary)}
+.search input {width:100%;padding:0 40px 0 36px;height:36px}
+.search input::-webkit-search-cancel-button {display:none}
+.search button {position:absolute;right:3px;min-height:28px;width:30px;background:none;border:none;padding:0}
+.search button svg {position:static}
+.scroll {overflow:auto;min-height:0;flex:1;scroll-padding-top:34px}
+table {width:100%;border-spacing:0;table-layout:fixed;text-align:left}
+th,td {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;padding:0 10px;height:var(--row);border-bottom:1px solid #282e32}
+th {font-size:13px;font-weight:600;color:var(--secondary);position:sticky;top:0;z-index:1;height:32px;background:var(--panel);border-bottom-color:var(--rule)}
+td:first-child,th:first-child {width:52px;text-align:center;padding:0 4px}
+td:nth-child(2) {font-weight:600}
+th:nth-child(3) {width:19%} th:nth-child(4) {width:16%}
+th:nth-last-child(4) {width:82px} th:nth-last-child(3) {width:84px}
+th:nth-last-child(2) {width:15%} th:last-child {width:126px}
+td:nth-last-child(4),th:nth-last-child(4) {text-align:right}
+td:nth-child(n+3) {color:#c2cbd2}
+tbody tr {cursor:pointer}
+tbody tr:hover {background:var(--panel)}
+tbody tr[aria-selected=true] {background:#38424b}
+tbody tr[aria-selected=true] td {color:var(--text);border-block:1px solid #87929b}
+tbody tr:focus-visible {outline-offset:-3px}
+th:first-child {color:var(--secondary)}
+td .danger {font-size:13px;gap:5px}
+td .danger svg {width:15px;height:15px}
+.bottom {height:54px;gap:8px;border-top:1px solid var(--rule);background:var(--deck)}
+.bottom .grow {padding:0 5px}
+.bottom .grow strong,.bottom .grow small {display:block}
+button.A,button.B,button.primary {color:var(--well);background:var(--ink,var(--text));border-color:transparent}
+button.A:hover:enabled,button.B:hover:enabled,button.primary:hover:enabled {background:var(--ink,var(--text));filter:brightness(1.12);border-color:var(--well)}
+.bottom .A,.bottom .B {min-width:90px}
+footer {height:30px;font-size:12px;color:var(--secondary);border-top:1px solid var(--rule)}
+.center {display:grid;place-content:center;text-align:center;height:100%;gap:8px;padding:16px;justify-items:center}
+.center button {margin-top:8px}
+#folded {flex:1;display:grid;grid-template-columns:1fr 1fr}
+#folded div {background:var(--deck);border-inline-end:1px solid var(--rule)}
+#folded h2 {font-size:24px}
+dialog {background:var(--deck);border:1px solid var(--rail);padding:22px;width:480px;border-radius:8px;color:var(--text);box-shadow:0 16px 48px #0008}
+dialog::backdrop {background:#080a0bc4}
+dialog h2 {font-size:20px;margin-bottom:14px}
+dialog p {color:var(--secondary);margin-bottom:14px}
+dialog input:not([type=checkbox]),dialog select {width:100%;margin-top:6px}
+dialog label {display:block;overflow-wrap:anywhere}
+dialog input[type=checkbox] {width:19px;min-height:19px;accent-color:var(--text)}
+dialog .item {padding:12px 0;border-top:1px solid var(--rule);justify-content:space-between}
+dialog .actions {justify-content:flex-end;margin-top:18px}
+dialog .item strong {overflow-wrap:anywhere}
+#check {color:var(--danger);font-size:13px;margin-top:8px}
+@media (max-width:1130px) {
+  :root {--side:186px;--gutter:12px;--row:34px;--head:46px;--wave:60px;--fx:36px}
+  .album,.extras {display:none}
+  .toolbar {gap:8px}
+  .toolbar h2 {max-width:26%}
+  .lane {grid-template-columns:126px 1fr 126px}
+  button {padding:0 9px}
+  nav button {gap:5px;padding:0 4px}
+  .bottom {gap:6px}
+  th:nth-last-child(2) {width:17%}
+  th:nth-last-child(4),th:nth-last-child(3) {width:79px}
+  th,td {padding-inline:7px}
+  th:last-child {width:119px}
+  td:last-child, th:last-child {padding-inline:5px}
+  td .danger {gap:3px}
+  .toolbar .search input {font-size:13px}
+  .bottom .A,.bottom .B {min-width:80px}
+  #edit {gap:4px}
+}
+@media (max-height:730px) {
+  :root {--wave:58px;--fx:36px;--head:45px;--row:33px}
+  nav .group {margin-top:5px;padding-top:4px}
+  nav button {min-height:30px}
+  nav h1 {line-height:48px}
+  .toolbar {height:48px}
+}
+@media (min-width:1560px) and (min-height:900px) {
+  :root {--side:260px;--gutter:22px;--row:41px;--head:64px;--wave:102px;--fx:50px;font-size:15px}
+  nav button, .effects {font-size:15px}
+  .toolbar {height:64px}
+  nav h1 {line-height:64px}
+  .search {max-width:720px}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0">
+  <defs>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 18V5h7l2 3h9v3M3 19l3-8h16l-3 8z"/></symbol>
+    <symbol id="playlist" viewBox="0 0 24 24"><path d="M3 5h18M3 11h10M3 17h6M17 17V10l4-1"/><ellipse cx="14.5" cy="17.5" rx="2.5" ry="2"/></symbol>
+    <symbol id="library" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l5 15"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><path d="M4 5v5h5M4 10a8.5 8.5 0 1 1 1 7M12 7v5l4 2"/></symbol>
+    <symbol id="alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4m0 3v.1"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="find" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="M15 15l6 6"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="up" viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></symbol>
+  </defs>
+</svg>
+<header class="line">
+  <div class="brand line"><svg viewBox="0 0 30 24" aria-hidden="true"><path d="M2 9v12M8 3v14M14 6v13" stroke="var(--a)"/><path d="M20 1v22M26 8v10" stroke="var(--b)"/></svg>DJ Desktop</div>
+  <span class="muted grow">Propuesta visual · Pistas y ondas ficticias · Sin audio</span>
+  <span class="num extras">Sin salida asignada</span>
+  <button id="session" title="Revisar, guardar o eliminar una sesión"><svg aria-hidden="true"><use href="#clock"/></svg>Última sesión…</button>
+</header>
+<section id="waves" aria-label="Decks en pausa, ondas esquemáticas"></section>
+<section class="effects line" aria-label="Referencia de los efectos de cabina">
+  <strong class="A" style="color:var(--a)">A · FX apagado</strong>
+  <div class="spread">HPF LPF Flanger <strong>Echo</strong> Reverb Phaser</div>
+  <span class="mix">1 beat · Wet/Dry 40 %</span>
+  <strong class="B" style="color:var(--b)">B · FX apagado</strong>
+</section>
+<main id="browser">
+  <nav aria-label="Orígenes de la biblioteca"><h1>Biblioteca</h1><div id="sources"></div></nav>
+  <section class="results" aria-labelledby="scope">
+    <div class="toolbar line">
+      <h2 class="clip" id="scope"></h2>
+      <small id="count" role="status"></small>
+      <div class="search line grow">
+        <svg aria-hidden="true"><use href="#find"/></svg>
+        <input id="query" type="search" maxlength="128" autocomplete="off" aria-label="Buscar en el origen elegido" placeholder="Buscar pistas, artistas y más" title="Título, artista, álbum, género o nombre de archivo">
+        <button id="clear" type="button" aria-label="Limpiar búsqueda" hidden><svg aria-hidden="true"><use href="#close"/></svg></button>
+      </div>
+      <button id="manage" hidden>Editar lista…</button>
+    </div>
+    <div class="scroll" id="viewport">
+      <table id="table" role="grid" aria-labelledby="scope" aria-readonly="true">
+        <thead><tr><th>Deck</th><th>Título</th><th>Artista</th><th class="album">Álbum</th><th>Duración</th><th>Formato</th><th>Carpeta</th><th>Estado</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div id="empty" class="center" hidden></div>
+    </div>
+  </section>
+</main>
+<section id="folded" hidden aria-label="Resumen de la cabina en la maqueta"></section>
+<div class="bottom line">
+  <button id="add"><svg aria-hidden="true"><use href="#folder"/></svg>Carpeta…</button>
+  <div id="selection" class="grow clip"></div>
+  <button id="locate" class="primary" hidden>Localizar…</button>
+  <div class="line" id="edit" hidden>
+    <button id="upward" aria-label="Subir pista"><svg aria-hidden="true"><use href="#up"/></svg></button>
+    <button id="downward" aria-label="Bajar pista"><svg aria-hidden="true"><use href="#down"/></svg></button>
+    <button id="remove">Quitar</button>
+  </div>
+  <button id="append">Añadir a lista…</button>
+  <button class="A" id="loadA">Cargar A</button>
+  <button class="B" id="loadB">Cargar B</button>
+  <button id="toggle" aria-controls="browser" aria-expanded="true">Plegar</button>
+</div>
+<footer class="line"><strong id="notice" class="grow clip" role="status">Ejemplo local · Los cambios se descartan al recargar.</strong><span>⌘ / Ctrl + F para buscar · Flechas para seleccionar</span></footer>
+<dialog id="modal" aria-labelledby="heading"><form id="sheet">
+  <h2 id="heading"></h2><div id="details"></div><div role="alert" id="check"></div>
+  <div class="line actions"><button type="button" id="cancel">Cancelar</button><button id="confirm" class="primary">Confirmar</button></div>
+</form></dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const icon = name => '<svg aria-hidden="true"><use href="#' + name + '"/></svg>';
+const safe = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const norm = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+const folders = ['Estudio','USB Azul','Archivo','USB Coral'];
+const tracks = [
+  ['Agua de cobre','Delta Sur','Isobaras','04:20','M4A',0,'House'],
+  ['Luz horizontal','Campo Cero','Inercia','05:12','MP3',1,'Techno'],
+  ['Bajo la sal','Materia Gris','Marea','03:46','WAV',0,'Dub'],
+  ['Zona de sombra','Espectro 04','Litoral','06:03','MP3',2,'House','Ausente'],
+  ['Órbita lenta','Vértice','Doble eje','04:51','M4A',1,'Electro'],
+  ['Fase azul','Interlínea','Pliegues','05:32','MP3',0,'Electro'],
+  ['Desvío al sur','Delta Sur','Isobaras','03:58','WAV',0,'House'],
+  ['Punto ciego','Campo Cero','Inercia','04:29','MP3',1,'Techno'],
+  ['Borde exterior','Matriz 6','Intervalos','05:40','MP3',2,'House','Sin permiso'],
+  ['En el aire','Doble Pulso','Tránsito','04:07','M4A',0,'Dub'],
+  ['Velocidad de fuga','Vértice','Doble eje','05:19','MP3',1,'Electro'],
+  ['Trama de luz','Materia Gris','Marea','03:51','WAV',2,'Dub','Cambiado'],
+  ['Umbral','Línea de fondo','Nodos','04:34','M4A',2,'Electro','Incompatible'],
+  ['Mar de fondo','Delta Sur','Isobaras','06:20','WAV',2,'House','Ausente'],
+  ['Eje menor','Matriz 6','Intervalos','03:22','MP3',1,'House'],
+  ['Piedra lunar','Doble Pulso','Tránsito','04:10','MP3',3,'Dub'],
+  ['Presa de luz','Campo Cero','Inercia','03:08','M4A',3,'Techno'],
+  ['Señal de retorno','Espectro 04','Litoral','05:01','WAV',3,'House']
+].map(([title,artist,album,time,format,folder,genre,status='Disponible'],id) =>
+  ({id,title,artist,album,time,format,folder,genre,status,name:title+'.'+format.toLowerCase(),saved:folder!==3}));
+const lists = [{name:'Apertura',ids:[2,6,0,9,2]},{name:'Pista central',ids:[4,3,1,7,5,10]},{name:'Cierre',ids:[]}];
+const decks = {A:{id:0,pos:48},B:{id:5,pos:25}};
+const prior = {A:{id:1,pos:83},B:{id:3,pos:35}};
+const available = t => t?.status === 'Disponible';
+const clock = seconds => [Math.floor(seconds/60),seconds%60].map(v=>('0'+v).slice(-2)).join(':');
+let scope='all', current=2, visible=[], temporary=null, scan=null;
+const activeList = () => scope.startsWith('l') ? lists[+scope.slice(1)] : null;
+const tell = message => { $('notice').textContent=message; $('notice').title=message };
+function filtered(id){
+  if(id.startsWith('l')) return lists[+id.slice(1)].ids.map(key=>tracks[key]);
+  if(id==='temp') return tracks.filter(t=>t.folder===temporary);
+  return tracks.filter(t=>t.saved && (id==='all' || (id==='issue' && !available(t)) || id==='f'+t.folder));
+}
+function drawSources(){
+  const entry=(key,name,symbol) => '<button data-scope="'+key+'" aria-current="'+(scope===key)+'">'+icon(symbol)+
+    '<span class="clip" title="'+safe(name)+'">'+safe(name)+'</span><small>'+filtered(key).length+'</small></button>';
+  const group=(name,action,label)=>'<div class="line group"><h3>'+name+'</h3><button aria-label="'+label+'" title="'+label+'" data-task="'+action+'">'+icon('plus')+'</button></div>';
+  $('sources').innerHTML=entry('all','Todas las pistas','library')+entry('issue','Por revisar','alert')+
+    (temporary===null?'':entry('temp','Temporal · '+folders[temporary],'folder'))+
+    group('Carpetas','folder','Abrir carpeta temporal')+folders.map((f,i)=>filtered('f'+i).length?entry('f'+i,f,'folder'):'').join('')+
+    group('Listas','new','Crear lista')+lists.map((l,i)=>entry('l'+i,l.name,'playlist')).join('');
+}
+function overview(id,pos,time){
+  const duration=+time.slice(0,2)*60 + +time.slice(3);
+  const x=1000*pos/duration;
+  let detail='', global='';
+  // Stylised time envelopes for the visual example. No media or sample data.
+  for(let col=0;col<1000;col+=2){
+    const n=(col*197+col*col*13+id*79)%503/503;
+    const z=(col+id*29)%(id%2?305:224);
+    const amp=z<14?1:z<57?0.18:z<113?0.55:0.82;
+    const h=pos+(col-500)*0.008>=0?amp*(10+9*n):0;
+    const m=(col+id*107)%(id%2?420:313);
+    const low=(m<32?.17:m<164?.65:1)*(5+n*4);
+    detail+='M'+col+' '+(19-h)+'v'+2*h;
+    global+='M'+col+' '+(54-low)+'v'+2*low;
+  }
+  return '<svg aria-hidden="true" viewBox="0 0 1000 64" preserveAspectRatio="none">'+
+    '<rect x="0" y="43" width="1000" height="21" fill="#202428"/>'+
+    '<path stroke="currentColor" stroke-width="1.7" d="'+detail+'"/>'+
+    '<path stroke="currentColor" stroke-width="2" opacity=".75" d="'+global+'"/>'+
+    '<rect x="'+Math.max(0,x-4000/duration)+'" y="44" width="'+(pos?8000:4000)/duration+'" height="19" fill="#ffffff36" stroke="#f3f5f6"/>'+
+    '<path stroke="#101214" stroke-width="4" d="M500 0v39M'+x+' 43v21"/>'+
+    '<path stroke="#f3f5f6" stroke-width="2" d="M500 0v39M'+x+' 43v21"/></svg>';
+}
+function drawDecks(){
+  let lines='', summary='';
+  for(const letter of ['A','B']){
+    const deck=decks[letter], track=tracks[deck?.id];
+    const title=track?.title || 'Deck vacío';
+    const total=track ? +track.time.slice(0,2)*60 + +track.time.slice(3) : 0;
+    lines+='<div class="lane '+letter+'"><div><div class="line"><b>'+letter+'</b><strong class="num">'+(deck?clock(deck.pos):'--:--')+'</strong></div>'+
+      '<small class="clip">'+title+'</small></div>'+(deck?overview(deck.id,deck.pos,track.time):'<span class="muted">Elige una pista y pulsa Cargar '+letter+'</span>')+
+      '<div class="remain"><strong class="num">'+(deck?'−'+clock(total-deck.pos):'--:--')+'</strong><small>'+(deck?'En pausa':'Vacío')+'</small></div></div>';
+    summary+='<div class="center '+letter+'"><h2>'+letter+' · '+title+'</h2><p class="muted">'+(deck?'En pausa · '+clock(deck.pos)+' / '+track.time:'Sin pista')+'</p><small>Vista resumida de la maqueta</small></div>';
+  }
+  $('waves').innerHTML=lines;
+  $('folded').innerHTML=summary;
+}
+function choose(index,focus=false){
+  current=index;
+  const t=visible[current], playlist=activeList();
+  for(const row of $('rows').children){
+    const selected=+row.dataset.row===current;
+    row.setAttribute('aria-selected',String(selected));
+    row.tabIndex=selected?0:-1;
+    if(selected && focus) { row.focus({preventScroll:true}); row.scrollIntoView({block:'nearest'}) }
+  }
+  $('selection').innerHTML=t?'<strong class="clip">'+safe(t.name)+'</strong><small class="clip">'+folders[t.folder]+' · '+t.genre+' · '+t.status+'</small>':'Sin selección';
+  $('remove').title='Quitar esta aparición de la lista';
+  $('remove').setAttribute('aria-label','Quitar esta aparición de la lista');
+  $('selection').title=t?t.name+' · '+t.artist+' · '+t.album+' · '+t.genre:'';
+  $('locate').hidden=!t||available(t)||t.status==='Pendiente';
+  $('locate').textContent=t?.status==='Incompatible'?'Ver motivo…':'Localizar…';
+  $('loadA').disabled=$('loadB').disabled=!available(t);
+  $('edit').hidden=!playlist||!t||$('browser').hidden;
+  $('upward').disabled=!!$('query').value||current===0;
+  $('downward').disabled=!!$('query').value||current===visible.length-1;
+  $('append').disabled=!t||(!t.saved && !!scan);
+  $('append').textContent=t&&!t.saved?'Guardar pista…':'Añadir a lista…';
+}
+function render(index=0,focus=false){
+  drawSources();
+  const playlist=activeList();
+  const source=filtered(scope);
+  const query=norm($('query').value);
+  $('query').placeholder=scope==='temp'?'Buscar por nombre de archivo':'Buscar pistas, artistas y más';
+  const terms=query.split(/\s+/).filter(Boolean);
+  visible=source.filter(t=>{
+    if(scope==='temp')return norm(t.name).includes(query);
+    const words=norm([t.title,t.artist,t.album,t.genre,t.name].join(' ')).split(/[\s.]+/);
+    return terms.every(term=>words.some(word=>word.startsWith(term))||norm(t.name).startsWith(term));
+  });
+  $('scope').textContent=playlist?.name??({all:'Todas las pistas',issue:'Por revisar',temp:'Temporal · '+folders[temporary]}[scope]??folders[+scope.slice(1)]);
+  $('scope').title=$('scope').textContent;
+  $('count').textContent=terms.length?visible.length+' de '+source.length:visible.length+(visible.length===1?' pista':' pistas');
+  $('clear').hidden=!$('query').value;
+  $('manage').hidden=!playlist && scope!=='temp';
+  $('manage').textContent=playlist?'Editar lista…':scan?'Cancelar guardado':'Guardar carpeta…';
+  $('manage').disabled=!playlist&&!scan&&source.every(t=>t.saved);
+  $('rows').innerHTML=visible.map((t,i)=>{
+    const loaded=['A','B'].filter(letter=>decks[letter]?.id===t.id);
+    const deck=loaded.map(letter=>'<b class="'+letter+'">'+letter+'</b>').join(' ');
+    const label=[t.title,t.artist,'Álbum '+t.album,t.genre,t.time,t.format,folders[t.folder],t.status,...loaded.map(k=>'Deck '+k)].join(' · ');
+    return '<tr data-row="'+i+'" aria-label="'+safe(label)+'" title="'+safe(t.name+' · '+t.album+' · '+t.genre)+'"><td>'+(deck||'')+'</td><td>'+t.title+'</td><td>'+t.artist+'</td><td class="album">'+t.album+'</td><td class="num">'+t.time+'</td><td class="num">'+t.format+'</td><td>'+folders[t.folder]+'</td><td>'+
+      (available(t)?'<small>Disponible</small>':'<span class="line danger">'+icon('alert')+t.status+'</span>')+'</td></tr>';
+  }).join('');
+  $('table').hidden=!visible.length;
+  $('empty').hidden=!!visible.length;
+  if(!visible.length){
+    const [title,body,action]=terms.length?['No hay coincidencias','Prueba con menos palabras o cambia de origen.','Limpiar búsqueda']:
+      playlist?['Lista vacía','Selecciona una pista en la biblioteca y pulsa «Añadir a lista».','Ver todas las pistas']:
+      ['Todo disponible','No hay referencias pendientes de revisión.','Ver todas las pistas'];
+    $('empty').innerHTML='<h2>'+title+'</h2><p class="muted">'+body+'</p><button id="back">'+action+'</button>';
+    $('back').onclick=()=>{ switchTo(terms.length?scope:'all'); $('query').focus() };
+  }
+  choose(visible.length?Math.min(Math.max(index,0),visible.length-1):-1,focus);
+}
+function switchTo(key,index=0){
+  scope=key;
+  $('query').value='';
+  $('viewport').scrollTop=0;
+  render(index);
+}
+function selectedOccurrence(){
+  const id=visible[current]?.id;
+  const ordinal=visible.slice(0,current+1).filter(t=>t.id===id).length;
+  return {id,ordinal};
+}
+function occurrenceIndex(ids,{id,ordinal}){
+  let count=0;
+  return ids.findIndex(value=>value===id && ++count===ordinal);
+}
+function search(){
+  const previous=selectedOccurrence();
+  render();
+  const found=occurrenceIndex(visible.map(t=>t.id),previous);
+  if(found>=0) choose(found);
+  if(visible.length) $('rows').children[current].scrollIntoView({block:'nearest'});
+}
+$('query').oninput=search;
+$('clear').onclick=()=>{ $('query').value=''; search(); $('query').focus() };
+$('rows').onclick=e=>{ const row=e.target.closest('tr'); if(row)choose(+row.dataset.row,true) };
+$('rows').onkeydown=e=>{
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
+  e.preventDefault();
+  const i={ArrowUp:current-1,ArrowDown:current+1,Home:0,End:visible.length-1}[e.key];
+  choose(Math.max(0,Math.min(visible.length-1,i)),true);
+};
+$('query').onkeydown=e=>{
+  if(e.key==='ArrowDown' && visible.length){e.preventDefault();choose(current,true)}
+  if(e.key==='Escape'){e.preventDefault();$('clear').click()}
+};
+function showBrowser(open){
+  $('browser').hidden=!open;
+  $('folded').hidden=open;
+  $('toggle').textContent=open?'Plegar':'Ver lista';
+  $('toggle').setAttribute('aria-expanded',String(open));
+  choose(current);
+}
+$('toggle').onclick=()=>showBrowser($('browser').hidden);
+document.addEventListener('keydown',e=>{
+  if($('modal').open)return;
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='f'){e.preventDefault();showBrowser(true);$('query').focus();$('query').select()}
+});
+for(const letter of ['A','B']) $('load'+letter).onclick=()=>{
+  const t=visible[current]; if(!available(t))return;
+  decks[letter]={id:t.id,pos:0};
+  drawDecks(); render(current);
+  tell(letter+' · '+t.title+' en pausa. La salida sigue sin asignar.');
+};
+function promptSheet(title,content,label,apply){
+  $('heading').textContent=title;
+  $('details').innerHTML=content;
+  $('check').textContent='';
+  $('confirm').textContent=label;
+  $('confirm').disabled=false;
+  $('sheet').onsubmit=e=>{
+    e.preventDefault();
+    if(apply()!==false)$('modal').close();
+  };
+  $('modal').showModal();
+}
+$('cancel').onclick=()=>$('modal').close();
+function options(items){return items.map((name,i)=>'<option value="'+i+'">'+safe(name)+'</option>').join('')}
+function openFolder(){
+  if(scan){switchTo('temp');showBrowser(true);tell('Guardando referencias. Puedes cancelar el guardado.');return}
+  promptSheet('Explorar carpeta','<p>Elige una carpeta ficticia. Puedes recorrer sus pistas sin guardarlas en la biblioteca.</p>'+
+    '<label>Carpeta de ejemplo<select id="folderChoice">'+options(folders)+'</select></label>','Abrir temporalmente',()=>{
+      temporary=+$('folderChoice').value;
+      switchTo('temp');showBrowser(true);$('query').focus();
+      tell('Carpeta temporal · Solo se guardan referencias con tu confirmación.');
+    });
+  $('folderChoice').value='3';
+}
+$('add').onclick=openFolder;
+$('sources').onclick=e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  if(b.dataset.task==='folder')return openFolder();
+  if(b.dataset.task==='new')return editList();
+  switchTo(b.dataset.scope);
+  $('sources').querySelector('[aria-current=true]').focus();
+};
+function editList(existing=null){
+  promptSheet(existing?'Editar lista':'Nueva lista','<label>Nombre de la lista<input maxlength="52" id="listName" required autocomplete="off"></label>'+
+    (existing?'<label class="line item"><input type="checkbox" id="drop">Eliminar solo la lista y conservar las pistas</label>':''),existing?'Aplicar':'Crear lista',()=>{
+    if(existing && $('drop').checked){
+      lists.splice(lists.indexOf(existing),1);switchTo('all');tell('Lista eliminada. Las pistas siguen en la biblioteca.');return;
+    }
+    const name=$('listName').value.trim();
+    if(!name||lists.some(l=>l!==existing&&norm(l.name)===norm(name))){
+      $('check').textContent='Escribe un nombre único para la lista.';return false;
+    }
+    if(existing){existing.name=name;render(current)}
+    else {lists.push({name,ids:[]});switchTo('l'+(lists.length-1))}
+    tell('Lista guardada en el ejemplo · '+name);
+  });
+  $('listName').value=existing?.name||'';
+  $('listName').focus();
+}
+function saveReferences(items,batch){
+  promptSheet(batch?'Guardar carpeta en Biblioteca':'Guardar pista en Biblioteca',
+    '<p>'+items.length+(items.length===1?' referencia nueva':' referencias nuevas')+' · '+folders[items[0].folder]+'. Se conserva la ubicación de cada pista. Los archivos originales quedan intactos.</p>'+
+    (batch?'<p>Solo se incluye el primer nivel de la carpeta. Si cancelas, se conservan las referencias ya guardadas.</p>':''),'Guardar referencias',()=>{
+    if(!batch){items[0].saved=true;render(current);tell('Referencia guardada. Ya puedes añadir la pista a una lista.');return}
+    let done=0;
+    scan=setInterval(()=>{
+      items[done++].saved=true;
+      tell('Guardando referencias de ejemplo · '+done+' de '+items.length);
+      if(done===items.length){clearInterval(scan);scan=null;tell('Referencias guardadas · '+done)}
+      render(current);
+    },1100);
+    render(current);
+    tell('Guardando referencias de ejemplo · 0 de '+items.length);
+  });
+}
+$('manage').onclick=()=>{
+  if(activeList())return editList(activeList());
+  if(scan){clearInterval(scan);scan=null;render(current);tell('Guardado cancelado. Se conservan las referencias ya guardadas.');return}
+  const items=filtered('temp').filter(t=>!t.saved);
+  if(items.length)saveReferences(items,true);
+};
+$('append').onclick=()=>{
+  const t=visible[current];
+  if(!t.saved)return saveReferences([t],false);
+  if(!lists.length)return editList();
+  promptSheet('Añadir a lista','<p>'+t.title+' · '+t.artist+'</p><label>Lista de destino<select id="listChoice">'+options(lists.map(l=>l.name))+'</select></label>'+
+    '<p id="repeat"></p>','Añadir al final',()=>{
+    const list=lists[+$('listChoice').value];
+    list.ids.push(t.id); render(current);tell(t.title+' · Pista añadida a '+list.name);
+  });
+  $('listChoice').onchange=()=>{ $('repeat').textContent=lists[+$('listChoice').value].ids.includes(t.id)?'Esta pista ya figura en la lista. Se añadirá otra vez.':'' };
+  $('listChoice').onchange();
+};
+function move(steps){
+  const ids=activeList().ids, target=current+steps;
+  if($('query').value||target<0||target>=ids.length)return;
+  [ids[current],ids[target]]=[ids[target],ids[current]];
+  render(target,true);
+}
+$('upward').onclick=()=>move(-1);
+$('downward').onclick=()=>move(1);
+$('remove').onclick=()=>{
+  const ids=activeList().ids;
+  const index=occurrenceIndex(ids,selectedOccurrence());
+  if(index>=0)ids.splice(index,1);
+  render(current,true);tell('Pista retirada solo de esta lista.');
+};
+$('locate').onclick=()=>{
+  const t=visible[current];
+  if(t.status==='Incompatible'){
+    promptSheet('Formato no compatible','<p>El ejemplo '+t.name+' no se puede decodificar. Elige otra pista compatible en la biblioteca.</p>','Entendido',()=>{});return;
+  }
+  const message={'Ausente':'No se encontró el original.','Sin permiso':'Hace falta volver a autorizar el acceso.','Cambiado':'El contenido de la ubicación anterior cambió.'}[t.status];
+  promptSheet('Localizar pista','<p>'+message+' Selecciona el original para revisar la coincidencia antes de actualizar la referencia.</p>'+
+    '<div class="item line"><strong>'+t.name+'</strong><span>'+folders[t.folder]+' · '+t.time+'</span></div>'+
+    '<label>Ubicación de ejemplo<select id="match"><option value="yes">Estudio / '+t.name+'</option><option value="no">USB Azul / Otra versión.'+t.format.toLowerCase()+'</option></select></label>'+
+    '<div id="verdict" class="item">Coincidencia de ejemplo · '+t.time+' · '+t.format+'</div>','Confirmar vínculo',()=>{
+      if($('match').value!=='yes')return false;
+      t.folder=0;t.status='Disponible';render(current);tell('Referencia actualizada · Las listas se conservan.');
+    });
+  $('match').onchange=()=>{
+    const ok=$('match').value==='yes';
+    $('confirm').disabled=!ok;
+    $('verdict').textContent=ok?'Coincidencia de ejemplo · '+t.time+' · '+t.format:'El contenido es diferente. Selecciona el original.';
+  };
+};
+function reviewSession(){
+  const row=letter=>{
+    const item=prior[letter];
+    if(!item)return '<div class="item line"><input type="checkbox" disabled id="restore'+letter+'"><strong>'+letter+'</strong><span class="grow">Sin pista guardada</span></div>';
+    const t=tracks[item.id];
+    const blocked=!available(t)?t.status:decks[letter]?'Deck ocupado':'Disponible';
+    return '<label class="item line"><input type="checkbox" id="restore'+letter+'" '+(blocked==='Disponible'?'':'disabled')+'>'+
+      '<strong class="'+letter+'">'+letter+'</strong><span class="grow">'+t.title+' · '+clock(item.pos)+'</span><small>'+blocked+'</small></label>';
+  };
+  promptSheet('Revisar última sesión','<p>Elige qué pistas guardadas recuperar en decks vacíos. Se cargarán en pausa y en su posición anterior. La salida, la mezcla y el MIDI se mantienen como están.</p>'+
+    row('A')+row('B')+'<p>Si falta una pista, localízala en «Por revisar» y vuelve aquí.</p>'+
+    '<div class="line item"><button type="button" id="saveSession">Guardar sesión actual…</button><button type="button" id="deleteSession">Eliminar sesión…</button></div>'+
+    (decks.A||decks.B?'<button type="button" id="restart">Simular arranque con decks vacíos</button>':''),'Restaurar en pausa',()=>{
+      const requested=['A','B'].filter(k=>$('restore'+k).checked&&!decks[k]&&available(tracks[prior[k].id]));
+      if(!requested.length)return false;
+      for(const k of requested)decks[k]={...prior[k]};
+      drawDecks();render(current);tell('Restauración de ejemplo · '+requested.join(' y ')+' en pausa. Sin cambios de salida.');
+    });
+  $('confirm').disabled=true;
+  for(const k of ['A','B'])$('restore'+k).onchange=()=>{ $('confirm').disabled=!$('restoreA').checked&&!$('restoreB').checked };
+  $('saveSession').disabled=!['A','B'].some(k=>tracks[decks[k]?.id]?.saved);
+  $('deleteSession').disabled=!prior.A&&!prior.B;
+  $('saveSession').onclick=()=>{ $('modal').close();saveSession() };
+  $('deleteSession').onclick=()=>{
+    $('modal').close();
+    promptSheet('Eliminar sesión guardada','<p>Las pistas, listas y decks actuales se conservan. Se olvidarán las posiciones guardadas.</p>','Eliminar sesión',()=>{
+      prior.A=prior.B=null;tell('Sesión de ejemplo eliminada.');
+    });
+  };
+  if($('restart'))$('restart').onclick=()=>{
+    $('modal').close();decks.A=decks.B=null;drawDecks();render(current);reviewSession();
+  };
+}
+function saveSession(){
+  const row=k=>{
+    const deck=decks[k], t=tracks[deck?.id];
+    return '<label class="line item"><input type="checkbox" id="save'+k+'" '+(t?.saved?'':'disabled')+'><strong class="'+k+'">'+k+'</strong><span class="grow">'+(t?t.title:'Deck vacío')+'</span><small>'+(t?.saved?clock(deck.pos):'Sin guardar')+'</small></label>';
+  };
+  promptSheet('Guardar sesión actual','<p>Marca los decks que quieres conservar. Solo se guardan las pistas de la biblioteca y sus posiciones. El guardado anterior se sustituirá por esta selección.</p>'+row('A')+row('B'),
+    prior.A||prior.B?'Reemplazar sesión':'Guardar sesión',()=>{
+      if(!$('saveA').checked&&!$('saveB').checked)return false;
+      for(const k of ['A','B'])prior[k]=$('save'+k).checked?{...decks[k]}:null;
+      tell('Sesión guardada en la maqueta. Se perderá al recargar la página.');
+    });
+  $('confirm').disabled=true;
+  for(const k of ['A','B'])$('save'+k).onchange=()=>{ $('confirm').disabled=!$('saveA').checked&&!$('saveB').checked };
+}
+$('session').onclick=reviewSession;
+drawDecks(); render(current);
+</script>
+</body>
+</html>

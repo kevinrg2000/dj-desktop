@@ -1,0 +1,7 @@
+# Archivos protegidos en la biblioteca
+
+Kevin aprobó mostrar «Archivo protegido (DRM)» y excluir la pista al reanalizar. En los formatos admitidos, la detección depende de una indicación explícita del sistema. En Mac consultar la propiedad de cifrado del identificador de formato antes de configurar PCM. En Windows consultar la marca del flujo de Media Foundation. No solicitar claves, licencias, red ni reproducción. Un archivo corrupto, sin permiso o de formato desconocido mantiene su diagnóstico. No cambiar el contenido de los archivos.
+
+En Biblioteca, listas y carpeta temporal distinguir DRM en la columna BPM, dejar vacíos los datos musicales y explicar la protección al seleccionar la fila. Bloquear la carga y la repetición individual. Conservar la marca en el catálogo por revisión y volver a verificar si cambia el origen. Los incompatibles de versiones previas requieren una comprobación de metadatos al actualizar la disponibilidad. La migración 8 agrega el indicador sin renumerar los estados existentes.
+
+Probar una pista protegida entre pistas normales, solo protegidas, cancelación, ruta ausente, sustitución, biblioteca v7, consultas de lista y carpeta, botón contextual y navegación. El progreso del lote excluye DRM tanto del total como de los errores, sin decodificación o reintentos. Verificar el caso real autorizado solo por metadatos. Usar silencio o datos sintéticos en los ensayos automatizados. Conservar todos los paquetes anteriores y la sesión abierta.

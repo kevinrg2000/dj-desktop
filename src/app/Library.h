@@ -1,0 +1,76 @@
+#pragma once
+#include "app/CatalogWorker.h"
+#include "app/Session.h"
+#include "domain/Catalog.h"
+#include <filesystem>
+#include <memory>
+
+namespace dj::app
+{
+class LiveControls;
+}
+
+namespace dj::library
+{
+class Library final
+{
+  public:
+    explicit Library(app::Session &, std::filesystem::path database = {});
+    ~Library();
+    Library(const Library &) = delete;
+    auto operator=(const Library &) -> Library & = delete;
+    auto update(const app::ViewState &) -> bool;
+    auto match(std::size_t i) const -> const std::optional<Track> &;
+    auto saveGrid(std::size_t, const Track &, std::optional<grid::BeatGrid>) -> std::uint64_t;
+    std::array<GridReceipt, 2> receipts{};
+    bool identifying{};
+    void search(Query);
+    void setLiveControls(const app::LiveControls &controls) { live = &controls; }
+    [[nodiscard]] auto canSuggest(audio::Deck) const -> bool;
+    auto suggest(audio::Deck) -> bool;
+    void clearSuggestion();
+    bool suggesting{};
+    SuggestionResult suggestion;
+    void add(std::vector<juce::File>);
+    void addSelection(ImportSelection);
+    void preview(ImportSelection selection) { worker().preview(std::move(selection)); }
+    auto takePreview() -> std::optional<PreviewBatch> { return worker().takePreview(); }
+    void cancel();
+    void refresh();
+    void retryIncomplete();
+    void reanalyzeAll();
+    auto reanalyzeOne(const Track &track) -> bool { return worker().reanalyzeOne(track); }
+    void favorite(Id track, bool enabled);
+    void remove(Id track);
+    void clear();
+    void relink(const Track &, const juce::File &);
+    void create(juce::String);
+    void rename(Id list, juce::String);
+    void erase(Id list);
+    void append(Id list, Id track);
+    void move(Id item, int delta);
+    void drop(Id item);
+    void beginSessionReview();
+    void save(bool a, bool b);
+    void restore(bool a, bool b);
+    void forget();
+    Page page;
+    Sources sources;
+    juce::String notice;
+    bool ready{}, importing{}, searching{}, analyzing{};
+    int analyzed{}, analysisTotal{}, analysisErrors{}, reused{};
+    ReanalysisProgress reanalysis;
+    std::array<bool, 2> canSave{}, canRestore{};
+    std::array<juce::String, 2> names{}, paths{};
+    std::array<double, 2> positions{};
+
+  private:
+    const app::LiveControls *live{};
+    std::array<std::shared_ptr<const Track>, 2> loaded{};
+    std::uint64_t suggestionTicket{};
+    auto worker() -> CatalogWorker &;
+    void onImport(bool accepted);
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};
+} // namespace dj::library

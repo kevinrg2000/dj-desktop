@@ -30,3 +30,16 @@ CMakeFiles/
 *.aiff
 recordings/
 .cache/
+
+# Project-local development tools and downloaded dependencies
+/.tools/
+
+# Local official design guide
+/.agents/skills/impeccable/
+
+# Private catalog and SQLite sidecar files
+*.sqlite*
+*.db
+*.db-*
+*.djmap
+__pycache__/

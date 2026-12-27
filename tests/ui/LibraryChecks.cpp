@@ -1,0 +1,772 @@
+#include "SilentCabin.h"
+#include "app/Library.h"
+#include "app/LiveControls.h"
+#include "features/library/FolderAnalysis.h"
+#include "infrastructure/MediaInfo.h"
+#include "infrastructure/catalog/Catalog.h"
+#include "ui/Cabin.h"
+
+#include <cmath>
+
+namespace
+{
+using namespace dj;
+using namespace dj::fixture;
+using audio::Deck;
+using audio::State;
+
+struct Studio
+{
+    std::unique_ptr<audio::test::TestBackend> backend =
+        std::make_unique<audio::test::TestBackend>();
+    const audio::test::Hardware &hw = backend->hw;
+    app::Session session{std::move(backend)};
+    library::Library model;
+
+    explicit Studio(const std::filesystem::path &db) : model(session, db) {}
+
+    auto wait(const auto &predicate, const char *action) -> app::ViewState
+    {
+        return waitFor(
+            &hw, session,
+            [this, &predicate](const auto &view)
+            {
+                model.update(view);
+                return predicate(view);
+            },
+            action);
+    }
+
+    void ready()
+    {
+        wait([this](const auto &) { return model.ready; }, "catalog available");
+    }
+};
+
+struct Workspace
+{
+    juce::File root =
+        juce::File::getCurrentWorkingDirectory().getNonexistentChildFile("catalog-ui", "");
+    Workspace() { check(root.createDirectory().wasOk(), "isolated data folder"); }
+    ~Workspace() { root.deleteRecursively(); }
+};
+
+void prepare(const std::filesystem::path &db, const juce::File &a, const juce::File &b)
+{
+    Studio studio(db);
+    auto &model = studio.model;
+    auto &session = studio.session;
+    studio.ready();
+    check(session.load(Deck::a, a) && session.load(Deck::b, b), "select local files");
+    studio.wait([](const auto &v) { return v.tracks[0].source && v.tracks[1].source; },
+                "confirmed files");
+    check(!model.canSave[0] && !model.canSave[1] && model.sources.total == 0,
+          "temporary stays private");
+    model.add({a, b, a});
+    studio.wait([&](const auto &) { return model.canSave[0] && model.canSave[1]; },
+                "match catalog with generations");
+    check(model.sources.total == 2, "deduplicate import");
+    studio.wait([&](const auto &) { return !model.analyzing && model.analyzed == 2; },
+                "initial analysis finished");
+    model.retryIncomplete();
+    studio.wait([&](const auto &) { return model.notice == "2 sin BPM o tono"; },
+                "silent tracks have no tempo or key after retry");
+    check(!model.analyzing && model.analysisErrors == 0 && model.reused == 0,
+          "reanalysis distinguishes absent estimates from errors");
+    {
+        library::Catalog catalog(db);
+        auto hidden = catalog.find(b.getFullPathName().toStdString());
+        check(hidden && hidden->analysis, "second track has a saved analysis");
+        auto distinct = *hidden->analysis;
+        distinct.bpm100 = 11000;
+        distinct.key = 4;
+        distinct.gainDb = -2.;
+        catalog.saveAnalysis(*hidden, distinct);
+    }
+    library::Query narrowed;
+    narrowed.text = "Amanecer";
+    model.search(narrowed);
+    studio.wait([&](const auto &) { return !model.searching && model.page.rows.size() == 1; },
+                "only one track shown");
+    const auto existingDeck = session.loadGeneration(Deck::a);
+    model.reanalyzeAll();
+    studio.wait(
+        [&](const auto &)
+        {
+            library::Catalog catalog(db);
+            const auto other = catalog.find(b.getFullPathName().toStdString());
+            return other && other->analysis && other->analysis->gainDb == 0. &&
+                   model.notice == "2 sin BPM o tono";
+        },
+        "full reanalysis updates tracks outside the search");
+    check(model.analyzed == 2 && model.reused == 0 &&
+              session.loadGeneration(Deck::a) == existingDeck,
+          "full reanalysis covers library and keeps loaded deck");
+    model.search({});
+    studio.wait([&](const auto &) { return !model.searching && model.page.rows.size() == 2; },
+                "show full library again");
+    const auto id = model.page.rows.front().id;
+    model.favorite(id, true);
+    model.create("Apertura");
+    studio.wait([&](const auto &) { return model.sources.lists.size() == 1; }, "create playlist");
+    const auto list = model.sources.lists.front().id;
+    for (const auto track : {id, model.page.rows.back().id, id})
+        model.append(list, track);
+    studio.wait([&](const auto &) { return model.sources.lists.front().count == 3; },
+                "allow repetitions");
+    library::Query query;
+    query.playlist = list;
+    model.search(query);
+    studio.wait([&](const auto &) { return !model.searching && model.page.rows.size() == 3; },
+                "playlist results");
+    const auto last = model.page.rows.back().item;
+    model.move(last, -1);
+    studio.wait([&](const auto &) { return model.page.rows[1].item == last; },
+                "move only second occurrence");
+    model.drop(last);
+    model.rename(list, juce::String::fromUTF8("Preparación"));
+    studio.wait([&](const auto &) { return model.sources.lists.front().name == "Preparación"; },
+                "rename");
+    check(model.page.rows.size() == 2 && model.sources.favorites == 1,
+          "playlist items and favorite");
+    session.play(Deck::a);
+    session.play(Deck::b);
+    session.setCrossfader(0.2F);
+    studio.wait(
+        [](const auto &v)
+        {
+            return v.engine.decks[0].positionSeconds > 0.03 &&
+                   v.engine.decks[1].positionSeconds > 0.03;
+        },
+        "mix simulated silence");
+    session.pause(Deck::a);
+    session.pause(Deck::b);
+    studio.wait([](const auto &v) { return v.engine.decks[1].state == State::paused; }, "pause");
+    session.seek(Deck::a, 12.25);
+    session.seek(Deck::b, 23.5);
+    studio.wait(
+        [&](const auto &v)
+        {
+            return v.engine.decks[0].positionSeconds == 12.25 &&
+                   v.engine.decks[1].positionSeconds == 23.5 && model.canSave[0] &&
+                   model.canSave[1];
+        },
+        "position");
+    model.beginSessionReview();
+    model.save(true, true);
+    studio.wait([&](const auto &) { return model.sources.saved[0] && model.sources.saved[1]; },
+                "save both decks");
+    check(!model.canRestore[0] && !model.canRestore[1], "occupied decks may not be replaced");
+}
+
+void restore(const std::filesystem::path &db)
+{
+    Studio studio(db);
+    studio.ready();
+    auto &model = studio.model;
+    check(model.sources.total == 2 && model.sources.lists.at(0).count == 2 &&
+              model.sources.favorites == 1,
+          "catalog, playlist and favorites survive restart");
+    const auto initial = studio.wait(
+        [&](const auto &) { return model.canRestore[0] && model.canRestore[1]; }, "review session");
+    check(initial.tracks[0].generation == 0 && initial.tracks[1].generation == 0,
+          "no startup load");
+    model.beginSessionReview();
+    model.restore(true, true);
+    const auto result =
+        studio.wait([](const auto &v) { return v.tracks[0].source && v.tracks[1].source; },
+                    "restore chosen decks");
+    for (std::size_t i = 0; i < 2; ++i)
+    {
+        const auto &deck = result.engine.decks[i];
+        const auto &saved = *model.sources.saved[i];
+        check(deck.state == State::paused && !deck.playRequested &&
+                  std::abs(deck.positionSeconds * saved.rate - static_cast<double>(saved.frame)) <=
+                      1.0,
+              "restore exact frame paused at source rate");
+    }
+    for (int i = 0; i < 16; ++i)
+        renderSilentBlock(studio.hw);
+    const auto end = studio.session.poll();
+    check(end.engine.decks[0].positionSeconds == 12.25 &&
+              end.engine.decks[1].positionSeconds == 23.5 &&
+              end.engine.crossfader == initial.engine.crossfader && end.route == initial.route,
+          "stable pause, no route or mix changes");
+}
+
+void cancelRestore(const std::filesystem::path &db)
+{
+    Studio studio(db);
+    studio.ready();
+    auto &model = studio.model;
+    auto &session = studio.session;
+    model.beginSessionReview();
+    model.restore(false, true);
+    studio.wait([](const auto &v)
+                { return v.tracks[1].source && v.engine.decks[1].state == State::paused; },
+                "restore only B");
+    check(session.loadGeneration(Deck::a) == 0, "unselected deck remains empty");
+    model.beginSessionReview();
+    model.restore(true, false);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!session.snapshot().decks[0].commandPending)
+    {
+        if (std::chrono::steady_clock::now() > deadline)
+            throw std::runtime_error("restore queued before next block");
+        const auto view = session.poll();
+        model.update(view);
+        std::this_thread::yield();
+    }
+    for (int i = 0; i < 40; ++i)
+        session.seek(Deck::b, 3.0);
+    session.cancel(Deck::a);
+    const auto stable = studio.wait(
+        [&](const auto &v)
+        {
+            return v.tracks[0].generation == 0 && session.canRestore(Deck::a) &&
+                   !v.engine.decks[1].commandPending;
+        },
+        "cancel pressed after restore queued on a full ring");
+    check(stable.engine.decks[0].state == State::empty &&
+              stable.engine.decks[1].state == State::paused &&
+              stable.engine.decks[1].positionSeconds == 3.0,
+          "late restore cannot occupy A or affect B");
+}
+
+void longPlaylist(const std::filesystem::path &db)
+{
+    library::Catalog catalog(db);
+    const auto rows = catalog.page({}).rows;
+    const auto list = catalog.create("Set largo");
+    for (int i = 0; i < 101; ++i)
+        catalog.append(list, rows.at(i == 99 ? 1U : 0U).id);
+}
+
+template <class T> auto find(juce::Component &parent, const juce::String &id = {}) -> T *
+{
+    for (auto *child : parent.getChildren())
+    {
+        if (auto *control = dynamic_cast<T *>(child);
+            control && (id.isEmpty() || child->getComponentID() == id))
+            return control;
+        if (auto *control = find<T>(*child, id))
+            return control;
+    }
+    return nullptr;
+}
+
+enum class RestoreStage
+{
+    review,
+    decoding,
+    queued,
+    rendered
+};
+
+void manualDeckSettings(const std::filesystem::path &db, RestoreStage stage)
+{
+    Studio studio(db);
+    studio.ready();
+    auto &session = studio.session;
+    auto &model = studio.model;
+    app::LiveControls live(session);
+    model.beginSessionReview();
+    if (stage != RestoreStage::review)
+        model.restore(true, true);
+    if (stage == RestoreStage::queued || stage == RestoreStage::rendered)
+    {
+        waitFor(
+            nullptr, session,
+            [&](const auto &v)
+            {
+                live.update(v);
+                return v.engine.decks[0].commandPending;
+            },
+            "restoration queued before manual settings");
+        if (stage == RestoreStage::rendered)
+            renderSilentBlock(studio.hw);
+    }
+
+    const auto activity = session.activity(Deck::a);
+    live.dispatch("a.sampler", 0);
+    live.dispatch("a.hot", 1);
+    live.dispatch("a.pitch", .5F);
+    live.dispatch("a.mid", .8F);
+    live.dispatch("a.level", .6F);
+    live.dispatch("cross", .7F);
+    check(session.activity(Deck::a) == activity, "non-intervening controls preserve review");
+
+    live.dispatch("a.pitch", .75F);
+    live.dispatch("a.sampler", 1);
+    if (stage == RestoreStage::review)
+        model.restore(true, true);
+    const auto final = studio.wait(
+        [&](const auto &v)
+        {
+            live.update(v);
+            return session.canRestore(Deck::a) && v.tracks[1].source;
+        },
+        "manual pitch and pad mode prevail and B restores");
+    check(final.engine.decks[0].state == State::empty && !final.engine.decks[0].playRequested &&
+              live.decks[0].pitch == .75F && live.decks[0].mode == app::PadMode::sampler &&
+              live.decks[1].pitch == .5F && live.decks[1].mode == app::PadMode::hot &&
+              final.engine.decks[1].state == State::paused,
+          "manual settings survive cancellation without playing or affecting B");
+}
+
+void manualBrowserLoad(const std::filesystem::path &db, const juce::File &replacement,
+                       bool cancelWhileFull = false)
+{
+    Studio studio(db);
+    studio.ready();
+    ui::TrackBrowser browser(studio.session, db);
+    browser.setSize(1280, 300);
+    browser.pressBrowse();
+    auto *results = find<juce::TableListBox>(browser, "library-results");
+    auto *loadA = find<juce::Button>(browser, "library-load-a");
+    check(results && loadA, "find native manual load controls");
+    studio.wait(
+        [&](const auto &v)
+        {
+            browser.show(v);
+            return results->getTableListBoxModel()->getNumRows() == 2;
+        },
+        "two catalog tracks");
+    browser.browse(1);
+    studio.model.beginSessionReview();
+    studio.model.restore(false, true);
+    studio.wait([](const auto &v) { return v.tracks[1].source != nullptr; }, "restore B first");
+    studio.model.beginSessionReview();
+    studio.model.restore(true, false);
+    const auto queued = waitFor(
+        nullptr, studio.session,
+        [&](const auto &v)
+        {
+            browser.show(v);
+            return v.engine.decks[0].commandPending;
+        },
+        "refresh browser while restoration is queued");
+    check(loadA->isEnabled(), "manual Load remains available during restoration");
+    if (cancelWhileFull)
+        for (int i = 0; i < 40; ++i)
+            studio.session.seek(Deck::b, 3.0);
+    loadA->onClick();
+    const auto manual = studio.session.loadGeneration(Deck::a);
+    check(manual != 0 && manual != queued.tracks[0].generation, "manual load supersedes restore");
+    browser.load(Deck::a);
+    check(studio.session.loadGeneration(Deck::a) == manual, "reject repeated load during decoding");
+    if (cancelWhileFull)
+    {
+        studio.session.cancel(Deck::a);
+        const auto final =
+            studio.wait([&](const auto &) { return studio.session.canRestore(Deck::a); },
+                        "discard restored generation even after cancellation of the manual load");
+        check(final.tracks[0].generation == 0 && final.engine.decks[0].state == State::empty &&
+                  final.engine.decks[1].state == State::paused &&
+                  final.engine.decks[1].positionSeconds == 3.0,
+              "cancelled load leaves no hidden track and preserves other deck");
+        return;
+    }
+    const auto final = studio.wait(
+        [&](const auto &v) { return v.tracks[0].file == replacement && v.tracks[1].source; },
+        "confirm manual track on A and restore on B");
+    check(final.engine.decks[0].state == State::ready &&
+              final.engine.decks[1].state == State::paused,
+          "manual load and independent restore never start playback");
+}
+
+void nativeBrowser(const std::filesystem::path &db)
+{
+    auto backend = std::make_unique<audio::test::TestBackend>();
+    const auto &hw = backend->hw;
+    app::Session session(std::move(backend));
+    ui::Cabin cabin(session, false, db);
+    cabin.setSize(1280, 800);
+    auto *browser = find<ui::TrackBrowser>(cabin);
+    auto *results = find<juce::TableListBox>(cabin, "library-results");
+    auto *search = find<juce::TextEditor>(cabin, "library-search");
+    auto *expand = find<juce::Button>(cabin, "library-toggle");
+    check(browser && results && search && expand, "native catalog controls");
+    const auto waitRows = [&](int count)
+    {
+        waitFor(
+            &hw, session,
+            [&](const auto &v)
+            {
+                browser->show(v);
+                return results->getTableListBoxModel()->getNumRows() == count;
+            },
+            "native search results");
+    };
+    waitRows(2);
+    browser->pressBrowse();
+    browser->focusSearch();
+    check(!browser->expanded() && results->getParentComponent()->isVisible(),
+          "Browse and Search keep the catalog docked");
+    const auto screens = juce::File::getCurrentWorkingDirectory().getChildFile("library-screens");
+    check(screens.createDirectory().wasOk(), "screenshot directory");
+    for (const auto width : {960, 1280, 1920})
+    {
+        cabin.setSize(width, width == 960 ? 660 : width == 1280 ? 800 : 1080);
+        capture(cabin, screens, "library-" + juce::String(width));
+    }
+    auto *sources = find<juce::ListBox>(cabin, "library-sources");
+    check(sources && sources->getListBoxModel(), "source navigation");
+    int listRow = -1;
+    for (int i = 0; i < sources->getListBoxModel()->getNumRows(); ++i)
+        if (sources->getListBoxModel()->getNameForRow(i).startsWith("Set largo"))
+            listRow = i;
+    check(listRow > 0, "find saved set by name");
+    sources->selectRow(listRow);
+    waitRows(100);
+    for (const auto size :
+         {std::array{960, 660, 4}, std::array{1280, 800, 5}, std::array{1920, 1080, 8}})
+    {
+        const auto [width, height, rows] = size;
+        cabin.setSize(width, height);
+        check(results->getNumRowsOnScreen() == rows,
+              "docked table shows the approved number of full rows");
+    }
+    const auto row = results->getSelectedRow();
+    expand->onClick();
+    check(browser->expanded() && results->getSelectedRow() == row,
+          "explicit expansion preserves the selected appearance");
+    browser->browse(100);
+    browser->load(Deck::a);
+    check(session.loadGeneration(Deck::a) == 0, "no stale load while changing pages");
+    waitRows(1);
+    check(results->getSelectedRow() == 0, "browse selects first row on page 2");
+    capture(cabin, screens, "playlist-last-page");
+    browser->browse(-1);
+    browser->browse(-1);
+    waitRows(100);
+    check(results->getSelectedRow() == 98, "browse keeps both reverse steps across page");
+    browser->browse(1);
+    auto *down = find<juce::Button>(cabin, "library-item-down");
+    auto *up = find<juce::Button>(cabin, "library-item-up");
+    check(down && down->isEnabled() && up, "playlist reorder controls available");
+    down->onClick();
+    browser->load(Deck::a);
+    check(session.loadGeneration(Deck::a) == 0, "reject old selection during playlist edit");
+    waitRows(1);
+    check(results->getSelectedRow() == 0 && up->isEnabled(), "selected appearance crossed page");
+    up->onClick();
+    waitRows(100);
+    check(results->getSelectedRow() == 99, "selected appearance back across page");
+    expand->onClick();
+    check(!browser->expanded() && results->getSelectedRow() == 99,
+          "return to the dock preserves selection");
+    sources->selectRow(0);
+    waitRows(2);
+    search->setText("Amanecer", false);
+    search->onTextChange();
+    waitRows(1);
+    browser->load(Deck::b);
+    waitFor(
+        &hw, session,
+        [&](const auto &v)
+        {
+            browser->show(v);
+            return v.tracks[1].source && v.engine.decks[1].state == State::ready;
+        },
+        "load selection from persistent search using Browse and Load");
+    check(session.loadGeneration(Deck::a) == 0, "selection does not load A");
+    const auto original = session.poll().tracks[1].file;
+    const auto moved = original.getSiblingFile("moved.wav");
+    check(original.moveFileTo(moved), "temporarily relocate fixture");
+    {
+        const SilentFile substitute(original.getParentDirectory(), "Amanecer", 48000, 16);
+        check(substitute.file == original, "same path, different identity");
+        browser->load(Deck::a);
+        const auto rejected = waitFor(
+            &hw, session,
+            [&](const auto &v)
+            {
+                browser->show(v);
+                return v.tracks[0].error.isNotEmpty();
+            },
+            "catalog must reject substituted file");
+        check(rejected.engine.decks[0].state == State::empty, "no substituted audio");
+    }
+    check(moved.moveFileTo(original), "restore original fixture");
+}
+
+auto browseTitle(int row) -> juce::String
+{
+    return "Browse " + juce::String{row}.paddedLeft('0', 3);
+}
+
+void prepareBrowseRows(const std::filesystem::path &db, const juce::File &first,
+                       const juce::File &second)
+{
+    library::Catalog catalog(db);
+    std::vector<library::Track> tracks;
+    for (int i = 0; i < 305; ++i)
+    {
+        library::Track track{};
+        const auto title = browseTitle(i);
+        const auto path = (db.parent_path() / (title.toStdString() + ".wav")).u8string();
+        track.path.assign(path.begin(), path.end());
+        track.identity = title.toStdString();
+        track.status = library::Status::available;
+        if (i == 23 || i == 204)
+        {
+            const auto &file = i == 23 ? first : second;
+            track = library::inspect(file.getFullPathName().toStdString(), true);
+            check(track.status == library::Status::available, "inspect synthetic Browse WAV");
+        }
+        track.title = title.toStdString();
+        tracks.push_back(std::move(track));
+    }
+    check(catalog.add(tracks) == 305, "seed synthetic references across four pages");
+    const auto selected = catalog.find(tracks[23].path);
+    check(selected.has_value(), "find synthetic favorite by path");
+    catalog.favorite(selected->id, true);
+}
+
+void browseBursts(const std::filesystem::path &db)
+{
+    const Workspace fixtures;
+    const auto &folder = fixtures.root;
+    const SilentFile first(folder, browseTitle(23), 44100, 16);
+    const SilentFile second(folder, browseTitle(204), 48000, 16);
+    prepareBrowseRows(db, first.file, second.file);
+    auto backend = std::make_unique<audio::test::TestBackend>();
+    const auto &hw = backend->hw;
+    app::Session session(std::move(backend));
+    ui::TrackBrowser browser(session, db);
+    browser.setSize(1280, 450);
+    browser.pressBrowse();
+    auto *results = find<juce::TableListBox>(browser, "library-results");
+    auto *search = find<juce::TextEditor>(browser, "library-search");
+    auto *sources = find<juce::ListBox>(browser, "library-sources");
+    check(results && search && sources, "find controls for Browse bursts");
+    const auto waitTitle = [&](const juce::String &title, int pageRow)
+    {
+        auto *tableModel = results->getTableListBoxModel();
+        waitFor(
+            &hw, session,
+            [&](const auto &view)
+            {
+                browser.show(view);
+                const auto row = results->getSelectedRow();
+                return results->getParentComponent()->isVisible() && row == pageRow &&
+                       tableModel->getCellTooltip(row, ui::BrowserTable::title) == title;
+            },
+            ("browse selects " + title).toRawUTF8());
+    };
+    const auto waitSelected = [&](int absolute, int pageRow)
+    { waitTitle(browseTitle(absolute), pageRow); };
+    const auto rejectPendingLoad = [&]
+    {
+        browser.load(Deck::a);
+        check(session.loadGeneration(Deck::a) == 0, "load blocked until the latest browse result");
+    };
+    waitSelected(0, 0);
+    browser.browse(99);
+    for (int i = 0; i < 3; ++i)
+        browser.browse(1);
+    rejectPendingLoad();
+    waitSelected(102, 2);
+
+    for (const int step : {-3, -1, 3})
+        browser.browse(step);
+    rejectPendingLoad();
+    waitSelected(101, 1);
+
+    for (const int step : {128, 76, -2})
+        browser.browse(step);
+    rejectPendingLoad();
+    waitSelected(302, 2);
+
+    browser.browse(-210);
+    browser.browse(120);
+    search->setText(browseTitle(7), false);
+    search->onTextChange();
+    browser.browse(90);
+    rejectPendingLoad();
+    waitSelected(7, 0);
+
+    search->setText({}, false);
+    search->onTextChange();
+    waitSelected(7, 7);
+    browser.browse(201);
+    sources->selectRow(1);
+    browser.browse(-80);
+    rejectPendingLoad();
+    waitSelected(23, 0);
+
+    const auto startDraft = [&](const juce::String &text, Deck deck)
+    {
+        const auto selected = results->getSelectedRow();
+        const auto generation = session.loadGeneration(deck);
+        // The editor already displays the draft, but JUCE still owes onTextChange.
+        search->setText(text, true);
+        browser.load(deck);
+        check(session.loadGeneration(deck) == generation, "load rejects an unapplied search");
+        browser.browse(-1);
+        check(results->getSelectedRow() == selected, "browse ignores the unapplied search text");
+        search->onTextChange();
+    };
+    const auto verifyLoad = [&](Deck deck, const juce::File &file)
+    {
+        browser.load(deck);
+        waitFor(
+            &hw, session,
+            [&](const auto &view)
+            {
+                browser.show(view);
+                const auto i = static_cast<std::size_t>(deck);
+                return view.tracks[i].file == file && view.engine.decks[i].state == State::ready;
+            },
+            "confirmed search selection loads silence");
+    };
+    sources->selectRow(0);
+    waitSelected(0, 0);
+    browser.browse(204);
+    waitSelected(204, 4);
+    startDraft(browseTitle(23), Deck::a);
+    waitSelected(23, 0);
+    verifyLoad(Deck::a, first.file);
+
+    browser.openFolder(folder);
+    waitTitle(first.file.getFileName(), 0);
+    browser.browse(1);
+    waitTitle(second.file.getFileName(), 1);
+    startDraft(browseTitle(23), Deck::b);
+    waitTitle(first.file.getFileName(), 0);
+    verifyLoad(Deck::b, first.file);
+    startDraft({}, Deck::b);
+    waitTitle(first.file.getFileName(), 0);
+    browser.browse(1);
+    waitTitle(second.file.getFileName(), 1);
+    verifyLoad(Deck::b, second.file);
+}
+
+void partial(const std::filesystem::path &db)
+{
+    Studio studio(db);
+    auto &model = studio.model;
+    studio.wait([&](const auto &) { return model.sources.issues == 1 && model.canRestore[0]; },
+                "missing B and eligible A");
+    check(!model.canRestore[1], "missing source blocked");
+    model.beginSessionReview();
+    studio.session.pause(Deck::a);
+    model.restore(true, false);
+    check(studio.session.loadGeneration(Deck::a) == 0, "intervening action invalidates dialog");
+    model.beginSessionReview();
+    model.restore(true, true);
+    studio.wait([](const auto &v)
+                { return v.tracks[0].source && v.engine.decks[0].state == State::paused; },
+                "independent A restoration");
+    check(studio.session.loadGeneration(Deck::b) == 0, "B remains empty");
+    model.forget();
+    studio.wait([&](const auto &) { return !model.sources.saved[0] && !model.sources.saved[1]; },
+                "forget session");
+    check(studio.session.snapshot().decks[0].state == State::paused, "forget never unloads deck");
+    model.clear();
+    studio.wait([&](const auto &)
+                { return model.sources.total == 0 && model.sources.lists.empty(); },
+                "clear catalog");
+}
+void waitForFolder(library::FolderAnalysis &folder, const std::vector<library::Track> &cached,
+                   const auto &done)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!done() && std::chrono::steady_clock::now() < deadline)
+    {
+        folder.update(cached, false);
+        std::this_thread::yield();
+    }
+    check(done(), "temporary file analysis completed");
+}
+
+void reanalyzeTemporary()
+{
+    const Workspace fixtures;
+    const SilentFile first(fixtures.root, "recalculate", 48000, 16);
+    const SilentFile second(fixtures.root, "sibling", 44100, 16);
+    auto previous = library::inspect(first.file.getFullPathName().toStdString(), true);
+    previous.analysis =
+        library::Analysis{.frames = 48000 * 60, .rate = 48000, .bpm100 = 12500, .key = 4};
+    previous.analysisVersion = library::kAnalysisVersion;
+    const std::vector<library::Track> cached{previous};
+
+    library::FolderAnalysis folder;
+    auto savedTrack = previous;
+    savedTrack.id = 1;
+    savedTrack.analysisVersion = 7;
+    savedTrack.analysis->pulseFrame = 173;
+    folder.start({first.file});
+    waitForFolder(folder, {savedTrack}, [&] { return folder.finished() == 1; });
+    const auto *upgraded = folder.find(first.file);
+    check(upgraded && upgraded->analysisVersion == library::kAnalysisVersion &&
+              upgraded->analysis == savedTrack.analysis && upgraded->id == savedTrack.id,
+          "automatic folder preparation preserves valid tempo, key and phase on a grid retry");
+
+    folder.start({first.file});
+    waitForFolder(folder, cached, [&] { return folder.finished() == 1; });
+    check(folder.find(first.file)->analysis == previous.analysis && folder.incomplete() == 0,
+          "initial folder preparation can reuse the existing metadata");
+    check(folder.reanalyze(first.file) && folder.singleRunning() &&
+              folder.singlePath() == first.file && !folder.reanalyze(second.file),
+          "forced analysis has one active request");
+    waitForFolder(folder, cached, [&] { return !folder.singleRunning(); });
+    const auto *updated = folder.find(first.file);
+    check(updated && updated->analysis && updated->analysis->bpm100 == 0 &&
+              updated->analysis->key < 0 && !folder.singleFailed() &&
+              folder.singlePath() == first.file && folder.total() == 1 && folder.finished() == 1 &&
+              folder.incomplete() == 1 && folder.errors() == 0,
+          "forcing a temporary file bypasses the cached estimate without counting it twice");
+
+    check(folder.reanalyze(second.file), "scan a sibling not included in the original request");
+    waitForFolder(folder, cached, [&] { return !folder.singleRunning(); });
+    check(folder.find(second.file) && folder.find(second.file)->analysis &&
+              !folder.find(second.file)->id && !folder.singleFailed() && folder.total() == 1 &&
+              folder.finished() == 1 && folder.incomplete() == 1,
+          "sibling result stays temporary and does not extend the original batch");
+
+    const auto saved = updated->analysis;
+    check(folder.reanalyze(first.file) && first.file.replaceWithText("no longer this track"),
+          "change the selected file after requesting reanalysis");
+    waitForFolder(folder, cached, [&] { return !folder.singleRunning(); });
+    check(folder.singleFailed() && folder.singlePath() == first.file &&
+              folder.find(first.file)->analysis == saved && folder.errors() == 0,
+          "an invalidated single request preserves the prior result and folder counts");
+
+    check(folder.reanalyze(second.file), "queue a final single-track analysis");
+    folder.update(cached, false);
+    folder.start({});
+    check(!folder.update({}, false) && !folder.singleRunning() && !folder.singleFailed() &&
+              folder.singlePath() == juce::File{} && !folder.find(second.file),
+          "changing the folder clears the single request and rejects old results");
+}
+} // namespace
+
+void checkLibrary()
+{
+    reanalyzeTemporary();
+    const Workspace workspace;
+    const auto path =
+        workspace.root.getChildFile("catalog.sqlite3").getFullPathName().toStdString();
+    const std::filesystem::path db{std::u8string(path.begin(), path.end())};
+    const SilentFile first(workspace.root, "Amanecer", 44100, 16);
+    const SilentFile second(workspace.root, juce::String::fromUTF8("Océano"), 48000, 24);
+    prepare(db, first.file, second.file);
+    restore(db);
+    cancelRestore(db);
+    for (const auto stage : {RestoreStage::review, RestoreStage::decoding, RestoreStage::queued,
+                             RestoreStage::rendered})
+        manualDeckSettings(db, stage);
+    manualBrowserLoad(db, second.file);
+    manualBrowserLoad(db, second.file, true);
+    longPlaylist(db);
+    nativeBrowser(db);
+    browseBursts(db.parent_path() / "browse-burst.sqlite3");
+    check(second.file.deleteFile(), "remove only synthetic fixture");
+    partial(db);
+    check(first.file.existsAsFile(), "clearing the catalog leaves original intact");
+    std::cout
+        << "PASS: native library, playlists, explicit paused restore, partial recovery and Browse"
+        << std::endl;
+}
