@@ -79,7 +79,7 @@ void LiveControls::apply(Deck id)
     }
     if (d.sound.loop && d.tempo > 0)
     {
-        const auto beats = (d.sound.loopEnd - d.sound.loopStart) * d.tempo / 60.;
+        const auto beats = d.loopLengthBeats();
         // Snap arithmetic noise, without quantising manual or truncated intervals.
         const auto fraction = std::round(beats * 32.) / 32.;
         const auto actual = std::abs(fraction - beats) < 1.e-8 ? fraction : beats;
@@ -134,13 +134,7 @@ void LiveControls::update(const ViewState &view)
             restoreMarks(id, t, deck.durationSeconds);
         if (!d.detectedReady && t.waveform && d.trackReady)
         {
-            d.detectedReady = true;
-            d.detected = t.waveform->bpm;
-            const auto anchor =
-                t.waveform->firstBeatFrame ? t.waveform->firstBeatFrame : t.waveform->pulseFrame;
-            if (anchor && t.sampleRate > 0 && t.waveform->beatFrames.empty())
-                d.detectedAnchor = static_cast<double>(*anchor) / t.sampleRate;
-            d.tempo = d.gridTempo.value_or(d.detected);
+            d.useWaveform(t);
             apply(id);
         }
         if (d.vinylHeld && (!view.engine.connected || !validTouch(id)))

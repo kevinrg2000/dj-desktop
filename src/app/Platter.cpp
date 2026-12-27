@@ -8,7 +8,6 @@ namespace dj::app
 {
 namespace
 {
-constexpr double kShortestLoop = 1. / 32.;
 constexpr double kWheelGapMs = WheelMotion::kGapMs;
 constexpr float kTempoPushStart = .005F, kTempoPushLimit = .10F, kTempoBrake = -.04F;
 constexpr double kTempoPushMs = 500.;
@@ -41,38 +40,6 @@ auto releaseSpeed(const DeckControls &d, double now) -> float
     return d.shiftedTouch || d.shift ? 0.F : d.wheel.launch(now);
 }
 
-auto reversing(const DeckControls &d, const audio::DeckSnapshot &t) -> bool
-{
-    return d.reverseHeld && t.playRequested && (t.reversing || t.commandPending);
-}
-
-auto setLoopInterval(DeckControls &d, const audio::DeckSnapshot &t, std::optional<double> padBeats,
-                     bool resize, double factor) -> bool
-{
-    auto &s = d.sound;
-    const auto anchor = resize ? s.loopStart : t.positionSeconds;
-    const auto requested = std::clamp(padBeats.value_or(d.loopBeats), kShortestLoop, 64.);
-    auto length = resize && !padBeats ? (s.loopEnd - anchor) * factor : 60. * requested / d.tempo;
-    if (resize && !padBeats && !d.manualInterval && d.tempo > 0)
-    {
-        const auto beats = std::clamp(length * d.tempo / 60., kShortestLoop, 64.);
-        length = 60. * beats / d.tempo;
-    }
-    const bool backwards = !resize && reversing(d, t);
-    const auto start = backwards ? std::max(0., anchor - length) : anchor;
-    const auto end = backwards ? anchor : std::min(t.durationSeconds, anchor + length);
-    const bool truncated = backwards ? anchor < length : anchor + length > t.durationSeconds;
-    const bool automatic = padBeats || !resize || !d.manualInterval;
-    const bool tooShort =
-        automatic && d.tempo > 0. && length <= .01 ? truncated : end <= start + .01;
-    // At EOF different pad lengths can produce identical bounds. Transfer
-    // ownership so the selected pad lights up and a second press exits.
-    if (tooShort || (resize && !padBeats && end == s.loopEnd))
-        return false;
-    s.loopStart = start;
-    s.loopEnd = end;
-    return true;
-}
 } // namespace
 
 void LiveControls::cancelTouch(Deck id)
@@ -257,7 +224,7 @@ void LiveControls::bendTempo(Deck id, bool faster, bool down)
         d.bendStartedMs = 0.;
         d.bend = 0.F;
     }
-    else if (d.shift && !(faster && reversing(d, transport(id))))
+    else if (d.shift && !(faster && d.reversing(transport(id))))
     {
         if (!faster)
             return startReverse(id);
@@ -344,79 +311,4 @@ void LiveControls::adjustJog(Deck id, double now, double delta)
     apply(id);
 }
 
-void LiveControls::manualLoop(Deck id, const String &name, double position)
-{
-    auto &s = state(id).sound;
-    if (name == "half")
-    {
-        s.loopStart = position;
-        s.loopEnd = 0;
-        s.loop = false;
-    }
-    else if (name == "double")
-    {
-        if (position <= s.loopStart + .01)
-            return inform(tr("Marca la salida del loop después de la entrada."));
-        state(id).manualInterval = true;
-        s.loopEnd = position;
-        s.loop = true;
-    }
-    else if (s.loopEnd > s.loopStart)
-        s.loop = true;
-}
-
-void LiveControls::loop(Deck id, const String &name, std::optional<double> padBeats)
-{
-    auto &d = state(id);
-    auto &s = d.sound;
-    const auto t = transport(id);
-    if (!tempoDeckReady(id, session.snapshot()) || t.durationSeconds <= 0)
-        return;
-    const auto factor = name == "half" ? .5 : 2.;
-    if (padBeats && d.tempo <= 0)
-        return inform(tr("Usa Tap BPM antes de activar un loop automático."));
-    const auto recall = d.shift && !padBeats && name == "loop";
-    if (recall)
-    {
-        if (!d.savedLoop)
-            return inform(tr("Esta pista todavía no tiene un loop guardado."));
-        s.loopStart = d.savedLoop->first;
-        s.loopEnd = d.savedLoop->second;
-        s.loop = true;
-        d.manualInterval = true;
-    }
-    else if (d.shift && !padBeats)
-        manualLoop(id, name, t.positionSeconds);
-    else if (name == "loop" && s.loop && (!padBeats || *padBeats == d.loopPadBeats()))
-        s.loop = false;
-    else if (!s.loop && name != "loop")
-    {
-        d.loopBeats = std::clamp(d.loopBeats * factor, kShortestLoop, 64.);
-        return;
-    }
-    else
-    {
-        const bool resize = s.loop;
-        if (!resize && d.tempo <= 0)
-            return inform(tr("Usa Tap BPM antes de activar un loop automático."));
-        if (!setLoopInterval(d, t, padBeats, resize, factor))
-            return inform(tr("Límite del loop o fin de la pista."));
-        if (!resize || padBeats)
-            d.manualInterval = false;
-        s.loop = true;
-    }
-    d.clippedPadBeats.reset();
-    apply(id);
-    if (!s.loop)
-        return;
-    if (padBeats && d.loopBeats != *padBeats)
-        d.clippedPadBeats = padBeats;
-    if (recall || t.positionSeconds < s.loopStart || t.positionSeconds >= s.loopEnd)
-        session.returnToLoop(id);
-    if (!recall && d.savedLoop != std::pair{s.loopStart, s.loopEnd})
-    {
-        d.savedLoop.emplace(s.loopStart, s.loopEnd);
-        saveMarks(id, d.marks.size());
-    }
-}
 } // namespace dj::app

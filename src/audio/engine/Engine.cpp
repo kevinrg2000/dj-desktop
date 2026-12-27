@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <optional>
 #include <utility>
@@ -362,6 +363,28 @@ auto Engine::seek(Deck deck, double seconds) noexcept -> bool
     if (!std::isfinite(seconds))
         return false;
     return impl->submit({Action::seek, deck, impl->target(deck, seconds)});
+}
+
+auto Engine::beatJump(Deck deck, std::uint64_t generation, int beats,
+                      const grid::BeatGrid &timing) noexcept -> bool
+{
+    const auto i = static_cast<std::size_t>(deck);
+    if (i >= kDeckCount || !generation || timing.bpm100 < grid::kMinBpm100 ||
+        timing.bpm100 > grid::kMaxBpm100 || beats < -8 || beats > 8 ||
+        !std::has_single_bit(static_cast<unsigned>(std::abs(beats))))
+        return false;
+    const auto &control = impl->controls[i];
+    if (snapshot().decks[i].loadGeneration != generation || control.loadPending)
+        return false;
+    Command command{Action::beatJump, deck};
+    command.jump = {generation, beats, timing};
+    // Parameter mailboxes are consumed after transport and may already hold a later edit.
+    if (control.settings.loop)
+    {
+        command.jump.beginFrame = control.settings.loopStart * control.sourceRate;
+        command.jump.endFrame = control.settings.loopEnd * control.sourceRate;
+    }
+    return impl->submit(std::move(command));
 }
 
 auto Engine::returnToLoop(Deck deck) noexcept -> bool

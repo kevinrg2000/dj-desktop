@@ -35,4 +35,10 @@ struct BeatMark
     -> std::size_t;
 // A measured beat remains active until its successor, including long intervals.
 [[nodiscard]] auto beatAtFrame(const BeatGrid &, std::int64_t frame) -> std::optional<BeatMark>;
+// Interpolate the measured grid inside its first and last marks. The immutable
+// beat frames must be strictly increasing as validated during preparation.
+[[nodiscard]] auto shiftByBeats(const BeatGrid &, double frame, double beats)
+    -> std::optional<double>;
+[[nodiscard]] auto beatsBetween(const BeatGrid &, double fromFrame, double toFrame)
+    -> std::optional<double>;
 } // namespace dj::grid

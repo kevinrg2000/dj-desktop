@@ -115,6 +115,10 @@ constexpr std::array kMigrations{
     R"SQL(
         ALTER TABLE track_analysis ADD COLUMN beat_frames BLOB;
         PRAGMA user_version=9;
+    )SQL",
+    R"SQL(
+        INSERT INTO playlists(name,name_key) VALUES('','') ON CONFLICT(name_key) DO NOTHING;
+        PRAGMA user_version=10;
     )SQL"};
 constexpr auto kLatestVersion = static_cast<std::int64_t>(kMigrations.size());
 

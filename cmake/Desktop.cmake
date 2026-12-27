@@ -28,7 +28,7 @@ set(DJ_APP_CPP src/app/GridStudio.cpp src/features/grid/GridPanel.cpp
     src/app/Library.cpp src/app/LibrarySuggestion.cpp src/features/library/BrowserTable.cpp
     src/features/library/BrowserActions.cpp src/features/library/BrowserLayout.cpp src/features/library/BrowserDock.cpp src/features/library/BrowserFolders.cpp src/features/library/BrowserBatch.cpp src/features/library/BrowserRows.cpp src/features/library/BrowserReanalysis.cpp src/features/library/BrowserSuggestion.cpp src/features/library/BrowserTrackMenu.cpp
     src/features/library/BrowserLoad.cpp src/features/library/BrowserDialog.cpp src/features/library/BrowserSources.cpp
-    src/app/Text.cpp src/app/MarkActions.cpp src/app/LiveControls.cpp src/app/DeckActions.cpp src/app/PadActions.cpp src/app/Platter.cpp src/app/MidiPickup.cpp src/ui/WaveDrawing.cpp src/ui/WaveRhythm.cpp src/ui/DeckPads.cpp src/ui/DeckFinePitch.cpp src/ui/DeckTempo.cpp
+    src/app/Text.cpp src/app/MarkActions.cpp src/app/LiveControls.cpp src/app/DeckActions.cpp src/app/PadActions.cpp src/app/Platter.cpp src/app/LoopActions.cpp src/app/MidiPickup.cpp src/ui/WaveDrawing.cpp src/ui/WaveRhythm.cpp src/ui/DeckPads.cpp src/ui/DeckFinePitch.cpp src/ui/DeckTempo.cpp
     src/ui/CabinetStyle.cpp src/ui/WaveDisplay.cpp src/ui/WaveOverview.cpp src/ui/Jog.cpp src/ui/JogControls.cpp src/ui/EffectBar.cpp src/ui/ConsoleKnob.cpp
     src/features/midi/MidiBindings.cpp src/features/midi/MixtrackInput.cpp src/features/midi/MixtrackLights.cpp src/ui/MidiPanel.cpp
     src/features/library/FolderAnalysis.cpp src/features/library/TrackBrowser.cpp src/audio/devices/StereoOutput.cpp src/audio/devices/HeadphoneOutput.cpp src/app/Main.cpp src/app/Session.cpp src/ui/Cabin.cpp src/ui/CabinLayout.cpp

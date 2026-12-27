@@ -7,6 +7,24 @@
 
 namespace dj::app
 {
+void DeckControls::useWaveform(const TrackInfo &t)
+{
+    detectedReady = true;
+    detected = t.waveform->bpm;
+    sourceRate = t.sampleRate;
+    if (!t.waveform->beatFrames.empty() && detected >= 30. && detected <= 300.)
+    {
+        measuredGrid = {static_cast<int>(std::lround(detected * 100.)),
+                        t.waveform->firstBeatFrame,
+                        {t.waveform, &t.waveform->beatFrames}};
+    }
+    const auto anchor =
+        t.waveform->firstBeatFrame ? t.waveform->firstBeatFrame : t.waveform->pulseFrame;
+    if (anchor && t.sampleRate > 0 && t.waveform->beatFrames.empty())
+        detectedAnchor = static_cast<double>(*anchor) / t.sampleRate;
+    tempo = gridTempo.value_or(detected);
+}
+
 auto LiveControls::tempoDeckReady(Deck id, const audio::Snapshot &snapshot) const -> bool
 {
     const auto i = static_cast<std::size_t>(id);
@@ -52,7 +70,10 @@ void LiveControls::tap(Deck id)
         d.intervals = 0;
         d.tapSum = 0;
         if (d.shift)
+        {
+            d.tappedTempo = false;
             d.tempo = d.gridTempo.value_or(d.detected);
+        }
         else
             inform(tr("Tap BPM · Pulsa al ritmo al menos cuatro veces."));
     }
@@ -66,7 +87,10 @@ void LiveControls::tap(Deck id)
         d.tapSum += delta;
         ++d.intervals;
         if (d.intervals >= 3)
+        {
+            d.tappedTempo = true;
             d.tempo = 60000.0 * d.intervals / d.tapSum;
+        }
     }
     if (d.shift)
         d.lastTap.reset();
@@ -136,6 +160,7 @@ void LiveControls::gridTempo(Deck id, std::optional<double> bpm, std::optional<d
 {
     auto &d = state(id);
     session.cancelPhase();
+    d.tappedTempo = false;
     d.gridTempo = bpm;
     d.gridAnchor = anchor;
     for (auto &deck : decks)

@@ -83,7 +83,7 @@ auto mergeAnalysis(const library::Track &track, const library::Analysis &measure
         return measured;
     // Versions 1–2 need the tempo-estimator upgrade. Version 3 onward keeps
     // its known tempo and key while allowing compatible phase to be filled in.
-    const bool upgradingTempo = track.analysisVersion < 3;
+    const bool upgradingTempo = track.analysisVersion < 3 || track.damagedGrid;
     auto data = *track.analysis;
     if (measured.key >= 0 && (upgradingTempo || data.key < 0))
         data.key = measured.key;

@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 
 namespace dj::grid
@@ -159,5 +160,77 @@ TEST_CASE("Active measured beats follow the next attack instead of a nominal per
     clock.beatFrames = std::make_shared<const std::vector<std::int64_t>>();
     CHECK(marksIn(clock, 48000, {0, 48000}, marks) == 0);
     CHECK_FALSE(beatAtFrame({}, 0));
+}
+
+TEST_CASE("Measured beat distances preserve phase across variable source tempo", "[meter]")
+{
+    for (const std::int64_t rate : {44100, 48000})
+    {
+        CAPTURE(rate);
+        constexpr std::int64_t start = 137;
+        const auto frames = std::make_shared<const std::vector<std::int64_t>>(
+            std::initializer_list<std::int64_t>{start, start + rate * 3 / 5, start + rate,
+                                                start + rate * 13 / 10, start + rate * 8 / 5});
+        const BeatGrid grid{12000, (*frames)[1], frames};
+        const auto from = static_cast<double>(start) + static_cast<double>(rate * 3) / 20.;
+        const auto destination =
+            static_cast<double>(start + rate) + static_cast<double>(rate * 3) / 40.;
+        CHECK(shiftByBeats(grid, from, 2.) == destination);
+        CHECK(shiftByBeats(grid, destination, -2.) == from);
+        CHECK(beatsBetween(grid, from, destination) == 2.);
+        CHECK(beatsBetween(grid, destination, from) == -2.);
+        CHECK(shiftByBeats(grid, from, .25) == static_cast<double>(start + rate * 3 / 10));
+        CHECK(shiftByBeats(grid, from, -.25) == static_cast<double>(start));
+
+        const auto first = static_cast<double>(frames->front());
+        const auto last = static_cast<double>(frames->back());
+        CHECK(shiftByBeats(grid, first, 4.) == last);
+        CHECK(shiftByBeats(grid, last, -4.) == first);
+        CHECK(beatsBetween(grid, last, last) == 0.);
+        CHECK(shiftByBeats(grid, first, -.03125) == std::nullopt);
+        CHECK(shiftByBeats(grid, last, .03125) == std::nullopt);
+        CHECK(beatsBetween(grid, first - .5, first) == std::nullopt);
+        CHECK(beatsBetween(grid, last, last + .5) == std::nullopt);
+
+        const BeatGrid gridWithoutDownbeat{12000, {}, frames};
+        CHECK(shiftByBeats(gridWithoutDownbeat, from, 2.) == destination);
+    }
+}
+
+TEST_CASE("Measured beat conversion rejects unmeasured and invalid input", "[meter]")
+{
+    const auto frames = std::make_shared<const std::vector<std::int64_t>>(
+        std::initializer_list<std::int64_t>{0, 24000, 48000, 72000});
+    const BeatGrid grid{12000, 0, frames};
+    const auto inf = std::numeric_limits<double>::infinity();
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    for (const auto value : {nan, inf, -inf})
+    {
+        CHECK(shiftByBeats(grid, value, 1.) == std::nullopt);
+        CHECK(shiftByBeats(grid, 24000., value) == std::nullopt);
+        CHECK(beatsBetween(grid, value, 24000.) == std::nullopt);
+        CHECK(beatsBetween(grid, 24000., value) == std::nullopt);
+    }
+    CHECK(shiftByBeats(grid, 72000., std::numeric_limits<double>::max()) == std::nullopt);
+    for (const auto &invalid :
+         {BeatGrid{12000, 0}, BeatGrid{2999, 0, frames}, BeatGrid{12000, 1, frames}})
+    {
+        CHECK(shiftByBeats(invalid, 24000., 1.) == std::nullopt);
+        CHECK(beatsBetween(invalid, 24000., 48000.) == std::nullopt);
+    }
+    const auto repeated = std::make_shared<const std::vector<std::int64_t>>(
+        std::initializer_list<std::int64_t>{0, 0, 48000, 72000});
+    CHECK(shiftByBeats({12000, 0, repeated}, 24000., 1.) == std::nullopt);
+    CHECK(beatsBetween({12000, 0, repeated}, 24000., 48000.) == std::nullopt);
+}
+TEST_CASE("An exact last beat survives a seconds round trip at the end of a loop")
+{
+    const auto frames = std::make_shared<const std::vector<std::int64_t>>(
+        std::initializer_list<std::int64_t>{705600, 727650, 749700, 771750, 793805});
+    const BeatGrid grid{12000, 705600, frames};
+    const auto last = 793805. / 44100. * 44100.;
+    CHECK(beatsBetween(grid, 705600., last) == 4.);
+    CHECK(shiftByBeats(grid, last, -4.) == 705600.);
+    CHECK_FALSE(shiftByBeats(grid, last + .001, -4.));
 }
 } // namespace dj::grid

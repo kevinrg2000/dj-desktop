@@ -1,3 +1,19 @@
+# Benchmark de mezcla · precisión y preparación en Mac · 27 de diciembre de 2026
+
+[Estado de las 21 tareas](docs/BENCHMARK.md) · [Criterios](docs/PLAN_SALTOS_COLA.md) · [Diseño conjunto de Pads y Biblioteca](docs/design/saltos-cola.md)
+
+**Implementado.** Auto Loop toma la distancia entre los pulsos medidos, conserva la fracción del tiempo al dividir o duplicar y respeta el inicio fijado. Tap y los ajustes manuales tienen prioridad. La biblioteca identifica mapas corruptos, vuelve a medir una vez y conserva las correcciones manuales. Una medición parcial válida se puede reutilizar. Se incorporaron al motor los saltos relativos con control de generación y a SQLite una cola transaccional que admite apariciones repetidas. Los controles nuevos siguen sujetos a la aprobación visual de Kevin. No se abrió la sesión personal ni se migró su biblioteca.
+
+**Verificación sobre 57c4da9.** macOS arm64. Planner, designer con guía local Impeccable por lectura directa, developer para dominio y almacenamiento, Astra para transporte y QA independiente. La instalación local de Impeccable no incluye el lanzador. Los perfiles específicos feature_benchmark y audio_auditor no están registrados en el entorno de agentes. El orquestador actualizó la matriz usando el código y las pruebas. La escucha física y la auditoría de sonido especializada siguen pendientes.
+
+- [QA independiente](build/benchmark/qa/report.md) sobre 31 archivos de código y pruebas, manifiesto SHA-256 `3164dbb8933efa41db52f4185adaaeb3dd016b8f66c5585275e109701bd08d93`. Se corrigió un error de redondeo detectado al volver del tiempo a las muestras. Después de la corrección pasaron [8.448 saltos](build/benchmark/qa/clock-retest.log) a 44,1 y 48 kHz sin asignar o liberar memoria C++ en render. QA verificó también [4.096 referencias en cola](build/benchmark/qa/queue.log), dos conexiones, transacciones, errores y reapertura.
+- [Debug](build/benchmark/test-debug.log) pasó las tres suites y se repitieron [65 pruebas del núcleo](build/benchmark/clock-debug.log) con el redondeo corregido.
+- [Release](build/benchmark/test-release.log) pasó 3/3 suites, con 359 casos de núcleo, 20 de dispositivos simulados y una cabina JUCE sin salida física. [ASan y UBSan](build/benchmark/extra-sanitizers.log) y [TSan](build/benchmark/extra-tsan.log) pasaron 65 casos cada uno. [Cobertura del núcleo](build/benchmark/coverage-core.log) de 99,08 % de líneas y 91,84 % de ramas en dominio, motor y DSP. Formato y [análisis estático de las 20 unidades modificadas](build/benchmark/lint.log) correctos. [Revisión de tres unidades tras el ajuste de redondeo](build/benchmark/lint-retest.log).
+
+El directorio build es privado y se excluye de Git. El envío a la rama de trabajo mantiene fuera el workflow restringido de GitHub Actions. Se mantienen los requisitos de CI, Windows y Numark física. La próxima comprobación de software es la alineación puntual de Sync dentro de tramos medidos.
+
+---
+
 # Compases · cuatro etapas implementadas en Mac · 27 de diciembre de 2026
 
 Kevin aprobó el plan y el diseño conjuntos. Esta entrada sustituye la solicitud de aprobación anterior. [Guía para usar el estudio](docs/COMPASES.md) · [Plan y criterios de aceptación](docs/PLAN_ESTUDIO_COMPASES.md) · [Propuesta visual](docs/design/estudio-compases.html)

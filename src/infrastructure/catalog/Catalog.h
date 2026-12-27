@@ -5,6 +5,7 @@
 #include "infrastructure/catalog/Sqlite.h"
 
 #include <functional>
+#include <span>
 #include <stdexcept>
 
 namespace dj::library
@@ -44,6 +45,7 @@ class Catalog
     void rename(Id list, const std::string &name);
     void erase(Id list);
     void append(Id list, Id track);
+    void enqueue(std::span<const TrackRef>);
     void move(Id item, int delta);
     void drop(Id item);
     void save(const Memory &);
@@ -59,6 +61,7 @@ class Catalog
     static constexpr int kEqColumn = kAnalysisVersionColumn + 1;
     static constexpr int kBeatFramesColumn = kEqColumn + 3;
     static constexpr int kTrackColumnCount = kBeatFramesColumn + 1;
+    auto upNext() -> Playlist;
     static auto analysisJoin() -> const std::string &;
     static auto readAnalysis(sql::Statement &) -> std::optional<Analysis>;
     static auto readTrack(sql::Statement &) -> Track;

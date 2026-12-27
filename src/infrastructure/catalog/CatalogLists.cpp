@@ -45,6 +45,15 @@ auto nextPosition(sqlite3 *db, Id playlist) -> Id
     return select.integer(0) + 1;
 }
 
+auto upNextId(sqlite3 *db) -> Id
+{
+    // nameKey rejects the empty key in all user-facing list operations.
+    sql::Statement select(db, "SELECT id FROM playlists WHERE name_key=''");
+    if (!select.step() || select.integer(0) <= 0)
+        throw std::runtime_error("No se encontró la cola A continuación.");
+    return select.integer(0);
+}
+
 void writeDeck(sqlite3 *db, Id deck, const Saved &saved)
 {
     if (saved.frame < 0 || !std::isfinite(saved.rate) || saved.rate <= 0)
@@ -69,11 +78,21 @@ auto Catalog::playlists() -> std::vector<Playlist>
 {
     sql::Statement select(db.get(), "SELECT l.id,l.name,count(i.id) FROM playlists l "
                                     "LEFT JOIN playlist_items i ON i.playlist=l.id "
-                                    "GROUP BY l.id ORDER BY l.name_key,l.id");
+                                    "WHERE l.name_key<>'' GROUP BY l.id ORDER BY l.name_key,l.id");
     std::vector<Playlist> result;
     while (select.step())
         result.push_back({select.integer(0), select.text(1), static_cast<int>(select.integer(2))});
     return result;
+}
+
+auto Catalog::upNext() -> Playlist
+{
+    const auto id = upNextId(db.get());
+    sql::Statement count(db.get(), "SELECT count(*) FROM playlist_items WHERE playlist=?");
+    count.bind(1, id);
+    if (!count.step())
+        throw std::runtime_error("No se pudo consultar la cola A continuación.");
+    return {id, {}, static_cast<int>(count.integer(0))};
 }
 
 auto Catalog::create(const std::string &name) -> Id
@@ -98,7 +117,8 @@ void Catalog::rename(Id list, const std::string &name)
     existing.bind(2, list);
     if (existing.step())
         throw std::runtime_error("Ya hay una lista con ese nombre.");
-    sql::Statement update(db.get(), "UPDATE playlists SET name=?,name_key=? WHERE id=?");
+    sql::Statement update(db.get(),
+                          "UPDATE playlists SET name=?,name_key=? WHERE id=? AND name_key<>''");
     update.bind(1, name);
     update.bind(2, key);
     update.bind(3, list);
@@ -109,7 +129,7 @@ void Catalog::rename(Id list, const std::string &name)
 
 void Catalog::erase(Id list)
 {
-    sql::Statement remove(db.get(), "DELETE FROM playlists WHERE id=?");
+    sql::Statement remove(db.get(), "DELETE FROM playlists WHERE id=? AND name_key<>''");
     remove.bind(1, list);
     remove.finish();
     requireChange(db.get());
@@ -118,12 +138,47 @@ void Catalog::erase(Id list)
 void Catalog::append(Id list, Id track)
 {
     sql::Transaction write(db.get());
-    sql::Statement insert(db.get(),
-                          "INSERT INTO playlist_items(playlist,track,position) VALUES (?,?,?)");
-    insert.bind(1, list);
-    insert.bind(2, track);
-    insert.bind(3, nextPosition(db.get(), list));
+    sql::Statement insert(db.get(), "INSERT INTO playlist_items(playlist,track,position) "
+                                    "SELECT id,?,? FROM playlists WHERE id=? AND name_key<>''");
+    insert.bind(1, track);
+    insert.bind(2, nextPosition(db.get(), list));
+    insert.bind(3, list);
     insert.finish();
+    requireChange(db.get());
+    write.commit();
+}
+
+void Catalog::enqueue(std::span<const TrackRef> tracks)
+{
+    if (tracks.empty())
+        return;
+    constexpr std::size_t kMaxBatch = 4096;
+    if (tracks.size() > kMaxBatch)
+        throw std::runtime_error("Selecciona hasta 4096 pistas para añadir a la cola.");
+    sql::Transaction write(db.get());
+    const auto list = upNextId(db.get());
+    const auto start = nextPosition(db.get(), list);
+    if (start > INT64_MAX - static_cast<Id>(tracks.size() - 1))
+        throw std::runtime_error("La cola A continuación alcanzó su tamaño máximo.");
+    sql::Statement insert(db.get(), R"SQL(
+        INSERT INTO playlist_items(playlist,track,position)
+        SELECT ?1,id,?2 FROM tracks WHERE id=?3 AND revision=?4 AND status=?5
+        AND protected_content=0
+    )SQL");
+    for (std::size_t index = 0; index < tracks.size(); ++index)
+    {
+        const auto &track = tracks[index];
+        insert.bind(1, list);
+        insert.bind(2, start + static_cast<Id>(index));
+        insert.bind(3, track.id);
+        insert.bind(4, track.revision);
+        insert.bind(5, static_cast<Id>(Status::available));
+        insert.finish();
+        if (sqlite3_changes(db.get()) != 1)
+            throw std::runtime_error(
+                "Una pista cambió o ya no está disponible. Revisa la selección.");
+        insert.reset();
+    }
     write.commit();
 }
 

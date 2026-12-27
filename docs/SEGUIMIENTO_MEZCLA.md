@@ -2,7 +2,7 @@
 
 [Comparación original de las 21 tareas](benchmark-mezcla.html) · [Registro de pruebas](../CHECKPOINT.md) · [Guía](USO.md)
 
-La comparación original refleja la versión SalidaGuardada. Esta página distingue los cambios del paquete MezclaAdaptativa de las propuestas para el siguiente corte. La prueba de motor usa datos de control, silencio y mediciones en memoria. La prueba de 57 archivos autorizados no utiliza salida de audio.
+Consulta [el estado actual de las 21 tareas](BENCHMARK.md). La comparación original refleja la versión SalidaGuardada. Esta página distingue los cambios del paquete MezclaAdaptativa de las propuestas para el siguiente corte. La prueba de motor usa datos de control, silencio y mediciones en memoria. La prueba de 57 archivos autorizados no utiliza salida de audio.
 
 | Función | Qué se puede probar en MezclaAdaptativa | Qué sigue pendiente |
 |---|---|---|

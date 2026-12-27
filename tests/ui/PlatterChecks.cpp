@@ -32,13 +32,14 @@ struct Desk
     app::LiveControls live{session, [this] { return now; }};
     midi::MidiBindings map;
 
-    void load(Deck id, double bpm)
+    void load(Deck id, double bpm, const library::Analysis *cache = nullptr)
     {
         auto track = std::make_unique<audio::Track>();
         track->sampleRateHz = 48000;
         track->left.resize(48000 * 8);
         track->right.resize(track->left.size());
-        auto wave = wave::analyze(track->left, track->right, 48000, [] { return false; }, bpm);
+        auto wave =
+            wave::analyze(track->left, track->right, 48000, [] { return false; }, bpm, cache);
         check(session.loadMix(id, {std::move(track), wave}, "Silence") != 0, "load silent deck");
         tick();
         check(live.decks[static_cast<std::size_t>(id)].trackReady, "confirmed deck");
@@ -344,6 +345,42 @@ void automatic(Desk &s)
     check(d.sound.loopEnd == 8 && d.loopBeats == 14, "loop truncated at file boundary");
     s.click(6, 52);
     check(d.loopBeats == 7 && d.sound.loopEnd == 4.5, "half of actual truncated interval");
+}
+
+void variableLoop()
+{
+    Desk desk;
+    library::Analysis cache{48000 * 8, 48000, 12000, 0, 0};
+    cache.beatFrames = {0, 24000, 48000, 76800, 110400, 148800, 192000, 230400, 268800};
+    desk.load(Deck::a, 120., &cache);
+    const auto &d = desk.live.decks[0];
+    desk.session.seek(Deck::a, 1.3);
+    desk.tick();
+    desk.click(5, 13);
+    desk.click(5, 22);
+    const auto matches = [&](double beats, double end)
+    {
+        return d.sound.loop && std::abs(d.sound.loopStart - 1.3) < 1.e-8 &&
+               std::abs(d.sound.loopEnd - end) < 1.e-8 && d.loopBeats == beats;
+    };
+    check(matches(4., 4.4), "Auto Loop follows the fractional phase on a decelerating map");
+    desk.click(5, 52);
+    check(matches(2., 2.7), "half uses measured time and keeps IN");
+    desk.click(5, 53);
+    check(matches(4., 4.4), "double restores the measured end");
+    desk.click(5, 26);
+    check(matches(.5, 1.6), "fractional pad lands on a measured pulse");
+    desk.click(5, 23);
+    check(matches(8., 5.3), "fallback beyond the map keeps the nominal pad length");
+    desk.click(5, 23);
+    check(!d.sound.loop, "pressing the clipped pad exits");
+    desk.live.gridTempo(Deck::a, 120.);
+    desk.click(5, 22);
+    check(matches(4., 3.3), "a manual grid at the same tempo overrides measured timing");
+    desk.click(5, 22);
+    desk.live.gridTempo(Deck::a, {});
+    desk.click(5, 22);
+    check(matches(4., 4.4), "reset restores measured timing");
 }
 
 void shortLoopMatrix()
@@ -1514,6 +1551,7 @@ void checkPlatter()
     manual(desk);
     automatic(desk);
     shortLoopMatrix();
+    variableLoop();
     padAndRoute(desk);
     std::cout << "PASS: Mixtrack vinyl hold, release vetoes, manual and automatic loop scaling"
               << std::endl;

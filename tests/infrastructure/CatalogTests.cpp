@@ -234,6 +234,151 @@ TEST_CASE(
     REQUIRE(db.find(old.path)->id > original.id);
 }
 
+TEST_CASE("Up next preserves order and duplicate occurrences across reopen", "[catalog][upnext]")
+{
+    LocalCatalog local;
+    const auto first = local.track("Primera.wav");
+    const auto second = local.track("Segunda.wav");
+    Query queue;
+    Id one{}, two{}, regular{};
+    {
+        Catalog db(local.path());
+        REQUIRE(db.add({first, second}) == 2);
+        const auto a = db.find(first.path).value();
+        const auto b = db.find(second.path).value();
+        one = a.id;
+        two = b.id;
+        queue.playlist = db.sources().upNext.id;
+        REQUIRE(queue.playlist > 0);
+        regular = db.create("A continuación");
+        db.append(regular, two);
+        REQUIRE_THROWS(db.rename(queue.playlist, "Otro nombre"));
+        REQUIRE_THROWS(db.erase(queue.playlist));
+        REQUIRE_THROWS(db.append(queue.playlist, one));
+
+        db.enqueue(std::array{TrackRef{one, a.revision}, TrackRef{two, b.revision},
+                              TrackRef{one, a.revision}});
+        const auto queued = db.page(queue);
+        REQUIRE(ids(queued) == std::vector<Id>{one, two, one});
+        REQUIRE(queued.rows.front().item != queued.rows.back().item);
+        db.move(queued.rows.back().item, -1);
+        REQUIRE(ids(db.page(queue)) == std::vector<Id>{one, one, two});
+        db.drop(queued.rows.front().item);
+    }
+    Catalog db(local.path());
+    const auto sources = db.sources();
+    CHECK(sources.upNext.id == queue.playlist);
+    CHECK(sources.upNext.count == 2);
+    REQUIRE(sources.lists.size() == 1);
+    CHECK(sources.lists.front().id == regular);
+    CHECK(sources.lists.front().name == "A continuación");
+    CHECK(ids(db.page(queue)) == std::vector<Id>{one, two});
+    CHECK(ids(db.page(Query{.playlist = regular})) == std::vector<Id>{two});
+
+    db.remove(two);
+    CHECK(ids(db.page(queue)) == std::vector<Id>{one});
+    db.clear();
+    CHECK(db.sources().upNext.id == queue.playlist);
+    CHECK(db.sources().upNext.count == 0);
+    CHECK(db.sources().lists.empty());
+    CHECK(db.page(queue).total == 0);
+    REQUIRE(db.add({second}) == 1);
+    const auto inserted = db.find(second.path).value();
+    db.enqueue(std::array{TrackRef{inserted.id, inserted.revision}});
+    CHECK(ids(db.page(queue)) == std::vector<Id>{inserted.id});
+}
+
+TEST_CASE("An invalid up next batch preserves the previously committed queue", "[catalog][upnext]")
+{
+    LocalCatalog local;
+    Catalog db(local.path());
+    const auto first = local.track("Primera.wav");
+    const auto second = local.track("Segunda.wav");
+    REQUIRE(db.add({first, second}) == 2);
+    const auto a = db.find(first.path).value();
+    const auto b = db.find(second.path).value();
+    const auto saved = TrackRef{a.id, a.revision};
+    db.enqueue(std::array{saved});
+    TrackRef invalid{b.id, b.revision};
+    SECTION("A stale revision") { ++invalid.revision; }
+    SECTION("A missing catalog row") { db.remove(b.id); }
+    SECTION("An unavailable file") { db.status(b.id, b.revision, Status::missing); }
+    SECTION("A protected file") { db.status(b.id, b.revision, Status::protectedContent); }
+    SECTION("An inconsistent protection flag fails closed")
+    {
+        auto raw = sql::open(local.path());
+        sql::execute(raw.get(), "PRAGMA ignore_check_constraints=ON");
+        sql::Statement update(raw.get(), "UPDATE tracks SET protected_content=1 WHERE id=?");
+        update.bind(1, b.id);
+        update.finish();
+    }
+    SECTION("A failure writing the last item")
+    {
+        auto raw = sql::open(local.path());
+        sql::execute(raw.get(), R"SQL(
+            CREATE TRIGGER stop_queue BEFORE INSERT ON playlist_items
+            WHEN new.position=2 BEGIN
+                SELECT RAISE(ABORT,'injected');
+            END;
+        )SQL");
+    }
+    const Query queue{.playlist = db.sources().upNext.id};
+    CHECK_THROWS(db.enqueue(std::array{saved, invalid}));
+    CHECK(ids(db.page(queue)) == std::vector<Id>{a.id});
+    CHECK(db.sources().upNext.count == 1);
+}
+
+TEST_CASE("Up next rejects batches that exceed its bounds", "[catalog][upnext]")
+{
+    LocalCatalog local;
+    Catalog db(local.path());
+    const auto input = local.track("Uno.wav");
+    REQUIRE(db.add({input}) == 1);
+    const auto track = db.find(input.path).value();
+    const auto reference = TrackRef{track.id, track.revision};
+    CHECK_NOTHROW(db.enqueue({}));
+    CHECK_THROWS(db.enqueue(std::vector<TrackRef>(4097, reference)));
+    CHECK(db.sources().upNext.count == 0);
+    db.enqueue(std::array{reference});
+
+    auto raw = sql::open(local.path());
+    sql::Statement position(raw.get(), "UPDATE playlist_items SET position=?");
+    position.bind(1, std::numeric_limits<Id>::max() - 1);
+    position.finish();
+    CHECK_THROWS(db.enqueue(std::array{reference, reference}));
+    CHECK(db.sources().upNext.count == 1);
+    CHECK_NOTHROW(db.enqueue(std::array{reference}));
+    CHECK_THROWS(db.enqueue(std::array{reference}));
+    CHECK(db.sources().upNext.count == 2);
+}
+
+TEST_CASE("Version 9 gains a separate up next queue", "[catalog][upnext]")
+{
+    LocalCatalog local;
+    const auto input = local.track("Set.wav");
+    Id list{}, id{};
+    {
+        Catalog db(local.path());
+        REQUIRE(db.add({input}) == 1);
+        id = db.find(input.path)->id;
+        list = db.create("A continuación");
+        db.append(list, id);
+    }
+    {
+        auto raw = sql::open(local.path());
+        sql::execute(raw.get(), "DELETE FROM playlists WHERE name_key=''; PRAGMA user_version=9");
+    }
+    Catalog db(local.path());
+    const auto sources = db.sources();
+    CHECK(schema(sql::open(local.path()).get()) == 10);
+    REQUIRE(sources.lists.size() == 1);
+    CHECK(sources.lists.front().id == list);
+    CHECK(sources.upNext.id > 0);
+    CHECK(sources.upNext.id != list);
+    CHECK(sources.upNext.count == 0);
+    CHECK(ids(db.page(Query{.playlist = list})) == std::vector<Id>{id});
+}
+
 TEST_CASE("A failed playlist swap rolls back all position changes", "[catalog]")
 {
     LocalCatalog local;
@@ -440,7 +585,7 @@ TEST_CASE("Version 5 migrates to track analysis without altering existing sessio
                             23,      -2.75, 0.78,  0.2, std::array{-2., -.75, 0.}};
     {
         Catalog db(local.path());
-        REQUIRE(schema(sql::open(local.path()).get()) == 9);
+        REQUIRE(schema(sql::open(local.path()).get()) == 10);
         const auto track = db.find(input.path).value();
         CHECK(track.grid == kManual);
         CHECK_FALSE(track.analysis);
@@ -508,7 +653,7 @@ TEST_CASE("Version 6 migration preserves metadata and adds nullable EQ by revisi
     enhanced.eqDb = std::array{-2., -.5, 0.};
     {
         Catalog migrated(local.path());
-        CHECK(schema(sql::open(local.path()).get()) == 9);
+        CHECK(schema(sql::open(local.path()).get()) == 10);
         const auto track = migrated.find(input.path).value();
         CHECK(track.analysis == kPrevious);
         CHECK(track.analysisVersion == 3);
@@ -743,7 +888,7 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
         query.text = "rio";
         REQUIRE(ids(db.page(query)) == std::vector<Id>{42});
         REQUIRE(db.find("test")->revision == 3);
-        REQUIRE(schema(sql::open(local.path()).get()) == 9);
+        REQUIRE(schema(sql::open(local.path()).get()) == 10);
         auto backup = local.path();
         backup += ".before-migration";
         REQUIRE_FALSE(std::filesystem::exists(backup));
@@ -809,7 +954,7 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
         REQUIRE(saved);
         REQUIRE(saved->track.id == id);
         REQUIRE(saved->frame == 55);
-        REQUIRE(schema(sql::open(local.path()).get()) == 9);
+        REQUIRE(schema(sql::open(local.path()).get()) == 10);
     }
     SECTION("Version 4 rolls back the schema when a reader blocks the commit")
     {
@@ -835,7 +980,7 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
         REQUIRE(std::filesystem::remove(backup / "library.sqlite3"));
         REQUIRE(std::filesystem::remove(backup));
         REQUIRE(Catalog(local.path()).sources().lists.at(0).name == "Retener");
-        REQUIRE(schema(reader.get()) == 9);
+        REQUIRE(schema(reader.get()) == 10);
     }
     SECTION("A failing schema step retains a coherent copy of the previous file")
     {
@@ -906,7 +1051,7 @@ TEST_CASE("Catalog leaves corrupt and future data untouched", "[catalog]")
     SECTION("Future")
     {
         auto database = sql::open(local.path());
-        sql::execute(database.get(), "PRAGMA application_id=1145717826; PRAGMA user_version=10");
+        sql::execute(database.get(), "PRAGMA application_id=1145717826; PRAGMA user_version=11");
     }
     SECTION("Unrelated database")
     {
@@ -1122,7 +1267,7 @@ TEST_CASE("Version 8 preserves legacy incompatibility and persists protection se
     Id lockedId{};
     {
         Catalog db(local.path());
-        CHECK(schema(sql::open(local.path()).get()) == 9);
+        CHECK(schema(sql::open(local.path()).get()) == 10);
         CHECK(db.find(legacy.path)->status == Status::incompatible);
         CHECK(db.analysisCount() == 2);
         REQUIRE(db.add({locked}) == 1);
@@ -1407,7 +1552,7 @@ TEST_CASE("Version 9 adds positions for variable beats and leaves version 8 grid
     {
         Catalog migrated(local.path());
         const auto raw = sql::open(local.path());
-        CHECK(schema(raw.get()) == 9);
+        CHECK(schema(raw.get()) == 10);
         sql::Statement added(raw.get(), "SELECT beat_frames FROM track_analysis");
         REQUIRE(added.step());
         CHECK(added.isNull(0));
@@ -1540,5 +1685,12 @@ TEST_CASE("A malformed variable grid keeps the track and non-rhythmic analysis d
     CHECK(track.analysis == preserved);
     CHECK(track.status == Status::available);
     CHECK(reopened.page({}).total == 1);
+    CHECK(track.damagedGrid);
+    CHECK_FALSE(currentAnalysis(track));
+    reopened.saveAnalysis(track, reference);
+    const auto repaired = Catalog(local.path()).find(source.path).value();
+    CHECK(currentAnalysis(repaired));
+    CHECK_FALSE(repaired.damagedGrid);
+    CHECK(repaired.analysis == reference);
 }
 } // namespace dj::library

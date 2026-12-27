@@ -14,6 +14,7 @@ enum class Action
     replace,
     play,
     seek,
+    beatJump,
     loopEntry,
     sample
 };
@@ -44,11 +45,12 @@ struct Command
     float launchSpeed{};
     double loopEnd{};
     bool repeat{};
+    BeatJump jump{};
 };
 
 struct Progress
 {
-    std::uint64_t count{};    // Ring entries, for reclaiming PCM on the producer.
+    std::uint64_t count{};    // Ring entries, for reclaiming PCM and maps on the producer.
     std::uint64_t sequence{}; // All accepted edits, including stops.
 };
 
@@ -66,7 +68,11 @@ class TransportQueue
     void reclaim(Progress acknowledged) noexcept
     {
         while (reclaimed != acknowledged.count)
-            commands[reclaimed++ % commands.size()].track.reset();
+        {
+            auto &command = commands[reclaimed++ % commands.size()];
+            command.track.reset();
+            command.jump.timing.beatFrames.reset();
+        }
     }
 
     auto sequence() const noexcept -> std::uint64_t { return pending.progress.sequence; }
@@ -191,6 +197,9 @@ class TransportQueue
             break;
         case Action::loopEntry:
             voice.seek(command.seconds, command.loopEnd);
+            break;
+        case Action::beatJump:
+            voice.beatJump(command.jump);
             break;
         case Action::seek:
             voice.seek(command.seconds);

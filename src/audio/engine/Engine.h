@@ -4,6 +4,7 @@
 #include "MasterRecorder.h"
 #include "MasterScope.h"
 #include "Performance.h"
+#include "domain/BeatGrid.h"
 
 #include <array>
 #include <cstddef>
@@ -117,6 +118,9 @@ class Engine final
     // Coalesced platter seeks retain the requested play state even in large MIDI batches.
     auto jog(Deck deck, double seconds) noexcept -> bool;
     auto seek(Deck deck, double seconds) noexcept -> bool;
+    // Relative to the audio cursor when consumed, in beats of the source track.
+    auto beatJump(Deck deck, std::uint64_t generation, int beats,
+                  const grid::BeatGrid &timing) noexcept -> bool;
     // Enter the selected loop in the direction active when audio consumes the command.
     auto returnToLoop(Deck deck) noexcept -> bool;
     auto setLevel(Deck deck, float normalized) noexcept -> bool;

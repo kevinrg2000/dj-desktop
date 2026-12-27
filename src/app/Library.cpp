@@ -298,6 +298,18 @@ void Library::append(Id list, Id id)
                    return "Pista añadida a la lista.";
                });
 }
+void Library::enqueue(std::vector<TrackRef> tracks)
+{
+    if (tracks.empty())
+        return;
+    impl->edit(*this,
+               [tracks = std::move(tracks)](Catalog &db)
+               {
+                   db.enqueue(tracks);
+                   return tracks.size() == 1 ? "Pista añadida a continuación."
+                                             : "Pistas añadidas a continuación.";
+               });
+}
 void Library::move(Id item, int delta)
 {
     impl->edit(*this,

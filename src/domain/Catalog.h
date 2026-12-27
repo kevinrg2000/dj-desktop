@@ -48,6 +48,11 @@ struct Track
     std::optional<grid::BeatGrid> grid{};
     std::optional<Analysis> analysis{};
     int analysisVersion{};
+    bool damagedGrid{}; // Transient read failure, distinct from an honest partial analysis.
+};
+struct TrackRef
+{
+    Id id{}, revision{};
 };
 [[nodiscard]] inline auto sameSource(const Track &a, const Track &b) -> bool
 {
@@ -58,7 +63,7 @@ struct Track
 // current pass is reusable so ambiguous files are not retried at every start.
 [[nodiscard]] inline auto currentAnalysis(const Track &track) -> bool
 {
-    if (!track.analysis)
+    if (!track.analysis || track.damagedGrid)
         return false;
     return track.analysisVersion == kAnalysisVersion ||
            (track.analysisVersion >= kFirstGapOnlyAnalysisVersion &&
@@ -105,5 +110,6 @@ struct Sources
     std::vector<std::string> folders, genres;
     Memory saved;
     int total{}, issues{}, favorites{};
+    Playlist upNext;
 };
 } // namespace dj::library

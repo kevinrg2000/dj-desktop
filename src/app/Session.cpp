@@ -508,6 +508,15 @@ void Session::seek(Deck deck, double seconds)
     if (manualTransport(deck))
         impl->acknowledge(impl->engine.seek(deck, seconds));
 }
+auto Session::beatJump(Deck deck, std::uint64_t generation, int beats, const grid::BeatGrid &timing)
+    -> bool
+{
+    if (!generation || generation != loadGeneration(deck) || !manualTransport(deck))
+        return false;
+    const auto accepted = impl->engine.beatJump(deck, generation, beats, timing);
+    impl->acknowledge(accepted);
+    return accepted;
+}
 void Session::returnToLoop(Deck deck)
 {
     if (manualTransport(deck))

@@ -48,6 +48,7 @@ class Library final
     void rename(Id list, juce::String);
     void erase(Id list);
     void append(Id list, Id track);
+    void enqueue(std::vector<TrackRef>);
     void move(Id item, int delta);
     void drop(Id item);
     void beginSessionReview();

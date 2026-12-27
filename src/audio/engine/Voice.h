@@ -13,6 +13,14 @@
 
 namespace dj::audio::detail
 {
+struct BeatJump
+{
+    std::uint64_t generation{};
+    int beats{};
+    grid::BeatGrid timing{};
+    double beginFrame{}, endFrame{}; // Loop active when the producer accepted the jump.
+};
+
 class Voice
 {
   public:
@@ -99,28 +107,8 @@ class Voice
         }
     }
 
-    void seek(double seconds, std::optional<double> loopOut = {}) noexcept
-    {
-        cancelSpin();
-        reversing = reversing && loopOut.has_value();
-        processor.reset();
-        keyLock.reset();
-        if (seconds >= duration())
-        {
-            state = State::ended;
-            resetPosition(static_cast<double>(track->left.size()));
-            transition.silence();
-            return;
-        }
-        if (state == State::ended)
-            state = State::paused;
-
-        // OUT is exclusive. Enter on the last source frame inside the saved interval.
-        resetPosition(reversing ? std::ceil(*loopOut * track->sampleRateHz) - 1.
-                                : seconds * track->sampleRateHz);
-        if (state == State::playing)
-            transition.start(fadeFrames);
-    }
+    void seek(double seconds, std::optional<double> loopOut = {}) noexcept;
+    void beatJump(const BeatJump &jump) noexcept;
 
     void set(Parameters settings, bool adaptive = false) noexcept
     {
@@ -222,6 +210,8 @@ class Voice
     {
         return track ? static_cast<double>(track->left.size()) / track->sampleRateHz : 0.0;
     }
+
+    void reposition(double frame) noexcept;
 
     void resetPosition(double frame) noexcept
     {

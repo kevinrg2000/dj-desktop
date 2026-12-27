@@ -147,6 +147,33 @@ auto waitForRetry(CatalogWorker &worker, const auto &condition) -> CatalogResult
     throw std::runtime_error("Catalog worker did not publish the expected retry state");
 }
 
+TEST_CASE(
+    "A broken map gets one automatic repair without touching a manual grid or retrying silence",
+    "[catalog-analysis][retry]")
+{
+    RetryLibrary fixture;
+    fixture.add("damaged", kPrior, kAnalysisVersion, kManual);
+    {
+        auto db = sql::open(fixture.database);
+        sql::execute(db.get(), "UPDATE track_analysis SET beat_frames=X'01'");
+    }
+    fixture.add("partial", kCurrent, kAnalysisVersion);
+    fixture.watchUpdates();
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        CatalogWorker worker(fixture.database);
+        const auto view =
+            waitForRetry(worker, [](const auto &r) { return !r.analyzing && r.analyzed == 2; });
+        CHECK(view.analysisErrors == 0);
+        CHECK(view.reused == 1 + pass);
+        const auto &fixed = fixture.track(view, "damaged");
+        CHECK(fixed.grid == kManual);
+        CHECK(currentAnalysis(fixed));
+        CHECK(fixture.updates(fixed) == 1);
+        CHECK(fixture.updates(fixture.track(view, "partial")) == 0);
+    }
+}
+
 TEST_CASE("Analysis upgrades all older records once and retries only incomplete current results",
           "[catalog-analysis][retry]")
 {

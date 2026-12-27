@@ -192,7 +192,10 @@ auto Catalog::readTrack(sql::Statement &row) -> Track
     track.favorite = row.integer(13) != 0;
     track.analysis = readAnalysis(row);
     if (track.analysis)
+    {
         track.analysisVersion = static_cast<int>(row.integer(kAnalysisVersionColumn));
+        track.damagedGrid = !row.isNull(kBeatFramesColumn) && track.analysis->beatFrames.empty();
+    }
     return track;
 }
 
@@ -267,6 +270,7 @@ auto Catalog::sources() -> Sources
     while (genres.step())
         result.genres.push_back(genres.text(0));
     result.lists = playlists();
+    result.upNext = upNext();
     result.saved = memory();
     snapshot.commit();
     return result;
@@ -437,7 +441,8 @@ void Catalog::remove(Id id)
 void Catalog::clear()
 {
     sql::Transaction write(db.get());
-    sql::execute(db.get(), "DELETE FROM track_search; DELETE FROM playlists; DELETE FROM tracks;");
+    sql::execute(db.get(), "DELETE FROM track_search; DELETE FROM playlists WHERE name_key<>''; "
+                           "DELETE FROM tracks;");
     write.commit();
 }
 } // namespace dj::library

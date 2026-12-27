@@ -1,4 +1,34 @@
-# Preparar una pista desde el navegador
+# Benchmark de cabina y preparación en Mac
+
+[Comparación original de 21 tareas](benchmark-mezcla.html) · [Seguimiento de la mezcla](SEGUIMIENTO_MEZCLA.md) · [Propuesta de saltos y cola](design/saltos-cola.md)
+
+Esta actualización del 27 de diciembre de 2026 contrasta el código y las pruebas locales con las tareas de la comparación original. La tabla histórica de abajo corresponde a versiones anteriores. Las referencias externas no se han vuelto a evaluar.
+
+| Tarea | Estado en Mac | Siguiente comprobación o mejora |
+|---|---|---|
+| Ecualización | Clásico y Adaptativo con tres bandas y corrección por pista | Comparar percepción a igual nivel |
+| Sync y fase | Sync puntual, ajuste al tempo más cercano a mitad, igual o doble | Seguir los pulsos medidos en las zonas con tempo variable |
+| Hot Cues y loops | Ocho marcas y un loop guardado por pista. Auto Loop respeta los pulsos medidos y el punto de entrada | Varios loops nombrados |
+| Rejilla y primer golpe | Pulsos de tempo variable, rejilla manual y recuperación de mapas dañados | Correcciones por secciones y referencia musical anotada |
+| Próxima canción | Una sugerencia por BPM y tonalidad dentro del filtro | Ordenar varias alternativas y valorar energía |
+| Grabar por compases | Captura con inicio manual en A, B o máster | Capturar a partir del siguiente «1» confirmado |
+| Montar y escuchar | Cuatro carriles, edición, PFL, secuencia, WAV y envío en pausa | Verificar desconexión y ausencia de fugas con dispositivos reales |
+| Ondas | Selección de decks y canales, zoom, pulso, compás, cues y loop activo | Color por bandas y loop guardado inactivo |
+| Pads y saltos | Ocho pads por modo. Motor de Beat Jump probado, pendiente el selector | Validar acceso a saltos y añadir Roll |
+| Mezcla armónica | Tonalidad, sugerencias y bloqueo de tono | Medir artefactos antes de añadir transposición |
+| Sampler | Ocho pads por deck mientras se mantienen pulsados | Bancos persistentes, nivel por muestra y tomas de Compases |
+| Efectos | Selección de efecto, duración y Wet/Dry | Encadenamiento y memorias. Escucha de Echo y Reverb |
+| Crossfader | Mezcla y cortes momentáneos por pads | Curvas configurables |
+| Cola e historial | Persistencia y reordenación de cola probadas en SQLite, acceso visual pendiente | Integración en Biblioteca e historial de sesión |
+| Automix | Pendiente | Transición manualmente interrumpible y sin arranque involuntario |
+| Listas inteligentes | Listas manuales, favoritas, orden y búsqueda | Guardar condiciones dinámicas |
+| Stems | Pendiente | Evaluar calidad, coste y licencia sin descargar modelos |
+| Copias y traslado | Respaldo temporal de migración, exportación WAV de Compases | Copia portable de biblioteca y preferencias con prueba de restauración |
+| Audio y preescucha | Rutas de máster y PFL separadas, memoria del dispositivo y par | Verificar con salidas físicas y desconexión |
+| Cabina y Numark | MIDI inyectado y pruebas del estado de la cabina | Validación física de cada control al final |
+| Grabación y estabilidad | WAV, cancelación, recuperación y medidas offline | Sesión sostenida con hardware, Windows y CI |
+
+## Preparar una pista desde el navegador
 
 Consulta de manuales públicos el 25 de diciembre de 2026. Elaborada por el orquestador. Los manuales web pueden cambiar y no especifican el algoritmo empleado. No se ejecutaron VirtualDJ ni Serato. La comparación toma como referencia la entrega local Navegación para Mac y separa los cambios de [Análisis](PLAN_ANALISIS.md) de [Preparación](PLAN_PREPARACION.md) y lo pendiente.
 

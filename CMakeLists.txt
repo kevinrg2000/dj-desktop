@@ -39,7 +39,7 @@ set(DJ_ENGINE_SOURCES
     src/audio/engine/Capture.cpp src/audio/engine/Capture.h
     src/audio/dsp/ClipSound.cpp src/audio/dsp/ClipSound.h
     src/audio/engine/ArrangementRender.cpp src/audio/engine/ArrangementRender.h src/audio/engine/ClipPreview.h
-    src/audio/engine/Engine.cpp src/audio/engine/Engine.h src/audio/engine/MasterScope.h
+    src/audio/engine/Engine.cpp src/audio/engine/Voice.cpp src/audio/engine/Engine.h src/audio/engine/MasterScope.h
     src/audio/engine/Mixer.h src/audio/engine/Voice.h
     src/audio/engine/Performance.h src/audio/engine/Sampler.h src/audio/engine/Latest.h src/audio/engine/PhaseSync.h src/audio/engine/TransportQueue.h
     src/audio/dsp/DeckProcessor.cpp src/audio/dsp/DeckProcessor.h src/audio/dsp/ChannelEq.h src/audio/dsp/RoomReverb.h
@@ -107,7 +107,7 @@ if(BUILD_TESTING)
         tests/audio/engine/CaptureTests.cpp tests/audio/engine/ClipSoundTests.cpp tests/audio/engine/ClipPreviewTests.cpp tests/domain/SequenceTests.cpp tests/domain/ArrangementTests.cpp
         tests/infrastructure/ClipStoreTests.cpp tests/infrastructure/CatalogTests.cpp tests/infrastructure/MediaInfoTests.cpp
         tests/integration/RetryTests.cpp tests/integration/CatalogWorkerTests.cpp tests/infrastructure/FolderImportTests.cpp tests/infrastructure/PreparationTests.cpp tests/domain/OutputConfigurationTests.cpp
-        tests/audio/engine/EngineTests.cpp tests/audio/engine/PerformanceTests.cpp tests/audio/engine/SamplerTests.cpp tests/audio/engine/SpinTests.cpp tests/audio/engine/EqualizerTests.cpp tests/audio/engine/PhaseSyncTests.cpp tests/audio/engine/ReverbTests.cpp
+        tests/audio/engine/EngineTests.cpp tests/audio/engine/BeatJumpTests.cpp tests/audio/engine/PerformanceTests.cpp tests/audio/engine/SamplerTests.cpp tests/audio/engine/SpinTests.cpp tests/audio/engine/EqualizerTests.cpp tests/audio/engine/PhaseSyncTests.cpp tests/audio/engine/ReverbTests.cpp
         tests/audio/engine/KeyLockTests.cpp tests/infrastructure/TrackMemoryTests.cpp tests/infrastructure/SuggestionTests.cpp tests/infrastructure/AdaptiveEqTests.cpp tests/infrastructure/WaveformTests.cpp tests/infrastructure/BarGridTests.cpp tests/infrastructure/PhraseGridTests.cpp tests/infrastructure/SpectralPulseTests.cpp tests/infrastructure/PatternMeterTests.cpp tests/infrastructure/BeatPathTests.cpp
         tests/infrastructure/WavReaderTests.cpp
         tests/infrastructure/Mp3BoundaryTests.cpp tests/integration/DeckLoadingTests.cpp
@@ -145,7 +145,7 @@ set(DJ_OWN_SOURCES ${DJ_DOMAIN_SOURCES} ${DJ_ENGINE_SOURCES} ${DJ_IO_SOURCES} ${
     ${DJ_APP_CPP} ${DJ_HARNESS_SOURCES} ${DJ_DEVICE_TESTS} ${DJ_APP_HEADERS} ${DJ_TEST_HEADERS} ${DJ_BENCHMARK})
 set(DJ_CORE_CPP src/audio/devices/CueBridge.cpp src/domain/BeatGrid.cpp ${DJ_RECORDING_CPP} src/audio/engine/MasterRecorder.cpp
     src/domain/Arrangement.cpp src/domain/Sequence.cpp src/audio/dsp/ClipSound.cpp src/audio/engine/Capture.cpp src/audio/engine/ArrangementRender.cpp
-    src/infrastructure/ClipFiles.cpp src/infrastructure/ClipStore.cpp src/infrastructure/ClipSchema.cpp ${DJ_CATALOG_CPP} src/audio/dsp/DeckProcessor.cpp src/audio/dsp/KeyLock.cpp src/features/waveform/Waveform.cpp src/features/waveform/HarmonicGrid.cpp src/features/waveform/PhraseGrid.cpp src/features/waveform/SpectralPulse.cpp src/features/waveform/BeatPath.cpp src/features/waveform/PatternMeter.cpp src/features/waveform/BarGrid.cpp src/features/waveform/TempoConsensus.cpp src/features/waveform/SpectralTempo.cpp src/features/waveform/PercussionTempo.cpp src/features/waveform/PulseGrid.cpp src/domain/OutputConfiguration.cpp src/audio/engine/Engine.cpp
+    src/infrastructure/ClipFiles.cpp src/infrastructure/ClipStore.cpp src/infrastructure/ClipSchema.cpp ${DJ_CATALOG_CPP} src/audio/dsp/DeckProcessor.cpp src/audio/dsp/KeyLock.cpp src/features/waveform/Waveform.cpp src/features/waveform/HarmonicGrid.cpp src/features/waveform/PhraseGrid.cpp src/features/waveform/SpectralPulse.cpp src/features/waveform/BeatPath.cpp src/features/waveform/PatternMeter.cpp src/features/waveform/BarGrid.cpp src/features/waveform/TempoConsensus.cpp src/features/waveform/SpectralTempo.cpp src/features/waveform/PercussionTempo.cpp src/features/waveform/PulseGrid.cpp src/domain/OutputConfiguration.cpp src/audio/engine/Engine.cpp src/audio/engine/Voice.cpp
     src/infrastructure/WavReader.cpp src/infrastructure/DeckLoader.cpp
     src/infrastructure/TrackReader.cpp src/infrastructure/Mp3Boundary.cpp ${DJ_NATIVE_READER})
 find_program(DJ_CLANG_FORMAT NAMES clang-format)

@@ -246,7 +246,8 @@ void CatalogWorker::advanceAnalysis(Catalog &db, bool ready)
         const bool partial = track.analysis && missing(track, *track.analysis);
         const auto mode = analysisPass.mode;
         const bool eligible =
-            !track.analysis || mode == AnalysisMode::all || mode == AnalysisMode::single ||
+            !track.analysis || track.damagedGrid || mode == AnalysisMode::all ||
+            mode == AnalysisMode::single ||
             (mode == AnalysisMode::incomplete ? partial : !currentAnalysis(track));
         if (track.status != Status::available || !eligible)
         {

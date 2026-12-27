@@ -130,6 +130,8 @@ class Session final
     void returnToCue(audio::Deck deck, double seconds);
     void jog(audio::Deck deck, double seconds);
     void seek(audio::Deck deck, double seconds);
+    auto beatJump(audio::Deck deck, std::uint64_t generation, int beats,
+                  const grid::BeatGrid &timing) -> bool;
     void returnToLoop(audio::Deck deck);
     void setLevel(audio::Deck deck, float level);
     void setCrossfader(float position);

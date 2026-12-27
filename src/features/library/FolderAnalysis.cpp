@@ -236,6 +236,7 @@ auto FolderAnalysis::analyze(Track item, std::uint64_t ticket, bool force) const
                             ? io::mergeAnalysis(item, *prepared.analysis)
                             : prepared.analysis;
         item.analysisVersion = kAnalysisVersion;
+        item.damagedGrid = false;
         item.status = Status::available;
         return item;
     }

@@ -1,6 +1,7 @@
 #pragma once
 #include "app/Session.h"
 #include "app/WheelMotion.h"
+#include "domain/BeatGrid.h"
 #include "domain/TempoMatch.h"
 
 #include <array>
@@ -29,6 +30,16 @@ struct DeckControls
     std::uint64_t generation{};
     double detected{}, tempo{}, tapSum{}, cue{}, loopBeats{4}, jogTarget{}, lastJog{}, jogAngle{};
     std::optional<double> lastTap, gridTempo;
+    grid::BeatGrid measuredGrid;
+    double sourceRate{};
+    bool tappedTempo{}, fixedLoopFallback{};
+    void useWaveform(const TrackInfo &);
+    [[nodiscard]] auto performanceGrid() const -> grid::BeatGrid;
+    [[nodiscard]] auto loopLengthBeats() const -> double;
+    [[nodiscard]] auto reversing(const audio::DeckSnapshot &track) const -> bool
+    {
+        return reverseHeld && track.playRequested && (track.reversing || track.commandPending);
+    }
     // A pad clipped at a file boundary still owns the second press.
     std::optional<double> clippedPadBeats;
     auto loopPadBeats() const -> double { return clippedPadBeats.value_or(loopBeats); }
