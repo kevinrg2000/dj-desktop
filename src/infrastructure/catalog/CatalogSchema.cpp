@@ -4,6 +4,11 @@
 #include <array>
 #include <stdexcept>
 
+#ifndef _WIN32
+#include <cerrno>
+#include <sys/stat.h>
+#endif
+
 namespace dj::library::sql
 {
 namespace
@@ -170,24 +175,94 @@ void backfillSearch(sqlite3 *db)
     }
 }
 
-auto backup(sqlite3 *db, const std::filesystem::path &path) -> std::filesystem::path
+auto privateDirectory(const std::filesystem::path &path) -> bool
 {
-    auto backupDir = path;
-    backupDir += ".before-migration";
+#ifdef _WIN32
     std::error_code error;
-    if (!std::filesystem::create_directory(backupDir, error))
-        throw std::runtime_error("No se pudo reservar una copia previa a la migración.");
-    const auto backupFile = backupDir / "library.sqlite3";
+    const auto created = std::filesystem::create_directory(path, error);
+    if (!error || error == std::errc::file_exists)
+        return created;
+#else
+    if (::mkdir(path.c_str(), S_IRWXU) == 0)
+        return true;
+    if (errno == EEXIST)
+        return false;
+#endif
+    throw std::runtime_error("No se pudo crear una carpeta privada para el respaldo.");
+}
+
+auto reserveArchive(const std::filesystem::path &path) -> std::filesystem::path
+{
+    constexpr int kMaxNumber = 256;
+    auto prefix = path;
+    prefix += ".before-v10";
+    for (int number = 0; number <= kMaxNumber; ++number)
+    {
+        auto candidate = prefix;
+        if (number != 0)
+            candidate += "." + std::to_string(number);
+        if (privateDirectory(candidate))
+            return candidate;
+    }
+    throw std::runtime_error(
+        "No hay una carpeta libre para conservar el respaldo de la biblioteca.");
+}
+
+void copyDatabase(sqlite3 *db, const std::filesystem::path &backupFile, bool retain)
+{
     auto destination = open(backupFile);
+    if (retain)
+    {
+#ifndef _WIN32
+        using Permissions = std::filesystem::perms;
+        std::filesystem::permissions(backupFile,
+                                     Permissions::owner_read | Permissions::owner_write);
+#endif
+        execute(destination.get(), "PRAGMA synchronous=FULL");
+    }
     auto *copy = sqlite3_backup_init(destination.get(), "main", db, "main");
     if (copy == nullptr)
         throw std::runtime_error("No se pudo iniciar la copia de la biblioteca.");
     const auto result = sqlite3_backup_step(copy, -1);
     const auto finish = sqlite3_backup_finish(copy);
     if (result != SQLITE_DONE)
-        check(result);
+        throw std::runtime_error("No se completó el respaldo previo a la migración.");
     check(finish);
     verify(destination.get());
+    if (retain && version(destination.get()) != 9)
+        throw std::runtime_error("El respaldo de biblioteca no corresponde al esquema 9.");
+}
+
+auto backup(sqlite3 *db, const std::filesystem::path &path, bool retain) -> std::filesystem::path
+{
+    auto backupDir = path;
+    backupDir += ".before-migration";
+    std::error_code error;
+    const auto created =
+        retain ? privateDirectory(backupDir) : std::filesystem::create_directory(backupDir, error);
+    if (!created)
+        throw std::runtime_error("No se pudo reservar una copia previa a la migración.");
+    const auto backupFile = backupDir / "library.sqlite3";
+    try
+    {
+        copyDatabase(db, backupFile, retain);
+    }
+    catch (...)
+    {
+        // The destination connection has closed and this invocation owns the
+        // new private staging directory. A verified copy never enters here.
+        if (retain)
+        {
+            for (const auto *suffix : {"", "-journal", "-wal", "-shm"})
+            {
+                auto incomplete = backupFile;
+                incomplete += suffix;
+                std::filesystem::remove(incomplete, error);
+            }
+            std::filesystem::remove(backupDir, error);
+        }
+        throw;
+    }
     return backupFile;
 }
 
@@ -218,9 +293,28 @@ void migrate(sqlite3 *db, const std::filesystem::path &path)
     previous = version(db);
     if (previous == kLatestVersion)
         return;
-    const auto saved = previous > 0 ? backup(open(path).get(), path) : std::filesystem::path{};
-    applyMigrations(db, previous);
-    transaction.commit();
+    const bool retain = previous == 9;
+    const auto archive = retain ? reserveArchive(path) : std::filesystem::path{};
+    std::filesystem::path saved;
+    try
+    {
+        if (previous > 0)
+            saved = backup(open(path).get(), path, retain);
+        applyMigrations(db, previous);
+        // The directories are siblings. Linking the closed backup fails if
+        // the destination is occupied and leaves the transaction uncommitted.
+        if (retain)
+            std::filesystem::create_hard_link(saved, archive / saved.filename());
+        transaction.commit();
+    }
+    catch (...)
+    {
+        // Remove the reservation only if empty. A verified backup stays intact.
+        std::error_code ignored;
+        if (retain)
+            std::filesystem::remove(archive, ignored);
+        throw;
+    }
     if (saved.empty())
         return;
     auto reopened = open(path);

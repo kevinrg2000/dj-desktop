@@ -7,6 +7,14 @@
 #include <limits>
 #include <stdexcept>
 
+#ifndef _WIN32
+#include <csignal>
+#include <cstdlib>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 namespace dj::library
 {
 namespace
@@ -377,6 +385,161 @@ TEST_CASE("Version 9 gains a separate up next queue", "[catalog][upnext]")
     CHECK(sources.upNext.id != list);
     CHECK(sources.upNext.count == 0);
     CHECK(ids(db.page(Query{.playlist = list})) == std::vector<Id>{id});
+}
+
+TEST_CASE("A version 9 migration retains one private copy of the committed WAL",
+          "[catalog][migration-backup]")
+{
+    namespace fs = std::filesystem;
+    LocalCatalog local;
+    const auto input = local.track("Set.wav");
+    Id list{}, id{};
+    {
+        Catalog db(local.path());
+        REQUIRE(db.add({input}) == 1);
+        const auto track = db.find(input.path).value();
+        id = track.id;
+        list = db.create("A continuación");
+        db.append(list, id);
+        db.save(Memory{Saved{track, 4321, track.rate, track.revision}, std::nullopt});
+    }
+    auto writer = sql::open(local.path());
+    sql::execute(writer.get(), "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;"
+                               "DELETE FROM playlists WHERE name_key=''; PRAGMA user_version=9;"
+                               "UPDATE tracks SET favorite=1;");
+    auto wal = local.path();
+    wal += "-wal";
+    REQUIRE(fs::file_size(wal) > 0);
+    auto staged = local.path();
+    staged += ".before-migration";
+    auto archive = local.path();
+    archive += ".before-v10";
+    auto numbered = archive;
+    numbered += ".1";
+
+    SECTION("A collision is skipped and the archived version can recover the library")
+    {
+        REQUIRE(fs::create_directory(archive));
+        const auto existing = archive / "library.sqlite3";
+        std::ofstream(existing) << "keep";
+#ifndef _WIN32
+        fs::create_directory_symlink(archive, numbered);
+        numbered = archive;
+        numbered += ".2";
+#endif
+        {
+            Catalog db(local.path());
+            REQUIRE(db.sources().upNext.id > 0);
+            REQUIRE(schema(writer.get()) == 10);
+        }
+        const auto saved = numbered / "library.sqlite3";
+        REQUIRE(fs::is_regular_file(saved));
+        CHECK(bytes(existing) == "keep");
+        CHECK_FALSE(fs::exists(staged));
+#ifndef _WIN32
+        CHECK(fs::status(numbered).permissions() == fs::perms::owner_all);
+        CHECK(fs::status(saved).permissions() == (fs::perms::owner_read | fs::perms::owner_write));
+#endif
+        const auto before = bytes(saved);
+        LocalCatalog recover;
+        REQUIRE(fs::copy_file(saved, recover.path()));
+        REQUIRE(schema(sql::open(recover.path()).get()) == 9);
+        Catalog recovered(recover.path());
+        CHECK(recovered.find(input.path)->favorite);
+        CHECK(ids(recovered.page(Query{.playlist = list})) == std::vector<Id>{id});
+        REQUIRE(recovered.sources().saved[0]);
+        CHECK(recovered.sources().saved[0]->frame == 4321);
+        Catalog reopened(local.path());
+        CHECK(reopened.sources().upNext.count == 0);
+        CHECK(bytes(saved) == before);
+        auto extra = archive;
+#ifdef _WIN32
+        extra += ".2";
+#else
+        extra += ".3";
+#endif
+        CHECK_FALSE(fs::exists(extra));
+    }
+    SECTION("A staging collision leaves the previous catalog intact")
+    {
+        std::ofstream(staged) << "keep";
+        CHECK_THROWS(Catalog{local.path()});
+        CHECK(schema(writer.get()) == 9);
+        CHECK(bytes(staged) == "keep");
+        CHECK_FALSE(fs::exists(archive));
+    }
+    SECTION("All archive slots occupied leaves version 9 ready to retry")
+    {
+        for (int i = 0; i <= 256; ++i)
+        {
+            auto occupied = archive;
+            if (i != 0)
+                occupied += "." + std::to_string(i);
+            std::ofstream(occupied) << "keep";
+        }
+        CHECK_THROWS(Catalog{local.path()});
+        CHECK(schema(writer.get()) == 9);
+        CHECK_FALSE(fs::exists(staged));
+        CHECK(bytes(archive) == "keep");
+        REQUIRE(fs::remove(numbered));
+        Catalog recovered(local.path());
+        CHECK(recovered.sources().upNext.id > 0);
+        CHECK(schema(writer.get()) == 10);
+        CHECK(schema(sql::open(numbered / "library.sqlite3").get()) == 9);
+        CHECK(bytes(archive) == "keep");
+    }
+#ifndef _WIN32
+    SECTION("A short write during backup leaves the original ready to retry")
+    {
+        writer.reset();
+        const auto child = fork();
+        REQUIRE(child >= 0);
+        if (child == 0)
+        {
+            constexpr rlim_t kLimit = 4096;
+            rlimit limits{};
+            if (getrlimit(RLIMIT_FSIZE, &limits) != 0 || limits.rlim_max < kLimit)
+                std::_Exit(2);
+            limits.rlim_cur = kLimit;
+            if (setrlimit(RLIMIT_FSIZE, &limits) != 0 || std::signal(SIGXFSZ, SIG_IGN) == SIG_ERR)
+                std::_Exit(3);
+            try
+            {
+                Catalog limited(local.path());
+            }
+            catch (const std::runtime_error &)
+            {
+                std::_Exit(0);
+            }
+            std::_Exit(4);
+        }
+        int status{};
+        REQUIRE(waitpid(child, &status, 0) == child);
+        REQUIRE(WIFEXITED(status));
+        REQUIRE(WEXITSTATUS(status) == 0);
+        CHECK(schema(sql::open(local.path()).get()) == 9);
+        CHECK_FALSE(fs::exists(staged));
+        CHECK_FALSE(fs::exists(archive));
+        Catalog retry(local.path());
+        CHECK(retry.sources().upNext.id > 0);
+        CHECK(schema(sql::open(local.path()).get()) == 10);
+        CHECK(schema(sql::open(archive / "library.sqlite3").get()) == 9);
+    }
+#endif
+    SECTION("A failed migration keeps the staged copy and does not duplicate it on retry")
+    {
+        sql::execute(writer.get(), "CREATE TRIGGER stop_queue BEFORE INSERT ON playlists "
+                                   "BEGIN SELECT RAISE(ABORT,'injected'); END;");
+        REQUIRE_THROWS(Catalog{local.path()});
+        const auto saved = staged / "library.sqlite3";
+        REQUIRE(fs::is_regular_file(saved));
+        CHECK(schema(sql::open(saved).get()) == 9);
+        const auto before = bytes(saved);
+        CHECK_THROWS(Catalog{local.path()});
+        CHECK(bytes(saved) == before);
+        CHECK(schema(writer.get()) == 9);
+        CHECK_FALSE(fs::exists(archive));
+    }
 }
 
 TEST_CASE("A failed playlist swap rolls back all position changes", "[catalog]")

@@ -1,3 +1,11 @@
+# Benchmark · respaldo de migración · 27 de diciembre de 2026
+
+[Protección de la biblioteca](docs/BIBLIOTECA.md) · [Informe de QA independiente](build/benchmark/respaldo/qa/report.md). Al migrar el esquema 9 a 10 se reserva una carpeta privada y se comprueba la copia antes de confirmar los cambios. Se conserva una versión anterior sin copiar música. Validación exclusivamente con catálogos de prueba. El perfil real sigue intacto.
+
+Sobre la base 9de3c64, los dos archivos revisados coinciden con el manifiesto SHA-256 `5a98d7e41ccc12b0407d7f9825264606501f498fde963b38a3c1f2b020f17cbb`. Pasaron 35 pruebas de catálogo y 647 aserciones con instrumentación de las unidades revisadas. QA reprodujo falta de espacio y agotamiento de 257 nombres. Tras corregir ambos fallos se pudo reintentar, recuperar transacciones del WAL en un perfil vacío y abrir desde dos procesos sin duplicar el respaldo. Probado con permisos de carpeta 0700 y archivo 0600 en Mac. La prueba física y Windows siguen pendientes. Siguiente acción, permitir copias posteriores iniciadas explícitamente por el usuario.
+
+---
+
 # Benchmark · Sync puntual con tempo variable · 27 de diciembre de 2026
 
 [Reglas de Sync](docs/PLAN_SYNC_RELATIVO.md) · [Guía](docs/USO.md) · [QA independiente](build/benchmark/sync/qa/report.md)
