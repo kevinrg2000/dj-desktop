@@ -2,6 +2,7 @@
 
 Native offline DJ application in Phase 0, with a local macOS build and a pending Windows x64 hardware and build gate. Uses C++20, JUCE, CoreAudio and WASAPI.
 
+- [Copia y recuperación de la biblioteca](docs/BIBLIOTECA.md#copiar-la-biblioteca-o-recuperar-una-copia)
 - [Benchmark de 21 tareas y próximos pasos](docs/BENCHMARK.md)
 - [Guía de uso en español, Numark y audífonos USB](docs/USO.md)
 - [Sync a mitad o doble](docs/PLAN_SYNC_RELATIVO.md) · [Onda de la pista completa](docs/PLAN_MINIATURA.md) · [Reanálisis de una pista](docs/PLAN_REANALISIS_PISTA.md)

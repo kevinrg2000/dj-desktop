@@ -11,13 +11,13 @@ from zipfile import ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-KIT = ROOT / "build/package/Windows/DJ-Desktop-Windows-x64-sources.zip"
-QA11 = ROOT / "build/package/Numark/DJ-Desktop-source.zip"
 
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import verify_windows
 import windows_kit
+
+KIT = windows_kit.DESTINATION
 
 
 class WindowsLayout(unittest.TestCase):
@@ -127,7 +127,7 @@ class WindowsKit(unittest.TestCase):
         self.assertFalse((self.work / "build").exists())
 
     def test_exact_source_and_no_private_payloads(self):
-        with ZipFile(QA11) as source, ZipFile(KIT) as kit:
+        with ZipFile(windows_kit.SOURCE_ARCHIVE) as source, ZipFile(KIT) as kit:
             for name in source.namelist():
                 if name != "SHA256SUMS":
                     self.assertEqual(source.read(name), kit.read(name), name)

@@ -208,10 +208,11 @@ auto reserveArchive(const std::filesystem::path &path) -> std::filesystem::path
         "No hay una carpeta libre para conservar el respaldo de la biblioteca.");
 }
 
-void copyDatabase(sqlite3 *db, const std::filesystem::path &backupFile, bool retain)
+void copyDatabase(sqlite3 *db, const std::filesystem::path &backupFile,
+                  std::int64_t expectedVersion)
 {
     auto destination = open(backupFile);
-    if (retain)
+    if (expectedVersion > 0)
     {
 #ifndef _WIN32
         using Permissions = std::filesystem::perms;
@@ -226,11 +227,28 @@ void copyDatabase(sqlite3 *db, const std::filesystem::path &backupFile, bool ret
     const auto result = sqlite3_backup_step(copy, -1);
     const auto finish = sqlite3_backup_finish(copy);
     if (result != SQLITE_DONE)
-        throw std::runtime_error("No se completó el respaldo previo a la migración.");
+        throw std::runtime_error("No se completó la copia del catálogo.");
     check(finish);
+    if (expectedVersion > 0)
+    {
+        Statement mode(destination.get(), "PRAGMA journal_mode=DELETE");
+        if (!mode.step() || mode.text(0) != "delete")
+            throw std::runtime_error("No se pudo consolidar el catálogo en un solo archivo.");
+    }
     verify(destination.get());
-    if (retain && version(destination.get()) != 9)
-        throw std::runtime_error("El respaldo de biblioteca no corresponde al esquema 9.");
+    if (expectedVersion > 0 && version(destination.get()) != expectedVersion)
+        throw std::runtime_error("La copia no corresponde a la versión del catálogo.");
+}
+
+void removePartialCopy(const std::filesystem::path &backupFile)
+{
+    std::error_code error;
+    for (const auto *suffix : {"", "-journal", "-wal", "-shm"})
+    {
+        auto incomplete = backupFile;
+        incomplete += suffix;
+        std::filesystem::remove(incomplete, error);
+    }
 }
 
 auto backup(sqlite3 *db, const std::filesystem::path &path, bool retain) -> std::filesystem::path
@@ -245,7 +263,7 @@ auto backup(sqlite3 *db, const std::filesystem::path &path, bool retain) -> std:
     const auto backupFile = backupDir / "library.sqlite3";
     try
     {
-        copyDatabase(db, backupFile, retain);
+        copyDatabase(db, backupFile, retain ? 9 : 0);
     }
     catch (...)
     {
@@ -253,17 +271,31 @@ auto backup(sqlite3 *db, const std::filesystem::path &path, bool retain) -> std:
         // new private staging directory. A verified copy never enters here.
         if (retain)
         {
-            for (const auto *suffix : {"", "-journal", "-wal", "-shm"})
-            {
-                auto incomplete = backupFile;
-                incomplete += suffix;
-                std::filesystem::remove(incomplete, error);
-            }
+            removePartialCopy(backupFile);
             std::filesystem::remove(backupDir, error);
         }
         throw;
     }
     return backupFile;
+}
+
+void verifyCatalogShape(sqlite3 *db, std::int64_t schema)
+{
+    // Prepare all columns the supported readers need. Table names alone are insufficient.
+    execute(db, R"SQL(
+        SELECT id,path,identity,filename,folder,size,modified,revision,status,added_at,title,artist,
+               album,genre,seconds,rate,favorite,title_key,artist_key,protected_content FROM tracks LIMIT 0;
+        SELECT name,title,artist,album,genre FROM track_search WHERE track_search MATCH 'probe' LIMIT 1;
+        SELECT id,name,name_key FROM playlists LIMIT 0;
+        SELECT id,playlist,track,position FROM playlist_items LIMIT 0;
+        SELECT deck,track,revision,frame,rate FROM saved_decks LIMIT 0;
+        SELECT track,revision,rate,bpm100,first_frame FROM beat_grid LIMIT 0;
+        SELECT track,revision,version,rate,frames,bpm100,pulse,first_frame,key_index,
+               gain_db,peak,rms,eq_low,eq_mid,eq_high,beat_frames FROM track_analysis LIMIT 0;
+    )SQL");
+    if (schema == 10 &&
+        scalar(db, "SELECT count(*) FROM playlists WHERE name_key='' AND id>0") != 1)
+        throw std::runtime_error("El catálogo no contiene una cola de preparación válida.");
 }
 
 void applyMigrations(sqlite3 *db, std::int64_t previous)
@@ -277,6 +309,46 @@ void applyMigrations(sqlite3 *db, std::int64_t previous)
     verify(db);
 }
 } // namespace
+
+void copyCatalog(const std::filesystem::path &source, const std::filesystem::path &newDirectory)
+{
+    namespace fs = std::filesystem;
+    if (!fs::is_regular_file(fs::symlink_status(source)))
+        throw std::runtime_error("Elige el archivo de catálogo original.");
+    const auto input = openReadOnly(source);
+    Transaction snapshot(input.get(), false);
+    const auto schema = version(input.get());
+    if (schema < 9 || schema > kLatestVersion)
+        throw std::runtime_error("Esta versión del catálogo no es compatible con la copia.");
+    verify(input.get());
+    constexpr auto requiredTables =
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN "
+        "('tracks','track_search','playlists','playlist_items','saved_decks','beat_grid','track_"
+        "analysis')";
+    if (scalar(input.get(), requiredTables) != 7)
+        throw std::runtime_error("Faltan tablas en el catálogo.");
+    verifyCatalogShape(input.get(), schema);
+    const auto temporary = newDirectory / "catalog.partial";
+    const auto finalPath = newDirectory / "catalog.sqlite3";
+    if (!privateDirectory(newDirectory))
+        throw std::runtime_error("Elige una carpeta de destino que todavía no exista.");
+    std::error_code error;
+    try
+    {
+        copyDatabase(input.get(), temporary, schema);
+        snapshot.commit();
+        fs::create_hard_link(temporary, finalPath);
+    }
+    catch (...)
+    {
+        removePartialCopy(temporary);
+        fs::remove(newDirectory, error);
+        throw;
+    }
+    fs::remove(temporary, error);
+    if (error)
+        throw std::runtime_error("Copia lista. No se pudo retirar el enlace temporal.");
+}
 
 void migrate(sqlite3 *db, const std::filesystem::path &path)
 {

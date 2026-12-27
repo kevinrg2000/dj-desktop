@@ -99,3 +99,26 @@ Al soltar o elegir varios elementos se mantiene un origen temporal navegable. Se
 Probar con silencio en árboles separados y anidados, archivos repetidos, homónimos, ocultos, dañados y ausentes, cancelación y reapertura. Verificar selección con modificadores, filtros y orden, «Subir», entrada de Browse y Load, vista acoplada y ampliada. La selección parcial debe excluir el resto del lote. La importación completa debe incluir descendientes aunque no se abra su carpeta. Se mantienen las exclusiones por DRM.
 
 Un mapa de pulsos dañado queda pendiente de medición al volver a abrir la biblioteca. Se conservan la corrección manual y los datos válidos. Una pista que se midió correctamente pero no ofreció evidencia de pulso sigue siendo un resultado válido.
+
+## Copiar la biblioteca o recuperar una copia
+
+En Mac, el paquete Pulsos incluye `dj_catalog_copy` al lado de la aplicación. Esta herramienta de Terminal crea un catálogo independiente dentro de **una carpeta que aún no exista**. Elige un destino privado en un disco local compatible con enlaces duros. El respaldo conserva el esquema 9 o 10 del original.
+
+Para guardar el estado de tu biblioteca, ejecuta el siguiente ejemplo desde la raíz del proyecto. Puedes cambiar el nombre de la carpeta de destino en cada ocasión.
+
+```sh
+base="$HOME/Library/Application Support/DJ Desktop"
+build/package/Pulsos/dj_catalog_copy "$base/Library/catalog.sqlite3" "$base/Respaldo 01"
+```
+
+Para recuperar ese respaldo en una carpeta nueva y comprobarlo sin reemplazar la biblioteca activa, usa el mismo programa con el archivo de la copia como origen.
+
+```sh
+build/package/Pulsos/dj_catalog_copy "$base/Respaldo 01/catalog.sqlite3" "$base/Library recuperada"
+```
+
+Para recuperar el estado anterior a la actualización, puedes usar el archivo `library.sqlite3` de `catalog.sqlite3.before-v10` como origen. El resultado se llama `catalog.sqlite3`. La herramienta comprueba la estructura, las referencias y la integridad de SQLite. No activa la copia por sí sola. Si decides cambiar de biblioteca, cierra DJ Desktop, conserva la carpeta Library actual completa con otro nombre y solo entonces cambia el nombre de la carpeta recuperada a Library. Al abrir, una base antigua se actualizará al esquema actual.
+
+Se conservan las referencias, metadatos, análisis, rejillas, listas, favoritas, cola y sesión guardada. No se incluyen archivos de audio, Hot Cues, preferencias, mapas de la consola o proyectos de Compases. Si trasladas la copia a otro Mac, los archivos referenciados deben seguir en las mismas ubicaciones o volver a vincularse. Los títulos y rutas de tu catálogo son privados.
+
+La copia incluye solo cambios confirmados. SQLite puede necesitar acceso a sus auxiliares si el origen externo sigue en modo WAL. No retires ni separes esos archivos del original. Los respaldos generados por la herramienta son autónomos. Si no hay permisos, falta espacio o el catálogo no es válido, conserva el origen intacto y revisa el mensaje antes de reintentar.

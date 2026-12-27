@@ -1856,4 +1856,159 @@ TEST_CASE("A malformed variable grid keeps the track and non-rhythmic analysis d
     CHECK_FALSE(repaired.damagedGrid);
     CHECK(repaired.analysis == reference);
 }
+
+TEST_CASE("An exported catalog includes committed WAL data and restores independently",
+          "[catalog][copy-catalog]")
+{
+    namespace fs = std::filesystem;
+    LocalCatalog local;
+    auto input = local.track("Río Ñ.wav");
+    input.identity = "backup-track";
+    input.title = "Preparación Ñ";
+    const auto analysis = variableAnalysis();
+    const grid::BeatGrid manual{12300, 4321};
+    Id list{}, queue{}, id{};
+    {
+        Catalog db(local.path());
+        REQUIRE(db.add({input}) == 1);
+        const auto track = db.find(input.path).value();
+        id = track.id;
+        list = db.create("Selección");
+        db.append(list, id);
+        db.append(list, id);
+        db.save(Memory{Saved{track, 1234, track.rate, track.revision}, std::nullopt});
+        db.saveGrid(track, manual);
+        db.saveAnalysis(track, analysis);
+        queue = db.sources().upNext.id;
+        const auto ref = TrackRef{id, track.revision};
+        db.enqueue(std::array{ref, ref});
+    }
+    auto writer = sql::open(local.path());
+    sql::execute(writer.get(), "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;"
+                               "PRAGMA foreign_keys=ON; UPDATE tracks SET favorite=1;");
+    int expected = 10;
+    SECTION("Version 10") {}
+    SECTION("Version 9")
+    {
+        sql::execute(writer.get(),
+                     "DELETE FROM playlists WHERE name_key=''; PRAGMA user_version=9;");
+        expected = 9;
+    }
+    auto wal = local.path();
+    wal += "-wal";
+    REQUIRE(fs::file_size(wal) > 0);
+    const auto original = bytes(local.path());
+    const auto committedWal = bytes(wal);
+    sql::Transaction uncommitted(writer.get());
+    sql::execute(writer.get(), "UPDATE tracks SET favorite=0;");
+
+    const auto exportFolder = local.path().parent_path() / fs::path(u8"Respaldo Ñ");
+    const auto exported = exportFolder / "catalog.sqlite3";
+    sql::copyCatalog(local.path(), exportFolder);
+    REQUIRE(fs::is_regular_file(exported));
+    CHECK(std::distance(fs::directory_iterator(exportFolder), fs::directory_iterator{}) == 1);
+    CHECK(schema(sql::open(exported).get()) == expected);
+    CHECK(bytes(local.path()) == original);
+    CHECK(bytes(wal) == committedWal);
+    const auto snapshot = bytes(exported);
+    const auto recoveredFolder = local.path().parent_path() / fs::path(u8"Perfil vacío");
+    sql::copyCatalog(exported, recoveredFolder);
+    const auto recoveredFile = recoveredFolder / "catalog.sqlite3";
+    REQUIRE(schema(sql::open(recoveredFile).get()) == expected);
+    Catalog recovered(recoveredFile);
+    CHECK(recovered.find(input.path)->title == input.title);
+    CHECK(recovered.find(input.path)->favorite);
+    CHECK(recovered.find(input.path)->analysis == analysis);
+    REQUIRE(recovered.find(input.path)->grid);
+    CHECK(recovered.find(input.path)->grid == manual);
+    REQUIRE(recovered.sources().saved[0]);
+    CHECK(recovered.sources().saved[0]->frame == 1234);
+    CHECK(ids(recovered.page(Query{.playlist = list})) == std::vector<Id>{id, id});
+    const auto restoredQueue = recovered.sources().upNext;
+    if (expected == 10)
+    {
+        CHECK(restoredQueue.id == queue);
+        CHECK(ids(recovered.page(Query{.playlist = queue})) == std::vector<Id>{id, id});
+    }
+    else
+    {
+        CHECK(restoredQueue.count == 0);
+    }
+    CHECK(bytes(exported) == snapshot);
+}
+
+TEST_CASE("Exporting a catalog rejects unsafe destinations without touching existing content",
+          "[catalog][copy-catalog]")
+{
+    namespace fs = std::filesystem;
+    LocalCatalog local;
+    {
+        Catalog db(local.path());
+        REQUIRE(db.create("Lista") > 0);
+    }
+    auto destination = local.path().parent_path() / "salida";
+    const auto original = bytes(local.path());
+    SECTION("Missing parent") { destination /= "nueva"; }
+    SECTION("Existing folder")
+    {
+        REQUIRE(fs::create_directory(destination));
+        std::ofstream(destination / "catalog.sqlite3") << "preserve";
+    }
+    SECTION("Existing file") { std::ofstream(destination) << "preserve"; }
+#ifndef _WIN32
+    SECTION("Existing destination symlink")
+    {
+        const auto target = local.path().parent_path() / "target";
+        REQUIRE(fs::create_directory(target));
+        std::ofstream(target / "catalog.sqlite3") << "preserve";
+        fs::create_directory_symlink(target, destination);
+    }
+#endif
+    REQUIRE_THROWS(sql::copyCatalog(local.path(), destination));
+    CHECK(bytes(local.path()) == original);
+    if (fs::is_directory(destination))
+        CHECK(bytes(destination / "catalog.sqlite3") == "preserve");
+    else if (fs::is_regular_file(destination))
+        CHECK(bytes(destination) == "preserve");
+    else
+        CHECK_FALSE(fs::exists(destination.parent_path()));
+}
+
+TEST_CASE("Exporting an invalid catalog leaves source and destination intact",
+          "[catalog][copy-catalog]")
+{
+    namespace fs = std::filesystem;
+    LocalCatalog local;
+    const auto destination = local.path().parent_path() / "salida";
+    SECTION("Missing source") {}
+    SECTION("Corrupt source") { std::ofstream(local.path()) << "not sqlite"; }
+    SECTION("Unrelated database")
+    {
+        auto raw = sql::open(local.path());
+        sql::execute(raw.get(), "CREATE TABLE unrelated(name TEXT);");
+    }
+    SECTION("A catalog identity without the required schema")
+    {
+        auto raw = sql::open(local.path());
+        sql::execute(raw.get(), "PRAGMA application_id=1145717826; PRAGMA user_version=10;");
+    }
+    SECTION("A renamed track column")
+    {
+        Catalog catalog(local.path());
+        auto raw = sql::open(local.path());
+        sql::execute(raw.get(), "ALTER TABLE tracks RENAME COLUMN favorite TO broken;");
+    }
+    SECTION("Missing internal queue")
+    {
+        Catalog catalog(local.path());
+        auto raw = sql::open(local.path());
+        sql::execute(raw.get(), "DELETE FROM playlists WHERE name_key='';");
+    }
+    const bool hadSource = fs::exists(local.path());
+    const auto original = bytes(local.path());
+    CHECK_THROWS(sql::copyCatalog(local.path(), destination));
+    CHECK_FALSE(fs::exists(destination));
+    CHECK(fs::exists(local.path()) == hadSource);
+    CHECK(bytes(local.path()) == original);
+}
 } // namespace dj::library

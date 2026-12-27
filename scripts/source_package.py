@@ -5,6 +5,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+DESTINATION = ROOT / "build/package/Pulsos/DJ-Desktop-source.zip"
 FILES = (
     "AGENTS.md", "README.md", ".clang-format", ".clang-tidy", ".editorconfig", ".gitignore",
     "CMakeLists.txt", "CMakePresets.json", "cmake/Desktop.cmake", "cmake/SQLite.cmake",
@@ -13,12 +14,12 @@ FILES = (
     "docs/PLAN_MIXTRACK_RESPUESTA.md", "docs/PLAN_NAVEGACION.md", "docs/AUDITORIA_AUDIO.md",
     "docs/PLAN_PREPARACION.md", "docs/PLAN_REANALISIS.md", "docs/PLAN_METRO.md", "docs/PLAN_AUDIFONOS_USB.md", "docs/PLAN_SALIDA_GUARDADA.md", "docs/design/decks-usb.html",
     "docs/PLAN_ZOOM_ONDA.md", "docs/PLAN_LINEAS_COMPAS.md", "docs/design/lineas-compas.html", "docs/PLAN_INERCIA.md", "docs/PLAN_EQ.md", "docs/design/analisis-carpeta.md",
-    "docs/BENCHMARK.md", "docs/PLAN_ANALISIS.md",
+    "docs/BENCHMARK.md", "docs/PLAN_SALTOS_COLA.md", "docs/design/saltos-cola.md", "docs/PLAN_RESPALDO.md", "docs/PLAN_ANALISIS.md",
     "docs/PLAN_REJILLA.md", "docs/REJILLA.md", "docs/design/beatgrid.html",
     "docs/PLAN_TEMPO.md", "docs/GRABACION_MASTER.md", "docs/PLAN_GRABACION_MASTER.md", "docs/design/grabacion-master.html",
     "docs/BIBLIOTECA.md", "docs/COMPASES.md", "docs/PLAN_COMPASES.md", "docs/PLAN_ESTUDIO_COMPASES.md", "docs/design/estudio-compases.html", "docs/design/compases.html", "docs/design/compases-crear.html",
     "scripts/verify_windows.py", "scripts/windows_kit.py", "docs/WINDOWS.md",
-    "scripts/bootstrap.py", "scripts/source_package.py", ".github/workflows/phase-zero.yml",
+    "scripts/bootstrap.py", "scripts/source_package.py",
     "docs/USO.md", "docs/BUILD.md", "docs/PHASE_0.md", "docs/ROADMAP.md", "docs/PRODUCT.md",
     "docs/ARCHITECTURE.md", "docs/AGENT_WORKFLOW.md", "docs/adr/0001-native-baseline.md",
     "docs/PHASE_0_FORMATS.md", "docs/design/mixtrack.html", "docs/design/mixtrack.md",
@@ -38,10 +39,10 @@ def build_files():
 
 
 def package():
-    destination = ROOT / "build" / "package" / "EstudioCompases"
+    destination = DESTINATION.parent
     destination.mkdir(parents=True, exist_ok=True)
     manifest = []
-    archive = destination / "DJ-Desktop-source.zip"
+    archive = DESTINATION
     with ZipFile(archive, "w") as output:
         for name, data in build_files():
             output.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)

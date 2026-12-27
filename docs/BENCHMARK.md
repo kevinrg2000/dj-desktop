@@ -23,7 +23,7 @@ Esta actualización del 27 de diciembre de 2026 contrasta el código y las prueb
 | Automix | Pendiente | Transición manualmente interrumpible y sin arranque involuntario |
 | Listas inteligentes | Listas manuales, favoritas, orden y búsqueda | Guardar condiciones dinámicas |
 | Stems | Pendiente | Evaluar calidad, coste y licencia sin descargar modelos |
-| Copias y traslado | Respaldo temporal de migración, exportación WAV de Compases | Copia portable de biblioteca y preferencias con prueba de restauración |
+| Copias y traslado | Copia previa a la actualización y [copia y recuperación del catálogo](BIBLIOTECA.md) en una carpeta nueva | Preferencias, marcas y proyectos por separado |
 | Audio y preescucha | Rutas de máster y PFL separadas, memoria del dispositivo y par | Verificar con salidas físicas y desconexión |
 | Cabina y Numark | MIDI inyectado y pruebas del estado de la cabina | Validación física de cada control al final |
 | Grabación y estabilidad | WAV, cancelación, recuperación y medidas offline | Sesión sostenida con hardware, Windows y CI |

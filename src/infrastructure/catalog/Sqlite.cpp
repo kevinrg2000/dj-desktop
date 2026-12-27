@@ -30,20 +30,33 @@ void check(int code)
     }
 }
 
-auto open(const std::filesystem::path &path) -> Connection
+namespace
+{
+auto connect(const std::filesystem::path &path, int mode) -> Connection
 {
     const auto encoded = path.u8string();
     const std::string utf8(encoded.begin(), encoded.end());
     sqlite3 *raw = nullptr;
-    constexpr auto kFlags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_PRIVATECACHE |
-                            SQLITE_OPEN_NOFOLLOW;
-    const auto result = sqlite3_open_v2(utf8.c_str(), &raw, kFlags, nullptr);
+    constexpr auto kFlags = SQLITE_OPEN_PRIVATECACHE | SQLITE_OPEN_NOFOLLOW;
+    const auto result = sqlite3_open_v2(utf8.c_str(), &raw, mode | kFlags, nullptr);
     Connection db(raw);
     check(result);
     check(sqlite3_busy_timeout(db.get(), 200));
     check(sqlite3_db_config(db.get(), SQLITE_DBCONFIG_DEFENSIVE, 1, nullptr));
     check(sqlite3_db_config(db.get(), SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, nullptr));
     return db;
+}
+
+} // namespace
+
+auto open(const std::filesystem::path &path) -> Connection
+{
+    return connect(path, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
+}
+
+auto openReadOnly(const std::filesystem::path &path) -> Connection
+{
+    return connect(path, SQLITE_OPEN_READONLY);
 }
 
 void execute(sqlite3 *db, const char *sql)

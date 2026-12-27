@@ -122,6 +122,13 @@ option(DJ_BUILD_DESKTOP "Build DJ Desktop native application" ON)
 if(DJ_BUILD_DESKTOP AND (NOT DJ_ENABLE_COVERAGE OR APPLE)
    AND NOT DJ_ENABLE_SANITIZERS AND NOT DJ_ENABLE_TSAN)
     include(cmake/Desktop.cmake)
+    if(NOT DJ_ENABLE_COVERAGE)
+        set(DJ_COPY_SOURCE src/app/CatalogCopy.cpp)
+        add_executable(dj_catalog_copy ${DJ_COPY_SOURCE})
+        target_link_libraries(dj_catalog_copy PRIVATE dj_infrastructure)
+        dj_set_project_warnings(dj_catalog_copy)
+        install(TARGETS dj_catalog_copy RUNTIME DESTINATION .)
+    endif()
     if(BUILD_TESTING)
         set(DJ_TEST_HEADERS tests/audio/devices/TestBackend.h tests/ui/SilentCabin.h tests/ui/OutputPreferencesChecks.h)
     endif()
@@ -141,7 +148,7 @@ if(BUILD_TESTING AND NOT DJ_ENABLE_COVERAGE AND NOT DJ_ENABLE_SANITIZERS AND NOT
     dj_set_project_warnings(dj_benchmark)
 endif()
 
-set(DJ_OWN_SOURCES ${DJ_DOMAIN_SOURCES} ${DJ_ENGINE_SOURCES} ${DJ_IO_SOURCES} ${DJ_TEST_SOURCES}
+set(DJ_OWN_SOURCES ${DJ_COPY_SOURCE} ${DJ_DOMAIN_SOURCES} ${DJ_ENGINE_SOURCES} ${DJ_IO_SOURCES} ${DJ_TEST_SOURCES}
     ${DJ_APP_CPP} ${DJ_HARNESS_SOURCES} ${DJ_DEVICE_TESTS} ${DJ_APP_HEADERS} ${DJ_TEST_HEADERS} ${DJ_BENCHMARK})
 set(DJ_CORE_CPP src/audio/devices/CueBridge.cpp src/domain/BeatGrid.cpp ${DJ_RECORDING_CPP} src/audio/engine/MasterRecorder.cpp
     src/domain/Arrangement.cpp src/domain/Sequence.cpp src/audio/dsp/ClipSound.cpp src/audio/engine/Capture.cpp src/audio/engine/ArrangementRender.cpp
@@ -167,7 +174,7 @@ if(DJ_CLANG_TIDY)
     endif()
     add_custom_target(lint
         COMMAND "${DJ_CLANG_TIDY}" -p "${CMAKE_CURRENT_BINARY_DIR}" ${dj_lint_options}
-            ${DJ_CORE_CPP} ${DJ_TEST_SOURCES} ${DJ_APP_CPP} ${DJ_HARNESS_SOURCES} ${DJ_DEVICE_TESTS} ${DJ_BENCHMARK}
+            ${DJ_CORE_CPP} ${DJ_COPY_SOURCE} ${DJ_TEST_SOURCES} ${DJ_APP_CPP} ${DJ_HARNESS_SOURCES} ${DJ_DEVICE_TESTS} ${DJ_BENCHMARK}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         VERBATIM)
 endif()

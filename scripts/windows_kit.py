@@ -6,11 +6,11 @@ import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import bootstrap
-from source_package import build_files
+from source_package import DESTINATION as SOURCE_ARCHIVE, build_files
 from verify_windows import valid_name
 
 ROOT = Path(__file__).resolve().parents[1]
-DESTINATION = ROOT / "build/package/EstudioCompases/DJ-Desktop-Windows-x64-sources.zip"
+DESTINATION = SOURCE_ARCHIVE.with_name("DJ-Desktop-Windows-x64-sources.zip")
 EXCLUDED = bootstrap.MEDIA | {
     ".aifc", ".alac", ".mid", ".midi", ".opus", ".wma", ".webm", ".mpg", ".mkv",
     ".zip", ".gz", ".exe", ".pdb", ".dll", ".djmap", ".db", ".sqlite", ".sqlite3",

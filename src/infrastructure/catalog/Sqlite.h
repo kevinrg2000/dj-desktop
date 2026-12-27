@@ -20,6 +20,8 @@ using Connection = std::unique_ptr<sqlite3, Close>;
 auto open(const std::filesystem::path &path) -> Connection;
 void check(int code);
 void execute(sqlite3 *, const char *sql);
+void copyCatalog(const std::filesystem::path &source, const std::filesystem::path &newDirectory);
+auto openReadOnly(const std::filesystem::path &path) -> Connection;
 void migrate(sqlite3 *, const std::filesystem::path &path);
 
 class Statement

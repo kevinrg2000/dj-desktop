@@ -28,6 +28,8 @@ REQUIRED = frozenset({
     "src/features/library/BrowserFolders.cpp", "src/features/library/BrowserRows.cpp", "tests/ui/FolderNavigationChecks.cpp",
     "tests/ui/SourceDialChecks.cpp", "src/app/Platter.cpp", "src/features/midi/MixtrackLights.cpp",
     "tests/ui/PlatterChecks.cpp", "tests/ui/LightChecks.cpp", "tests/ui/CabinGestures.cpp",
+    "src/app/CatalogCopy.cpp", "src/app/BeatSync.cpp", "src/app/LoopActions.cpp",
+    "src/audio/engine/BeatPhase.h", "src/audio/engine/Voice.cpp", "tests/audio/engine/BeatJumpTests.cpp",
     "src/app/GridStudio.cpp", "src/domain/BeatGrid.cpp", "tests/ui/GridChecks.cpp",
     "src/features/waveform/BarGrid.cpp", "src/features/waveform/HarmonicGrid.cpp",
     "src/features/library/FolderAnalysis.cpp", "tests/infrastructure/BarGridTests.cpp",
