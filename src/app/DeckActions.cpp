@@ -43,12 +43,7 @@ void LiveControls::startReverse(Deck id)
         d.audition || !session.reverse(id, true))
         return;
     d.reverseHeld = true;
-    session.cancelPhase();
-    for (auto &side : decks)
-    {
-        side.phaseSynced = false;
-        side.phaseTicket = 0;
-    }
+    invalidatePhase();
 }
 
 void LiveControls::releaseReverse(Deck id)
@@ -63,6 +58,7 @@ void LiveControls::tap(Deck id)
         return inform(tr("Carga una pista en el deck para marcar el tempo."));
     auto &d = state(id);
     const auto previousTempo = d.tempo;
+    const auto wasTapped = d.tappedTempo;
     const auto now = tapClock ? tapClock() : juce::Time::getMillisecondCounterHiRes();
     const auto delta = d.lastTap ? now - *d.lastTap : 0;
     if (d.shift || delta < 200 || delta > 2000)
@@ -96,8 +92,8 @@ void LiveControls::tap(Deck id)
         d.lastTap.reset();
     else
         d.lastTap = now;
-    if (d.tempo != previousTempo)
-        session.cancelPhase();
+    if (d.tempo != previousTempo || wasTapped != d.tappedTempo)
+        invalidatePhase();
     apply(id);
 }
 auto LiveControls::setTargetBpm(Deck id, std::uint64_t generation, int bpm100) -> bool
@@ -159,15 +155,10 @@ void LiveControls::movePitch(Deck id, double position)
 void LiveControls::gridTempo(Deck id, std::optional<double> bpm, std::optional<double> anchor)
 {
     auto &d = state(id);
-    session.cancelPhase();
     d.tappedTempo = false;
     d.gridTempo = bpm;
     d.gridAnchor = anchor;
-    for (auto &deck : decks)
-    {
-        deck.phaseSynced = false;
-        deck.phaseTicket = 0;
-    }
+    invalidatePhase();
     d.tempo = bpm.value_or(d.detected);
     d.lastTap.reset();
     d.intervals = 0;
@@ -175,96 +166,6 @@ void LiveControls::gridTempo(Deck id, std::optional<double> bpm, std::optional<d
     apply(id);
 }
 
-namespace
-{
-// Count every second beat on the faster side starting at its own grid anchor.
-auto commonTempo(const DeckControls &side, const DeckControls &follower) -> double
-{
-    const bool faster = &side == &follower ? follower.syncRatio == 2. : follower.syncRatio == .5;
-    return side.tempo * (faster ? .5 : 1.);
-}
-} // namespace
-
-void LiveControls::match(Deck id)
-{
-    auto &d = state(id);
-    const auto otherId = id == Deck::a ? Deck::b : Deck::a;
-    const auto snapshot = session.snapshot();
-    if (!tempoDeckReady(id, snapshot))
-        return inform(tr("Carga una pista en el deck para ajustar Sync."));
-    if (d.sync || d.shift)
-    {
-        rearm(id == Deck::a ? "a.pitch" : "b.pitch");
-        session.cancelPhase();
-        d.sync = d.phaseSynced = false;
-        d.phaseTicket = 0;
-        d.pitch = .5F;
-        return apply(id);
-    }
-    const auto target = state(otherId).effectiveTempo();
-    if (!tempoDeckReady(otherId, snapshot) || !std::isfinite(d.tempo) || d.tempo <= 0 ||
-        !std::isfinite(target) || target <= 0)
-        return inform(tr("Sync necesita BPM en ambos decks. Marca el tempo con Tap."));
-    const auto offset = static_cast<double>(d.bend) + static_cast<double>(d.jogBend);
-    const auto choice = tempo::nearest({d.tempo, d.effectiveTempo(), offset, d.range}, target);
-    if (!choice)
-        return inform(tr("El tempo de referencia supera el rango de pitch disponible."));
-    session.cancelPhase();
-    state(otherId).sync = false;
-    d.pitch = choice->pitch;
-    d.range = choice->range;
-    d.syncRatio = choice->ratio;
-    rearm(id == Deck::a ? "a.pitch" : "b.pitch");
-    d.sync = true;
-    d.phaseSynced = false;
-    d.phaseTicket = 0;
-    apply(id);
-    audio::PhaseGrid grid{};
-    for (std::size_t i = 0; i < decks.size(); ++i)
-    {
-        const auto &side = decks[i];
-        const auto anchor = side.pulse();
-        if (side.reverseHeld || snapshot.decks[i].reversing)
-            return inform(tr("Solo BPM · Suelta la reversa antes de alinear."));
-        if (!anchor || side.sound.loop || side.touch || side.audition)
-            return inform(
-                tr("Solo BPM · Para alinear, revisa las rejillas y desactiva los loops."));
-        grid[i] = {side.generation, commonTempo(side, d), *anchor};
-    }
-    if (d.sync)
-        d.phaseTicket = session.syncPhase(id, grid);
-    if (!d.phaseTicket)
-        inform(tr("Solo BPM · Alinea con ambos decks en reproducción estable."));
-}
-
-void LiveControls::updatePhase(const audio::Snapshot &snapshot)
-{
-    for (auto &d : decks)
-    {
-        d.phaseSynced = false;
-        if (!d.sync || !d.phaseTicket || d.phaseTicket != snapshot.phaseTicket || !snapshot.aligned)
-            continue;
-        std::array<double, 2> phases{};
-        bool ready = true;
-        for (std::size_t i = 0; i < decks.size(); ++i)
-        {
-            const auto &side = decks[i];
-            const auto &voice = snapshot.decks[i];
-            const auto pulse = side.pulse();
-            if (!pulse || !side.trackReady || side.sound.loop || voice.spinning ||
-                side.reverseHeld || voice.reversing || voice.state != audio::State::playing ||
-                voice.commandPending)
-            {
-                ready = false;
-                break;
-            }
-            phases[i] = (voice.positionSeconds - *pulse) * commonTempo(side, d) / 60.;
-        }
-        const auto residual = std::abs(std::remainder(phases[0] - phases[1], 1.));
-        d.phaseSynced =
-            ready && residual * 60. < .010 * d.effectiveTempo() / std::max(1., d.syncRatio);
-    }
-}
 void LiveControls::cue(Deck id, bool down)
 {
     auto &d = state(id);

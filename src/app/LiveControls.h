@@ -153,6 +153,7 @@ class LiveControls final
     void loop(Deck id, const String &name, std::optional<double> padBeats = {});
     void tap(Deck id);
     void match(Deck id);
+    void invalidatePhase();
     void updatePhase(const audio::Snapshot &snapshot);
     auto tempoDeckReady(Deck id, const audio::Snapshot &) const -> bool;
     auto wheelClock() const -> double;

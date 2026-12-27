@@ -53,10 +53,21 @@ enum class State
     ended
 };
 
+// Source seconds around the playhead. Index zero is the selected downbeat.
+// On the faster side of a 2:1 pair, each two measured pulses form one common beat.
+struct PhaseWindow
+{
+    std::array<double, 9> seconds{};
+    std::size_t count{};
+    int firstIndex{};
+    int divisor{1};
+};
+
 struct BeatReference
 {
     std::uint64_t generation{};
     double bpm{}, anchorSeconds{};
+    std::optional<PhaseWindow> window{};
 };
 using PhaseGrid = std::array<BeatReference, kDeckCount>;
 

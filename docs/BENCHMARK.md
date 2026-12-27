@@ -7,7 +7,7 @@ Esta actualización del 27 de diciembre de 2026 contrasta el código y las prueb
 | Tarea | Estado en Mac | Siguiente comprobación o mejora |
 |---|---|---|
 | Ecualización | Clásico y Adaptativo con tres bandas y corrección por pista | Comparar percepción a igual nivel |
-| Sync y fase | Sync puntual, ajuste al tempo más cercano a mitad, igual o doble | Seguir los pulsos medidos en las zonas con tempo variable |
+| Sync y fase | Sync puntual con pulsos medidos y ajuste al tempo más cercano a mitad, igual o doble | Seguimiento continuo y control de deriva |
 | Hot Cues y loops | Ocho marcas y un loop guardado por pista. Auto Loop respeta los pulsos medidos y el punto de entrada | Varios loops nombrados |
 | Rejilla y primer golpe | Pulsos de tempo variable, rejilla manual y recuperación de mapas dañados | Correcciones por secciones y referencia musical anotada |
 | Próxima canción | Una sugerencia por BPM y tonalidad dentro del filtro | Ordenar varias alternativas y valorar energía |

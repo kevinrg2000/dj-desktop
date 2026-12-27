@@ -1,8 +1,10 @@
 #pragma once
+#include "BeatPhase.h"
 #include "Latest.h"
 #include "Voice.h"
 
 #include <cmath>
+#include <type_traits>
 
 namespace dj::audio::detail
 {
@@ -15,6 +17,7 @@ class PhaseSync
         std::size_t follower{};
         PhaseGrid grid{};
     };
+    static_assert(std::is_trivially_copyable_v<Request>);
 
   public:
     auto request(Deck id, const PhaseGrid &grid, std::uint64_t sequence,
@@ -27,11 +30,8 @@ class PhaseSync
         {
             const auto &deck = view.decks[i];
             const auto &beat = grid[i];
-            if (!beat.generation || deck.loadGeneration != beat.generation ||
-                deck.state != State::playing || deck.commandPending || deck.spinning ||
-                deck.reversing || !std::isfinite(beat.bpm) || beat.bpm < 30. || beat.bpm > 300. ||
-                !std::isfinite(beat.anchorSeconds) || beat.anchorSeconds < 0. ||
-                beat.anchorSeconds >= deck.durationSeconds)
+            if (!validReference(beat, deck) || deck.state != State::playing ||
+                deck.commandPending || deck.spinning || deck.reversing)
                 return 0;
         }
         incoming.publish({++submitted, sequence, index, grid});
@@ -55,18 +55,24 @@ class PhaseSync
         const auto &grid = request.grid;
         auto &slave = voices[i];
         const auto &master = voices[j];
-        const auto current = slave.phaseAtSpeed(grid[i]);
-        const auto target = master.phaseAtSpeed(grid[j]);
+        const auto current = slave.secondsAtSpeed(grid[i]);
+        const auto target = master.secondsAtSpeed(grid[j]);
         if (!current || !target ||
             std::abs(slave.multiplier() * grid[i].bpm - master.multiplier() * grid[j].bpm) > .001)
             return;
-        const auto delta = std::remainder(*target - *current, 1.) * 60. / grid[i].bpm;
-        const auto snapshot = slave.snapshot();
-        const auto seconds = snapshot.positionSeconds + delta;
-        if (!std::isfinite(seconds) || seconds < 0. || seconds >= snapshot.durationSeconds)
+        const auto a = slave.snapshot(), b = master.snapshot();
+        const PhaseClock follower{grid[i], *current, a.durationSeconds, slave.multiplier()};
+        const PhaseClock reference{grid[j], *target, b.durationSeconds, master.multiplier()};
+        const auto shift = adjustment(follower, reference);
+        if (!shift || !follower.inWindow(a.positionSeconds) ||
+            !reference.inWindow(b.positionSeconds))
             return;
-        if (std::abs(delta) > 1.e-6)
-            slave.seek(seconds);
+        const auto seconds = follower.inWindow(a.positionSeconds + shift->correction);
+        if (!seconds ||
+            ((grid[i].window || grid[j].window) && !nextPulseMatches(follower, reference, *shift)))
+            return;
+        if (std::abs(shift->correction) > 1.e-6)
+            slave.seek(*seconds);
         aligned = true;
     }
     void report(Snapshot &view) const noexcept

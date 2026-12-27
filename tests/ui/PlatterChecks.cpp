@@ -383,6 +383,157 @@ void variableLoop()
     check(matches(4., 4.4), "reset restores measured timing");
 }
 
+constexpr double kPhaseRate = 48000.;
+constexpr double kPhaseBlock = 128. / kPhaseRate;
+constexpr double kPhaseTolerance = 3. / kPhaseRate;
+
+struct PhaseDesk : Desk
+{
+    void loadMeasured(Deck id, int bpm100, std::initializer_list<double> seconds,
+                      std::size_t downbeat = 0)
+    {
+        library::Analysis cache{48000 * 8, 48000, bpm100, {}, {}};
+        for (const auto time : seconds)
+            cache.beatFrames.push_back(std::llround(time * kPhaseRate));
+        cache.pulseFrame = cache.beatFrames.front();
+        cache.firstBeatFrame = cache.beatFrames.at(downbeat);
+        load(id, bpm100 / 100., &cache);
+    }
+
+    void loadSlowMap()
+    {
+        loadMeasured(Deck::a, 12000, {0., .52, 1.02, 1.52, 2.02, 2.67, 3.16, 3.66, 4.14});
+    }
+
+    void position(double a, double b, bool playing = true)
+    {
+        session.seek(Deck::a, a);
+        session.seek(Deck::b, b);
+        if (playing)
+        {
+            session.play(Deck::a);
+            session.play(Deck::b);
+        }
+        tick();
+    }
+};
+
+void measuredPhase(bool measuredReference)
+{
+    PhaseDesk desk;
+    desk.loadSlowMap();
+    if (measuredReference)
+        desk.loadMeasured(Deck::b, 12000, {.09, .61, 1.11, 1.61, 2.11, 2.76, 3.25, 3.75, 4.23});
+    else
+    {
+        desk.load(Deck::b, 120.);
+        desk.live.gridTempo(Deck::b, 120., 0.);
+    }
+    desk.position(1.62, 1.74);
+    const auto masterBefore = desk.session.snapshot().decks[1].positionSeconds;
+    desk.click(1, 2);
+    const auto follower = desk.tick();
+    const auto master = desk.session.snapshot().decks[1];
+    const auto offset = measuredReference ? -.09 : .02;
+    check(desk.live.decks[0].phaseSynced &&
+              std::abs(follower.positionSeconds - master.positionSeconds - offset) <
+                  kPhaseTolerance,
+          "Sync aligns the measured fraction from either a fixed or a measured reference");
+    check(std::abs(master.positionSeconds - masterBefore - kPhaseBlock) < kPhaseTolerance,
+          "measured Sync never seeks the reference deck");
+
+    if (!measuredReference)
+    {
+        for (int i = 0; i < 180; ++i)
+            desk.tick();
+        check(desk.live.decks[0].sync && !desk.live.decks[0].phaseSynced,
+              "phase confirmation clears after natural drift without a second seek");
+        check(std::abs(desk.session.snapshot().decks[0].positionSeconds - follower.positionSeconds -
+                       180. * kPhaseBlock) < kPhaseTolerance,
+              "point Sync does not continuously reposition the follower");
+    }
+}
+
+void measuredPhaseFallback(double a, bool playing)
+{
+    PhaseDesk desk;
+    desk.loadSlowMap();
+    desk.load(Deck::b, 120.);
+    desk.live.gridTempo(Deck::b, 120., 0.);
+    desk.position(a, 1.74, playing);
+    const auto before = desk.session.snapshot();
+    desk.click(1, 2);
+    const auto follower = desk.tick();
+    const auto &controls = desk.live.decks[0];
+    check(controls.sync && !controls.phaseSynced,
+          "Sync remains BPM-only with incompatible next pulses, missing coverage, or pause");
+    const auto expected = before.decks[0].positionSeconds + (playing ? kPhaseBlock : 0.);
+    check(std::abs(follower.positionSeconds - expected) < kPhaseTolerance,
+          "BPM-only Sync does not seek the follower");
+}
+
+void measuredRelativePhase(Deck follower)
+{
+    PhaseDesk desk;
+    constexpr double anchor = .38;
+    constexpr double fastPeriod = 18228. / kPhaseRate;
+    desk.load(Deck::a, 80.);
+    desk.live.gridTempo(Deck::a, 80., .10);
+    desk.loadMeasured(Deck::b, 15800,
+                      {.02, anchor, anchor + fastPeriod, anchor + 2. * fastPeriod,
+                       anchor + 3. * fastPeriod, anchor + 4. * fastPeriod, 2.29},
+                      1);
+    desk.position(.24, .42);
+    const auto i = static_cast<std::size_t>(follower);
+    const auto master = 1U - i;
+    const auto before = desk.session.snapshot();
+    desk.click(static_cast<int>(i) + 1, 2);
+    constexpr int blocks = 16;
+    for (int n = 0; n < blocks; ++n)
+        desk.tick();
+    const auto result = desk.session.snapshot();
+    const auto &controls = desk.live.decks[i];
+    const auto slowPhase = (result.decks[0].positionSeconds - .10) / .75;
+    const auto fastPhase = (result.decks[1].positionSeconds - anchor) / (2. * fastPeriod);
+    check(controls.sync && controls.phaseSynced && controls.syncRatio == (i == 0 ? .5 : 2.) &&
+              std::abs(std::remainder(slowPhase - fastPhase, 1.)) < 2. * kPhaseTolerance,
+          "relative Sync uses the second measured pulse as the parity origin in either direction");
+    check(std::abs(result.decks[master].positionSeconds - before.decks[master].positionSeconds -
+                   blocks * kPhaseBlock) < kPhaseTolerance,
+          "relative measured Sync leaves the reference deck untouched");
+}
+
+void measuredPhaseTap(Deck tapped)
+{
+    PhaseDesk desk;
+    desk.loadSlowMap();
+    desk.loadMeasured(Deck::b, 12000, {.09, .61, 1.11, 1.61, 2.11, 2.76, 3.25, 3.75, 4.23});
+    desk.position(1.62, 1.74);
+    const auto before = desk.session.snapshot().decks[0].positionSeconds;
+    desk.click(1, 2);
+    check(desk.live.decks[0].phaseTicket != 0, "measured phase is queued before Tap");
+    const auto tap = tapped == Deck::a ? "a.tap" : "b.tap";
+    const auto shift = tapped == Deck::a ? "a.shift" : "b.shift";
+    for (int i = 0; i < 4; ++i)
+    {
+        desk.live.dispatch(tap, 1.F);
+        desk.now += 500.;
+    }
+    const auto &controls = desk.live.decks[0];
+    const auto after = desk.tick();
+    check(desk.live.decks[static_cast<std::size_t>(tapped)].tempo == 120. && controls.sync &&
+              !controls.phaseSynced && controls.phaseTicket == 0 &&
+              std::abs(after.positionSeconds - before - kPhaseBlock) < kPhaseTolerance,
+          "Tap at the same BPM cancels a measured seek on either deck before rendering");
+    desk.live.dispatch(shift, 1.F);
+    desk.live.dispatch(tap, 1.F);
+    desk.live.dispatch(shift, 0.F);
+    const auto reset = desk.tick();
+    check(controls.sync && !controls.phaseSynced && controls.phaseTicket == 0 &&
+              std::abs(reset.positionSeconds - before - 2. * kPhaseBlock) < kPhaseTolerance,
+          "Shift Tap restores the measured map without replaying a cancelled phase request");
+}
+
 void shortLoopMatrix()
 {
     for (const double tempo : {120., 200., 300.})
@@ -1552,6 +1703,19 @@ void checkPlatter()
     automatic(desk);
     shortLoopMatrix();
     variableLoop();
+    measuredPhase(false);
+    measuredPhase(true);
+    measuredPhaseFallback(2.2, true);
+    measuredPhaseFallback(4.8, true);
+    measuredPhaseFallback(1.62, false);
+    for (const auto side : {Deck::a, Deck::b})
+    {
+        measuredRelativePhase(side);
+        measuredPhaseTap(side);
+    }
+    std::cout
+        << "PASS: measured point Sync, half and double parity, bounded drift and Tap cancellation"
+        << std::endl;
     padAndRoute(desk);
     std::cout << "PASS: Mixtrack vinyl hold, release vetoes, manual and automatic loop scaling"
               << std::endl;

@@ -1,3 +1,13 @@
+# Benchmark · Sync puntual con tempo variable · 27 de diciembre de 2026
+
+[Reglas de Sync](docs/PLAN_SYNC_RELATIVO.md) · [Guía](docs/USO.md) · [QA independiente](build/benchmark/sync/qa/report.md)
+
+Se mantiene la selección del menor ajuste de velocidad. Para alinear la fase, la aplicación envía como máximo nueve posiciones de pulso por deck y el motor utiliza la posición real del bloque. Si la próxima coincidencia prevista se desvía más de 10 ms o falta cobertura, el deck conserva Solo BPM. Tap cancela la alineación pendiente incluso al marcar el mismo valor. No se activa un seguimiento continuo ni se modifica el deck de referencia.
+
+Se revisaron 11 archivos contra `0a3d994`, manifiesto SHA-256 `721538b1bf718a6eb7fbd1defa677ab060ab65978e0da5d1277046d2b3f7a557`. QA detectó rechazos a una distancia mínima del primer pulso. Se corrigió el redondeo en la interfaz con el motor y en la conversión inversa. Los tres ensayos independientes pasaron 120.448 casos a 44,1 y 48 kHz, sin discrepancias ni asignaciones o liberaciones observadas durante render. Las 13 [pruebas de fase](build/benchmark/sync/results.log) y la [cabina Release](build/benchmark/sync/test-release.log) pasaron tras corregir el caso del pulso exacto. [ASan y UBSan](build/benchmark/sync/check-sanitizers.log) pasaron 22 casos dirigidos. Falta la validación física. El siguiente corte protege el catálogo anterior a la migración.
+
+---
+
 # Benchmark de mezcla · precisión y preparación en Mac · 27 de diciembre de 2026
 
 [Estado de las 21 tareas](docs/BENCHMARK.md) · [Criterios](docs/PLAN_SALTOS_COLA.md) · [Diseño conjunto de Pads y Biblioteca](docs/design/saltos-cola.md)

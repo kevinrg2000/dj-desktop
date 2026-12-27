@@ -1,3 +1,4 @@
+#include "audio/engine/BeatPhase.h"
 #include "audio/engine/Engine.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -351,5 +352,179 @@ TEST_CASE("Phase Sync cannot win against newer commands or an active loop", "[ph
     CHECK(result.phaseTicket == ticket);
     CHECK(!result.aligned);
     checkUnmoved(result, baseline.render(128));
+}
+
+TEST_CASE("Measured Sync crosses a changing interval and follows only the requested deck",
+          "[phase-sync][measured]")
+{
+    for (const int rate : {44100, 48000})
+        for (const bool measuredMaster : {false, true})
+        {
+            CAPTURE(rate, measuredMaster);
+            auto grid = kPlain;
+            grid[0].window = PhaseWindow{{.03, .52, 1.1, 1.6, 2., 2.62}, 6};
+            if (measuredMaster)
+                grid[1].window = PhaseWindow{{.12, .48, 1.2, 1.7, 2.32}, 5};
+            Rig sync(rate);
+            sync.play(1.04, measuredMaster ? 1.31 : 1.11);
+            const auto before = sync.engine.snapshot();
+            const auto error = phaseErrorSeconds(grid, Deck::a, before, 1.);
+            REQUIRE(error);
+            CHECK(std::abs(*error - .17) < kPositionTolerance);
+            const auto ticket = sync.engine.syncPhase(Deck::a, grid);
+            REQUIRE(ticket != 0);
+            const auto after = sync.render(128);
+            REQUIRE(after.phaseTicket == ticket);
+            REQUIRE(after.aligned);
+            const auto t = 128. / rate;
+            CHECK(std::abs(after.decks[0].positionSeconds - before.decks[0].positionSeconds - t -
+                           .17) < kPositionTolerance);
+            CHECK(std::abs(after.decks[1].positionSeconds - before.decks[1].positionSeconds - t) <
+                  kPositionTolerance);
+            const auto residual = phaseErrorSeconds(grid, Deck::a, after, 1.);
+            REQUIRE(residual);
+            CHECK(std::abs(*residual) < kPositionTolerance);
+        }
+}
+
+TEST_CASE("Measured Sync counts odd fast pulses from a signed downbeat index on either side",
+          "[phase-sync][measured]")
+{
+    PhaseGrid grid{{{11, 80., 0.}, {29, 80., 0.}}};
+    grid[1].window = PhaseWindow{{.1, .53, .89, 1.28, 1.68, 2.055, 2.43}, 7, -1, 2};
+    for (const auto follower : {Deck::a, Deck::b})
+    {
+        Rig sync(48000);
+        sync.play(2.1, 1.83);
+        const auto before = sync.engine.snapshot();
+        REQUIRE(sync.engine.syncPhase(follower, grid) != 0);
+        const auto after = sync.render(256);
+        REQUIRE(after.aligned);
+        for (std::size_t i = 0; i < 2; ++i)
+        {
+            const double jump = static_cast<std::size_t>(follower) == i ? (i ? .075 : -.075) : 0.;
+            const auto observed = after.decks[i].positionSeconds - before.decks[i].positionSeconds;
+            CHECK(std::abs(observed - 256. / 48000. - jump) < kPositionTolerance);
+        }
+    }
+}
+
+TEST_CASE("Measured Sync predicts both speed ramps before inverting source positions",
+          "[phase-sync][measured]")
+{
+    PhaseGrid grid{{{11, 120., 0.}, {29, 150., 0.}}};
+    grid[0].window = PhaseWindow{{.15, .62, 1.1, 1.6, 2.19}, 5};
+    grid[1].window = PhaseWindow{{.43, .85, 1.35, 1.75, 2.24}, 5};
+    for (const int rate : {44100, 48000})
+    {
+        Rig sync(rate), baseline(rate);
+        for (auto *rig : {&sync, &baseline})
+        {
+            rig->speed(.75F, 1.25F);
+            rig->play(1.22, 1.52);
+            rig->speed(1.F, .8F);
+        }
+        REQUIRE(sync.engine.syncPhase(Deck::a, grid) != 0);
+        const auto result = sync.render(512);
+        REQUIRE(result.aligned);
+        const auto residual = phaseErrorSeconds(grid, Deck::a, result, 1.);
+        REQUIRE(residual);
+        CHECK(std::abs(*residual) < kPositionTolerance);
+        CHECK(result.decks[1].positionSeconds == baseline.render(512).decks[1].positionSeconds);
+    }
+}
+
+TEST_CASE("Measured Sync checks the next common pulse and refuses extrapolation",
+          "[phase-sync][measured]")
+{
+    auto grid = kPlain;
+    grid[0].window = PhaseWindow{{.48, 1., 1.52, 2.05}, 4};
+    auto &window = *grid[0].window;
+    bool accept = false;
+    SECTION("exactly ten milliseconds of drift is allowed") { accept = true; }
+    SECTION("more than ten milliseconds of drift is refused") { window.seconds[2] = 1.521; }
+    SECTION("follower has no future pulse") { window.count = 2; }
+    SECTION("reference cannot extrapolate a future common beat")
+    {
+        grid[1].window = PhaseWindow{{.5, 1., 1.3}, 3, 1, 2};
+    }
+    SECTION("closest correction precedes the first measured pulse")
+    {
+        window = PhaseWindow{{1.15, 1.65, 2.15}, 3};
+        grid[1].anchorSeconds = .3;
+    }
+    Rig sync(48000), baseline(48000);
+    for (auto *rig : {&sync, &baseline})
+        rig->play(1.2 - 16. / 48000., 1.25 - 16. / 48000.);
+    const auto ticket = sync.engine.syncPhase(Deck::a, grid);
+    REQUIRE(ticket != 0);
+    const auto result = sync.render(128);
+    CHECK(result.phaseTicket == ticket);
+    CHECK(result.aligned == accept);
+    if (!accept)
+        checkUnmoved(result, baseline.render(128));
+}
+
+TEST_CASE("Measured Sync checks the following interval when the cursor rounds just below a pulse",
+          "[phase-sync][measured]")
+{
+    auto grid = kPlain;
+    grid[0].window = PhaseWindow{{.5, 1., 1.53, 2.05}, 4};
+    Rig sync(48000);
+    sync.play(1.2, std::nextafter(1.5, 0.) - 16. / 48000.);
+    const auto before = sync.engine.snapshot();
+    REQUIRE(before.decks[1].positionSeconds < 1.5);
+    REQUIRE(sync.engine.syncPhase(Deck::a, grid) != 0);
+    CHECK_FALSE(sync.render(128).aligned);
+}
+
+TEST_CASE("Measured Sync clamps roundoff at either map edge but refuses a full frame beyond",
+          "[phase-sync][measured]")
+{
+    auto grid = kPlain;
+    grid[0].window = PhaseWindow{{3.9, 4.4, 4.9}, 3};
+    for (const int rate : {44100, 48000})
+    {
+        Rig sync(rate);
+        sync.play(4., std::nextafter(1.5, 0.) - 16. / rate);
+        auto view = sync.engine.snapshot();
+        REQUIRE(sync.engine.syncPhase(Deck::a, grid) != 0);
+        const auto result = sync.render(128);
+        REQUIRE(result.aligned);
+        CHECK(std::abs(result.decks[0].positionSeconds - 3.9 - 128. / rate) < kPositionTolerance);
+        for (const double edge : {3.9, 4.9})
+        {
+            const auto direction = edge == 3.9 ? -1. : 1.;
+            view.decks[0].positionSeconds = std::nextafter(edge, edge + direction);
+            view.decks[1].positionSeconds = 1.5;
+            CHECK(phaseErrorSeconds(grid, Deck::b, view, 1.));
+            view.decks[0].positionSeconds = edge + direction / rate;
+            CHECK_FALSE(phaseErrorSeconds(grid, Deck::b, view, 1.));
+            view.decks[0].positionSeconds = edge - direction * .1;
+            view.decks[1].positionSeconds = std::nextafter(1.5, 1.5 + direction);
+            CHECK(phaseErrorSeconds(grid, Deck::a, view, 1.));
+            view.decks[1].positionSeconds = 1.5 + direction / rate;
+            CHECK_FALSE(phaseErrorSeconds(grid, Deck::a, view, 1.));
+        }
+    }
+}
+
+TEST_CASE("Invalid measured windows cannot schedule Sync or produce a display error",
+          "[phase-sync][measured]")
+{
+    Rig rig(44100);
+    rig.play(1.2, 1.3);
+    auto grid = kPlain;
+    grid[0].window = PhaseWindow{{0., .5, 1., 1.5, 2.}, 5};
+    auto &window = *grid[0].window;
+    SECTION("too few pulses") { window.count = 1; }
+    SECTION("too many pulses") { window.count = 10; }
+    SECTION("unsupported ratio") { window.divisor = 3; }
+    SECTION("invalid origin") { window.firstIndex = -4; }
+    SECTION("nonfinite pulse") { window.seconds[0] = std::numeric_limits<double>::quiet_NaN(); }
+    SECTION("nonincreasing pulse") { window.seconds[2] = .5; }
+    SECTION("past track") { window.seconds[4] = kDuration; }
+    CHECK(rig.engine.syncPhase(Deck::a, grid) == 0);
+    CHECK_FALSE(phaseErrorSeconds(grid, Deck::a, rig.engine.snapshot(), 1.));
 }
 } // namespace dj::audio

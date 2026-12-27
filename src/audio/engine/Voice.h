@@ -176,8 +176,8 @@ class Voice
         return result;
     }
 
-    // Phase after accounting for the integrated error of the linear speed ramp.
-    auto phaseAtSpeed(const BeatReference &grid) const noexcept -> std::optional<double>
+    // Source seconds after accounting for the integrated error of the linear speed ramp.
+    auto secondsAtSpeed(const BeatReference &grid) const noexcept -> std::optional<double>
     {
         if (state != State::playing || !track || loadGeneration != grid.generation ||
             spinRemaining || reversing || loopEnd > loopBegin || grid.anchorSeconds >= duration())
@@ -185,7 +185,7 @@ class Voice
         const auto rampOffset = (speed.current - speed.target) *
                                 static_cast<double>(std::max(0, speed.remaining - 1)) /
                                 (2. * outputRate);
-        return (position / track->sampleRateHz - grid.anchorSeconds + rampOffset) * grid.bpm / 60.;
+        return position / track->sampleRateHz + rampOffset;
     }
     auto multiplier() const noexcept -> double { return speed.target; }
 
