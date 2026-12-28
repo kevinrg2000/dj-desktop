@@ -21,7 +21,7 @@ class KeyLock
     void retime(double position, double speed, double ratio) noexcept;
     double forecast{};
     int blendFrames{}, blendRemaining{};
-    bool coherent{};
+    bool coherent{}, quietLead{};
     double outgoing{}, incoming{};
     double lastPeak{-1.}, untilPeak{};
     int phase{}, hop{};

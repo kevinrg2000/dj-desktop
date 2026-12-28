@@ -87,7 +87,7 @@ struct Grain
 
 struct Peak
 {
-    float energy{};
+    float energy{}, previousMax{};
     std::size_t frame{};
 };
 
@@ -108,9 +108,15 @@ auto burstCentre(const std::array<Peak, 8> &bins, Peak peak, double width) noexc
     return hi - lo < width * .25 ? 0. : std::floor(.5 * (lo + hi) + .5);
 }
 
+struct Landmark
+{
+    double position{}, start{};
+    bool quietLead{};
+};
+
 // A guard on either side of both grains keeps a short burst inside the
 // detection window throughout the overlap. Reject sustained or periodic peaks.
-auto attack(const KeySource &source, Grain grain) noexcept -> std::optional<double>
+auto attack(const KeySource &source, Grain grain) noexcept -> std::optional<Landmark>
 {
     constexpr double kMaxFrames = 8192.;
     constexpr double kCrestSquared = 25.; // 5 times the local stereo RMS.
@@ -140,9 +146,9 @@ auto attack(const KeySource &source, Grain grain) noexcept -> std::optional<doub
             const auto frame = source.physical(index);
             const auto l = source.track.left[frame], r = source.track.right[frame];
             const auto energy = l * l + r * r;
-            sum += energy;
             if (energy > bins[bin].energy)
-                bins[bin] = {energy, i};
+                bins[bin] = {energy, bins[bin].energy, i};
+            sum += energy;
         }
     }
     const auto peak = std::ranges::max(bins, {}, &Peak::energy);
@@ -155,13 +161,15 @@ auto attack(const KeySource &source, Grain grain) noexcept -> std::optional<doub
         offset += burstCentre(bins, peak, width);
         offset -= std::floor(offset / width) * width;
     }
-    return begin + offset;
+    // The previous maximum in the winning bin and the peaks in earlier
+    // bins cover every preceding sample. Protect precursors down to -40 dB.
+    const auto limit = 1.e-4F * peak.energy;
+    const bool quiet =
+        peak.previousMax < limit &&
+        std::ranges::none_of(
+            bins, [=](Peak bin) { return bin.frame < peak.frame && bin.energy >= limit; });
+    return Landmark{begin + offset, 0., quiet};
 }
-
-struct Landmark
-{
-    double position{}, start{};
-};
 
 auto attackStart(const KeySource &source, Grain grain) noexcept -> std::optional<Landmark>
 {
@@ -170,7 +178,7 @@ auto attackStart(const KeySource &source, Grain grain) noexcept -> std::optional
     const auto landmark = attack(source, grain);
     if (!landmark)
         return {};
-    auto pivot = *landmark;
+    auto pivot = landmark->position;
     const auto last = source.end - 1.;
     if (!source.loop && pivot <= grain.span)
         pivot = 0.;
@@ -180,7 +188,7 @@ auto attackStart(const KeySource &source, Grain grain) noexcept -> std::optional
     constexpr double kSampleRoundoff = 1.e-7;
     const auto step = grain.speed * grain.ratio;
     const auto frames = std::floor((pivot - grain.position) / step + rounding + kSampleRoundoff);
-    return Landmark{pivot, pivot - frames * grain.ratio};
+    return Landmark{pivot, pivot - frames * grain.ratio, landmark->quietLead};
 }
 
 // One shared offset preserves the stereo image, including anti-phase channels.
@@ -259,13 +267,23 @@ void KeyLock::beginGrain(const KeySource &source, double position, double ratio,
     coherent = same && !source.loop && lastPeak > 0. && lastPeak < source.end - 1.;
     if (!same)
         forecast = speed;
+    const bool leavingUnity = first && unityIncoming;
     unityIncoming = speed == 1. && !same;
     if (candidate && !unityIncoming)
     {
         hop = attackHop;
+        quietLead = candidate->quietLead;
         incoming = same ? outgoing : candidate->start;
         lastPeak = source.constrain(candidate->position);
         untilPeak = (same ? untilPeak : candidate->position - candidate->start) - attackSpan;
+        // Leaving the unity bypass, finish the first blend in 2 ms to free
+        // the other reader during the ramp. Start only with a 10 ms lead.
+        if (leavingUnity && !source.loop && lastPeak < source.end - 1. &&
+            lastPeak - std::max(outgoing, incoming) > .5 * attackSpan)
+        {
+            blendFrames = blendRemaining = std::max(1, hop / 10);
+            coherent = true;
+        }
         if (first && source.loop)
             outgoing = incoming;
     }
@@ -284,14 +302,14 @@ void KeyLock::retime(double position, double speed, double ratio) noexcept
 {
     if (speed == forecast || speed < .4 || ratio < 1. / kMaxSampleRate || blendRemaining)
         return;
-    // A 2 ms handover leaves at least 8 ms of native playback before
-    // the landmark, so nearby attacks stay inside the same grain.
-    const auto duration = std::max(1, hop / 10);
+    // Allow a 1 ms handover, then protect 8 ms of native playback
+    // for a possible precursor. A quiet lead-in needs only 4 ms.
+    const auto duration = std::max(1, hop / 20);
     if (phase + duration > hop)
         return;
     const auto predicted = (lastPeak - position) / (speed * ratio);
     const auto prior = (lastPeak - incoming) / ratio;
-    if (std::min(prior, predicted) <= duration * 5.)
+    if (std::min(prior, predicted) <= duration + (quietLead ? .2 : .4) * hop)
         return;
     const auto step = (std::round(prior) - std::round(predicted)) * ratio;
     if (step == 0.)
@@ -327,6 +345,7 @@ auto KeyLock::next(const Track &track, double position, double ratio, double spe
     if (speed == 1.0 && (hop == 0 || (phase == hop && unityIncoming)))
     {
         reset();
+        unityIncoming = true;
         return source.read(position);
     }
 

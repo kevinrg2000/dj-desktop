@@ -1,6 +1,8 @@
 #include "audio/dsp/KeyLock.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 
 #include <algorithm>
 #include <array>
@@ -272,5 +274,94 @@ TEST_CASE("Key lock measures period, level, transitions and impulse survival", "
                                 {static_cast<double>(input) / rate, speed, reverse});
         }
     std::cout << output.str();
+}
+
+namespace
+{
+struct PairRamp
+{
+    double startMs, from, to, firstMs, initialFrame;
+    std::array<float, 2> amplitudes;
+};
+
+// Fractional starts exercise braking towards a strong first hit, and
+// acceleration just before a very quiet precursor to a stronger one.
+constexpr std::array kPairRamps{PairRamp{100., 1., .84, 119., 0., {.60F, -.85F}},
+                                PairRamp{122., .84, 1.16, 114., 0., {.85F, -.60F}},
+                                PairRamp{100., 1.16, .84, 127., .375, {.85F, -.60F}},
+                                PairRamp{100., .84, 1.16, 84.375, .375, {.02F, -.85F}}};
+
+struct PairResponse
+{
+    std::array<double, 2> actual{};
+    std::array<float, 2> peaks{};
+    int count{}, last{};
+    bool stereo = true;
+
+    void observe(Stereo sample, int frame, int rate)
+    {
+        stereo &= std::isfinite(sample.left) && sample.left == -sample.right;
+        if (std::abs(sample.left) <= .007F)
+            return;
+        if (!count || frame - last > rate / 2000)
+            ++count;
+        last = frame;
+        const auto k = static_cast<std::size_t>(sample.left < 0.F);
+        if (std::abs(sample.left) > peaks[k])
+        {
+            peaks[k] = std::abs(sample.left);
+            actual[k] = frame;
+        }
+    }
+};
+} // namespace
+
+TEST_CASE("Key lock preserves both attack times, polarity and order through a speed ramp",
+          "[key-ramp-pair]")
+{
+    const auto source = GENERATE(Catch::Generators::from_range(kInputRates));
+    const auto output = GENERATE(Catch::Generators::from_range(kOutputRates));
+    const auto gap = GENERATE(2, 5, 8);
+    const auto reverse = GENERATE(false, true);
+    const auto ramp = GENERATE(Catch::Generators::from_range(kPairRamps));
+    CAPTURE(source, output, gap, reverse, ramp.from, ramp.to, ramp.firstMs);
+
+    const auto first = static_cast<int>(source * ramp.firstMs / 1000.);
+    const std::array targets{first, first + source * gap / 1000};
+    auto track = measurementTrack(source, {"silence"});
+    for (std::size_t k = 0; k < targets.size(); ++k)
+    {
+        const auto forward = static_cast<std::size_t>(targets[k]);
+        const auto index = reverse ? track.left.size() - 1 - forward : forward;
+        track.left[index] = ramp.amplitudes[k];
+        track.right[index] = -track.left[index];
+    }
+    const auto ratio = static_cast<double>(source) / output;
+    const auto rampStart = ramp.startMs * output / 1000.;
+    KeyLock lock;
+    PairResponse response;
+    auto position = ramp.initialFrame;
+    std::array<double, 2> expected{};
+    for (int i = 0; i < output / 5; ++i)
+    {
+        const auto progress = std::clamp((i - rampStart) / (.005 * output), 0., 1.);
+        const auto speed = ramp.from + (ramp.to - ramp.from) * progress;
+        const auto step = ratio * speed;
+        const auto frame =
+            reverse ? static_cast<double>(track.left.size() - 1) - position : position;
+        response.observe(lock.next(track, frame, ratio, speed, 0., 0., reverse), i, output);
+        for (std::size_t k = 0; k < targets.size(); ++k)
+            if (position <= targets[k] && position + step > targets[k])
+                expected[k] = i + (targets[k] - position) / step;
+        position += step;
+    }
+    REQUIRE(response.stereo);
+    REQUIRE(response.count == 2);
+    REQUIRE(response.actual[0] < response.actual[1]);
+    for (std::size_t k = 0; k < targets.size(); ++k)
+    {
+        CHECK(response.peaks[k] > .4F * std::abs(ramp.amplitudes[k]));
+        CHECK(std::abs(response.actual[k] - expected[k]) <= .004 * output);
+    }
 }
 } // namespace dj::audio::detail
