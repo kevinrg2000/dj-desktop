@@ -2,6 +2,8 @@
 
 **Propuesta para Kevin, pendiente de aprobación.** En un deck con el primer tiempo del compás identificado, podrás preparar una toma mientras suena la canción, sin tener que acertar con el botón justo en el golpe. El inicio manual y la fuente Máster conservan el funcionamiento actual.
 
+[Probar la maqueta interactiva sin audio](captura-compas.html)
+
 ## Cómo se usaría
 
 1. Reproduce A o B y abre **Compases**. Elige el deck y la duración de la toma, como haces hoy.
