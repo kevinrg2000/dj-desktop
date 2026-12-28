@@ -1,0 +1,14 @@
+# Mixtrack Pro FX · respuesta al tocar, repetir y mezclar
+
+Kevin reportó el patrón de demostración permanente, falta de retención al tocar el plato y dos botones de duración sin efecto. El alcance de Mac incluye controles en pantalla, recepción MIDI y retorno de estado al puerto de la propia Mixtrack. La calibración y la prueba física quedan para el final.
+
+## Contratos y pruebas previas a la entrega
+
+- Con Scratch encendido, tocar arriba inmoviliza el transporte de ese deck. Girar desplaza la posición fuente en ambos sentidos. Al soltar, se reanuda solo una pista que ya sonaba y sigue siendo la misma, con la misma salida y sin otra orden intermedia. En pausa sigue en pausa. Perder foco, MIDI, cola, ruta, modo o pista cancela la retención. Sin Scratch permanece el ajuste momentáneo de velocidad. Probar ráfagas mayores que la cola de transporte y ambos decks con silencio. Este alcance cubre la parada y colocación solicitadas. No incluye sintetizar sonido de arrastre.
+- Mitad y doble operan sobre el intervalo activo desde su entrada, incluso en un IN/OUT sin BPM. Respetar fin de pista y duración mínima. Comprobar límites, vuelta del motor, intervalo manual, automático, Shift y lectura de la longitud efectiva.
+- Separar entrada y retorno. Al detectar un único par Mixtrack Pro FX abrir solo su salida e iniciar el diálogo de identificación. Actualizar luces de transporte, modos, pads, preescucha, bucle, selector FX y niveles a partir de estados reales, con deduplicación y fuera de los callbacks. Nunca dirigir luces al destino de una asignación aprendida. Probar los bytes con destino en memoria, desconexión, reinicio y ambigüedad sin abrir puertos.
+- Verificar la integración del diseño aprobado en las tres geometrías, navegación y controles anteriores, perfiles y aprendizaje. Repetir builds, tests y revisión independiente sobre el conjunto final. Quedan pendientes las luces y sensibilidad reales y la prueba Windows.
+
+El [orden rotulado de los efectos](https://manual.mixxx.org/2.7/en/hardware/controllers/numark_mixtrack_pro_fx#original-layout-of-fx-select-buttons-not-used) se corresponde con los seis botones del programa. En el mapa inicial la palanca identifica reposo, posición superior e inferior. Separar el estado de la palanca del enclavamiento en pantalla y liberar la parte física al perder MIDI.
+
+Referencias de interoperabilidad para números de mensajes y botones, sin incorporar código ni recursos de terceros: [manual de Numark](https://cdn.inmusicbrands.com/Numark/vAC9uYWEnT/mtprfx/MixTrackProFX-UserGuide-v1.2.pdf), [tabla de mensajes](https://sources.debian.org/src/mixxx/2.5.0%2Bdfsg-3/res/controllers/Numark%20Mixtrack%20Pro%20FX.midi.xml), [señales de retorno](https://sources.debian.org/data/main/m/mixxx/2.5.0%2Bdfsg-3/res/controllers/Numark-Mixtrack-Pro-FX-scripts.js).

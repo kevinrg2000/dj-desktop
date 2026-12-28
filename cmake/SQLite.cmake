@@ -1,0 +1,18 @@
+# Compile the verified amalgamation privately. Do not depend on the OS feature set.
+set(DJ_SQLITE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.tools/SQLite")
+function(dj_sqlite_verify file digest)
+    if(NOT EXISTS "${DJ_SQLITE_DIR}/${file}")
+        message(FATAL_ERROR "Run python3 scripts/bootstrap.py SQLite to prepare SQLite 3.55.0")
+    endif()
+    file(SHA256 "${DJ_SQLITE_DIR}/${file}" actual)
+    if(NOT actual STREQUAL digest)
+        message(FATAL_ERROR "Unexpected SQLite 3.55.0 source: ${file}")
+    endif()
+endfunction()
+dj_sqlite_verify(sqlite3.c d16663a4682aed21b2e595c68d94758b94c1efba655636093cf18f12b4c1df5a)
+dj_sqlite_verify(sqlite3.h 40f64c4288bb9ec835d5f8926bfcbb610e715af625d4041a4d82beaaa3945ed6)
+add_library(dj_sqlite STATIC "${DJ_SQLITE_DIR}/sqlite3.c")
+target_include_directories(dj_sqlite SYSTEM PUBLIC "${DJ_SQLITE_DIR}")
+target_compile_definitions(dj_sqlite PRIVATE SQLITE_ENABLE_FTS5 SQLITE_OMIT_LOAD_EXTENSION
+    SQLITE_DQS=0 SQLITE_DEFAULT_FOREIGN_KEYS=1 SQLITE_SECURE_DELETE=1 SQLITE_TEMP_STORE=3)
+set_target_properties(dj_sqlite PROPERTIES C_VISIBILITY_PRESET hidden)

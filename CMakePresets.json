@@ -1,0 +1,68 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {"major": 3, "minor": 25, "patch": 0},
+  "configurePresets": [
+    {
+      "name": "ninja",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {"BUILD_TESTING": "ON"}
+    },
+    {
+      "name": "debug",
+      "inherits": "ninja",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Debug"}
+    },
+    {
+      "name": "release",
+      "inherits": "ninja",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}
+    },
+    {
+      "name": "coverage",
+      "inherits": "debug",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++",
+        "DJ_ENABLE_COVERAGE": "ON"
+      }
+    },
+    {
+      "name": "tsan",
+      "inherits": "debug",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin"},
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++",
+        "DJ_ENABLE_TSAN": "ON"
+      }
+    },
+    {
+      "name": "sanitizers",
+      "inherits": "debug",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin"},
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++",
+        "DJ_ENABLE_SANITIZERS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {"name": "debug", "configurePreset": "debug"},
+    {"name": "release", "configurePreset": "release"},
+    {"name": "coverage", "configurePreset": "coverage", "targets": ["coverage"]},
+    {"name": "tsan", "configurePreset": "tsan"},
+    {"name": "sanitizers", "configurePreset": "sanitizers"}
+  ],
+  "testPresets": [
+    {
+      "name": "tested",
+      "hidden": true,
+      "output": {"outputOnFailure": true},
+      "execution": {"noTestsAction": "error"}
+    },
+    {"name": "debug", "inherits": "tested", "configurePreset": "debug"},
+    {"name": "release", "inherits": "tested", "configurePreset": "release"},
+    {"name": "tsan", "inherits": "tested", "configurePreset": "tsan"},
+    {"name": "sanitizers", "inherits": "tested", "configurePreset": "sanitizers"}
+  ]
+}

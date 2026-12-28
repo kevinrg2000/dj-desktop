@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Compases · DJ Desktop · Maqueta sin audio</title>
+<style>
+:root{color-scheme:dark;--bg:#101315;--sheet:#191d20;--panel:#202529;--button:#272e33;--grid:#323a40;--line:#3e464d;--rail:#65727a;--text:#f4f6f8;--dim:#b4bfc7;--a:#76d6ff;--b:#ffae70;--mint:#82e6bc;--violet:#c4acff;--gold:#ffda82;--focus:#fff3aa;--error:#ffaba7;--gap:10px;--pad:17px;--bank:252px;--label:147px;--h:34px;--row:58px;font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--text);background:var(--bg);scrollbar-color:var(--rail) var(--bg);caret-color:var(--mint)}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+body{height:100dvh;min-height:650px;min-width:940px;display:flex;flex-direction:column}
+::selection{background:var(--mint);color:var(--bg)}
+button,input,select{min-height:var(--h);font:inherit;font-weight:600;letter-spacing:inherit;background:var(--button);border:1px solid var(--rail);border-radius:5px;color:inherit;padding:0 11px;accent-color:var(--mint)}
+button,select{cursor:pointer}
+button{appearance:none}#gain{max-width:100%;display:block;overflow:hidden;text-overflow:ellipsis}#selected{flex-shrink:1}.editbar>button{flex-shrink:0}
+.scene strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.scene{min-width:0}
+#bpm[readonly]{width:49px;padding:0;min-height:0;color:var(--text);background:none;border:0;text-align:right}
+#edit .channel .level{width:auto;font-size:.92rem;min-height:24px;padding:0 4px}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+button svg,.icon{width:18px;height:18px;flex:none;display:block}
+button:hover:enabled,select:hover{border-color:var(--text);filter:brightness(1.16)}
+button:active:enabled{filter:brightness(.84)}
+button:disabled{opacity:.47;cursor:default}
+button[aria-pressed=true]{color:var(--mint);background:#213831;border-color:var(--mint)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px;z-index:2}
+h1{font-size:1.28rem;letter-spacing:-.02em}h2{font-size:1.14rem;letter-spacing:-.01em}
+small,.sub{font-size:.92rem;color:var(--dim);font-weight:500}
+.row,header,footer,.toolbar,.deck,.lane,.ruler,.seqHead,.actions,.trim{display:flex;align-items:center;gap:var(--gap)}
+.spacer{flex:1}
+.gap{margin-left:var(--gap)}
+.square{width:var(--h);padding:0;flex:none}
+.primary{background:var(--mint);color:var(--bg);border-color:var(--mint)}
+.a{color:var(--a)}.b{color:var(--b)}.mint{color:var(--mint)}
+header,footer,.toolbar,.seqHead,.actions{padding:0 var(--pad);flex:none}
+header{height:56px;background:var(--sheet);border-bottom:1px solid var(--line)}
+.logo{font-size:1.14rem;font-weight:750;letter-spacing:-.03em}
+.brand{width:30px;height:25px;display:block}
+.page{padding:0 19px;display:flex;align-items:center;height:100%;background:var(--button);border-bottom:3px solid var(--mint);margin-left:10px}
+#bpm{width:73px;min-height:30px;background:var(--bg);padding:0 7px;font-size:1.15rem}
+#info{border-color:var(--line);color:var(--dim);background:transparent;font-size:.93rem}
+.decks{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line)}
+.deck{padding:10px var(--pad);min-width:0;gap:14px}
+.deck+.deck{border-left:1px solid var(--line)}
+.deck b{font-size:1.4rem}.deck strong{display:block;color:var(--text)}.deck small{display:block}
+.wave{display:block;height:42px;width:100%;min-width:0}
+.deck .wave{flex:1}
+.deck button{background:var(--sheet);border-color:var(--rail)}
+main{flex:1;min-height:0;display:grid;grid-template-columns:var(--bank) 1fr}
+aside{background:var(--sheet);border-right:1px solid var(--line);min-height:0;display:flex;flex-direction:column}
+aside .toolbar{justify-content:space-between}
+.toolbar{height:54px;background:var(--sheet);border-bottom:1px solid var(--line)}
+#items{min-height:0;overflow:auto;padding:6px 0}
+.sound{width:100%;border-radius:0;background:transparent;border:0;min-height:var(--row);padding:6px var(--pad);justify-content:flex-start;text-align:left;gap:12px}
+.sound .wave{width:66px;height:30px;color:var(--ink);flex:none}
+.sound[aria-pressed=true]{background:#32403f;color:var(--text)}
+.sound[aria-pressed=true] small{color:#cce4da}
+.sound span{min-width:0;flex:1}.sound span>*{display:block;overflow:hidden;text-overflow:ellipsis}
+.sound .icon{color:var(--mint)}
+.bankActions{padding:12px var(--pad);display:grid;gap:8px;margin-top:auto;border-top:1px solid var(--line)}
+#board{display:flex;flex-direction:column;min-width:0}
+.pattern{display:flex;align-items:center;gap:6px;margin-right:6px}
+#name{max-width:145px;color:var(--mint);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#bar{background:var(--bg)}
+#edit{flex:1;display:grid;grid-template-rows:36px repeat(4,minmax(44px,1fr));gap:7px;padding:5px var(--pad) 12px}
+.lane,.ruler{gap:0;min-height:0}
+.channel{width:var(--label);flex:none;display:flex;gap:8px;align-items:center;padding-right:10px}
+.channel span{min-width:0;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:650}
+.channel small{display:block;margin-bottom:2px;font-weight:500}
+.channel button{padding:0;width:26px;min-height:28px;color:var(--dim);border-color:var(--line);background:var(--sheet)}
+.channel button[aria-pressed=true]{background:var(--gold);color:var(--bg)}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;flex:1;height:100%}
+.beat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;min-height:0}
+.marker{align-self:center;text-align:center;font-size:.88rem;color:var(--dim)}
+.marker:first-child{font-size:1.14rem;font-weight:750;color:var(--text)}
+.cell{min-height:0;position:relative;padding:0;background:var(--button);border:1px solid var(--line);border-radius:4px}
+.cell:first-child{background:var(--grid);border-color:#52606a}
+.cell[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.cell .wave{width:80%;height:56%;pointer-events:none}
+.cell.tail[aria-pressed=true]{background:color-mix(in srgb,var(--ink) 55%,var(--bg));color:var(--text)}
+.cell.chosen{outline:2px solid var(--focus);outline-offset:1px}
+.editbar{display:flex;align-items:center;gap:7px;padding:7px var(--pad);border-block:1px solid var(--line);background:var(--sheet)}
+#selected{font-size:.95rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#arrange{background:var(--sheet);border-top:1px solid var(--line)}
+.seqHead{height:48px}
+#scenes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:0 var(--pad) 14px}
+.scene{min-height:80px;border-color:var(--line);padding:10px 12px;display:grid;grid-template-columns:1fr auto;gap:5px 10px;text-align:left;background:var(--panel)}
+.scene small{justify-self:end}.scene svg.icon{display:inline;width:15px;height:15px;vertical-align:middle}
+.scene[aria-pressed=true] small{color:#d2eae1}
+.scene .strip{display:grid;gap:3px;grid-column:1/-1}
+.mini{display:grid;gap:2px;grid-template-columns:repeat(16,minmax(0,1fr));min-width:0;grid-template-rows:repeat(4,4px)}
+.strip:has(.mini:nth-child(4)) .mini{column-gap:0}.mini i{background:#485057}.mini i.on{background:var(--ink)}
+.new{border:1px dashed var(--rail);color:var(--dim);background:transparent}
+.actions{height:58px;border-top:1px solid var(--line);background:var(--panel)}
+.actions .a,.actions .b{background:var(--bg);border-color:currentColor}
+footer{min-height:35px;color:var(--dim);font-size:.92rem}
+#status{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#status.error{color:var(--error)}#status.ok{color:var(--mint)}
+dialog{background:var(--sheet);border:1px solid var(--rail);border-radius:8px;color:var(--text);width:494px;max-width:95vw;padding:20px}
+dialog::backdrop{background:#030506bd}
+dialog h2{font-size:1.3rem}
+dialog p{line-height:1.5;color:var(--dim)}
+dialog label{font-weight:600;display:flex;align-items:center;gap:10px}
+dialog label input,dialog label select{margin-left:auto;min-width:170px}
+dialog label input[type=range]{flex:1;min-width:0;padding:0}
+dialog .wave{height:82px;background:var(--bg);padding:10px}
+dialog .fields{display:grid;gap:15px;margin:18px 0}
+dialog .trim>*{flex:1}
+dialog .trim select{min-width:58px}
+dialog .warning{color:var(--error)}
+dialog .review{padding:12px;background:var(--bg);display:grid;gap:6px}
+dialog output{display:inline-block;width:46px;text-align:right}
+@media(min-width:1600px) and (min-height:950px){
+:root{--bank:310px;--label:178px;--pad:24px;--gap:14px;--h:39px;--row:72px;font-size:16px}
+header{height:67px}.toolbar{height:64px}.deck{padding-block:14px}.deck .wave{height:56px}
+.sound .wave{width:93px;height:43px}#edit{gap:11px;padding-block:10px 18px}.steps{gap:16px}.beat{gap:6px}
+.seqHead{height:61px}.scene{min-height:106px}.mini{grid-template-rows:repeat(4,6px)}.actions{height:72px}
+}
+@media(max-width:1130px),(max-height:740px){
+:root{--bank:202px;--label:120px;--pad:10px;--gap:7px;--h:31px;--row:47px;font-size:13px}
+header{height:46px}.page{padding:0 10px;margin-left:2px}.deck{gap:8px;padding-block:6px}.wave{height:34px}
+button,select{padding-inline:8px;gap:5px}.toolbar{height:44px}.optional{display:none}
+.sound{gap:8px}.sound .wave{width:43px}.bankActions{padding-block:8px;gap:6px}
+#edit{gap:5px;padding-block:2px 8px;grid-template-rows:30px repeat(4,minmax(40px,1fr))}
+.steps{gap:7px}.beat{gap:3px}.channel{gap:4px;padding-right:6px}.channel button{width:24px;min-height:24px}
+.editbar{gap:4px;padding-block:5px}.seqHead{height:41px}.scene{min-height:62px;padding:6px 8px;gap:4px}.mini{grid-template-rows:repeat(4,3px)}#scenes{padding-bottom:9px}.actions{height:48px}footer{min-height:28px}
+}
+</style>
+</head>
+<body>
+<header>
+<svg class="brand" viewBox="0 0 30 24" aria-hidden="true"><path stroke="var(--a)" stroke-width="4" d="M3 8v8M10 3v18"/><path stroke="var(--b)" stroke-width="4" d="M20 0v24M27 7v10"/></svg>
+<strong class="logo">DJ Desktop</strong><h1 class="page">Compases</h1>
+<label class="row gap"><input id="bpm" value="120" readonly title="El tempo se fija al crear el proyecto"> BPM</label>
+<span class="sub">4/4</span><span class="spacer"></span>
+<button id="undo" data-icon="undo" disabled>Deshacer</button>
+<button id="redo" data-icon="redo" disabled>Rehacer</button>
+<button id="info" class="gap" data-icon="info">Maqueta sin audio</button>
+</header>
+<div class="decks" id="decks">
+</div>
+<main>
+<aside>
+<div class="toolbar"><h2>Banco</h2><small id="count"></small></div>
+<div id="items"></div>
+<div class="bankActions"><button id="create" class="primary" data-icon="plus">Crear sonido</button><button id="capture" data-icon="record">Grabar toma…</button></div>
+</aside>
+<div id="board">
+<div class="toolbar">
+<h2 class="pattern">Patrón<span id="name"></span></h2>
+<select id="bar" aria-label="Compás visible"></select>
+<button id="length" data-icon="length" title="Cambiar la duración del patrón" aria-label="Duración del patrón"></button>
+<span class="spacer"></span>
+<button id="paint" data-icon="pen" aria-pressed="true">Pintar</button>
+<button id="select" data-icon="cursor" aria-pressed="false">Seleccionar</button>
+<button id="erase" data-icon="erase" aria-pressed="false">Borrar</button>
+</div>
+<div id="edit" role="group" aria-label="Cuatro carriles de dieciséis pasos"></div>
+<div class="editbar">
+<span id="selected"></span><span class="spacer"></span>
+<button data-icon="left" class="square" id="earlier" title="Mover un paso antes" aria-label="Mover un paso antes"></button>
+<button data-icon="right" class="square" id="later" title="Mover un paso después" aria-label="Mover un paso después"></button>
+<button id="copy" data-icon="copy">Duplicar</button>
+<button id="split" data-icon="cut">Dividir</button>
+<button id="remove" data-icon="trash">Quitar</button>
+</div>
+</div>
+</main>
+<section id="arrange">
+<div class="seqHead">
+<h2>Secuencia</h2><span id="total" class="sub"></span><span class="spacer"></span>
+<button class="square" id="prev" data-icon="left" aria-label="Mover patrón a la izquierda" title="Mover patrón a la izquierda"></button>
+<button class="square" id="next" data-icon="right" aria-label="Mover patrón a la derecha" title="Mover patrón a la derecha"></button>
+<button id="repeat">Repetir</button><button id="duplicate" data-icon="copy">Duplicar patrón</button><button class="square" id="deletePattern" data-icon="trash" aria-label="Quitar patrón" title="Quitar patrón"></button>
+</div>
+<div id="scenes"></div>
+</section>
+<div class="actions">
+<select id="scope" aria-label="Tramo para escuchar o enviar"><option>Secuencia</option><option>Patrón actual</option></select>
+<button id="pfl" data-icon="phones">Escuchar en PFL</button><small class="optional">Solo audífonos</small><span class="spacer"></span>
+<button id="wav" data-icon="save">Exportar WAV…</button><button id="sendA" class="a">Enviar a A…</button><button id="sendB" class="b">Enviar a B…</button>
+</div>
+<footer><span id="status" role="status">Elige un sonido del banco y pulsa un paso libre para colocarlo.</span><span class="spacer"></span><span class="optional">Flechas para recorrer · Intro para aplicar · Esc para salir de Pintar</span></footer>
+<dialog id="modal" aria-labelledby="title"></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), icons={
+ link:'M14 7l2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0M10 17l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0M8 16l8-8',
+ undo:'M9 4 3 10l6 6M3 10h11a6 6 0 0 1 0 12',redo:'M15 4l6 6-6 6M21 10H10a6 6 0 0 0 0 12',
+ info:'M12 11v6m0-10v.4M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',plus:'M4 12h16M12 4v16',
+ record:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+ cut:'M8 8l13 13M8 16 21 3M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+ length:'M3 5v14M21 5v14M6 12h12M9 9l-3 3 3 3M15 9l3 3-3 3',
+ pen:'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4',cursor:'M4 3 20 12l-7 1 5 7-3 2-5-7-4 5z',
+ erase:'m4 12 10-10 8 8-11 11H8l-6-6zM7 9l8 8M10 21h12',
+ left:'M20 12H4m7-7-7 7 7 7',right:'M4 12h16m-7-7 7 7-7 7',
+ copy:'M9 9h12v12H9zM4 15H3V3h12v1',trash:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3M10 10v7m4-7v7',
+ phones:'M3 15v-3a9 9 0 0 1 18 0v3M3 13h5v8H5l-2-2zM21 13h-5v8h3l2-2z',
+ save:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',check:'m4 12 5 5L20 6',close:'M5 5l14 14M5 19 19 5',
+ volume:'M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14',mute:'M3 9h4l5-4v14l-5-4H3zM16 9l6 6m-6 0 6-6'
+};
+const svg=k=>'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icons[k]+'"/></svg>';
+document.querySelectorAll('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',svg(b.dataset.icon)));
+const list=n=>Array.from({length:n},(_,i)=>i), tones=['mint','gold','violet','a','b'];
+// Schematic glyphs only. No samples, audio context, clock, media access or render path.
+function wave(kind,n=42){
+ let lines=list(n).map(i=>{
+   const x=i/n,v=.48+.49*Math.abs(Math.sin(i*5.38+kind*1.73)),h=kind>=3?v*(.34+.55*Math.abs(Math.sin(x*8+kind))):v*Math.exp(-x*(2+kind))*(kind===0?.65+.35*Math.sin(x*12):1);
+   return 'M'+(i+.5)+' '+(10-h*10)+'v'+(h*20+.5);
+ }).join('');
+ return '<svg class="wave" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 '+n+' 20"><path d="'+lines+'" fill="none" stroke="currentColor" stroke-width=".74"/>'+(n>100?'<path d="M89 0v20" stroke="white"/>':'')+'</svg>';
+}
+let loaded='A';
+function decks(){
+ $('decks').innerHTML=['A','B'].map((d,i)=>'<section class="deck '+d.toLowerCase()+'"><b>'+d+'</b>'+
+ (d===loaded?'<div><strong>En pausa</strong><small>00:18.5</small></div>'+wave(i+3,180):'<div><strong>Libre</strong><small>Sin pista</small></div><div class="spacer"></div>')+
+ '<button id="cut'+d+'" '+(d===loaded?'':'disabled title="Carga una pista antes de tomar un recorte"')+'>'+svg('cut')+'Tomar de '+d+'</button></section>').join('');
+ $('cut'+loaded).onclick=()=>sound(loaded==='A'?3:4);
+}
+decks();
+const safe=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const clip=(r,t,s,n=1)=>({r,t,s,n,g:100});
+const section=(title,clips=[],len=1)=>({title,len,clips,levels:[90,90,90,90],muted:[false,false,false,false]});
+let state={bpm:120,bank:['Bombo','Caja','Hi-hat','Recorte A'].map((name,i)=>({name,kind:i,n:i===3?4:1})),
+ seq:[section('Entrada',[clip(0,0,0),clip(2,7,2),clip(3,10,3,4)]),
+ section('Base',[clip(0,0,0),clip(0,5,0),clip(0,11,0),clip(1,4,1),clip(1,12,1),clip(2,2,2),clip(2,6,2),clip(2,9,2),clip(2,14,2),clip(3,7,3,4)]),
+ section('Salida',[clip(0,2,0),clip(1,11,1),clip(3,5,3,4)])],index:1,bar:0,sound:0};
+const active=()=>state.seq[state.index],bank=()=>state.bank[state.sound];
+const find=(r,t)=>active().clips.find(c=>c.r===r&&c.t<=t&&t<c.t+c.n);
+const ink=s=>'var(--'+tones[s.kind]+')',unit=n=>n===1?'1 paso':n+' pasos',bars=n=>n===1?'1 compás':n+' compases';
+const total=()=>state.seq.reduce((acc,s)=>acc+s.len,0), duration=n=>(n*240/state.bpm).toFixed(2).replace('.',',')+' s';
+let tool='paint',chosen=null,undo=[],redo=[],focusIndex=0;
+function status(s,type=''){$('status').className=type;$('status').textContent=s}
+function save(){undo.push(JSON.stringify(state));if(undo.length>60)undo.shift();redo=[]}
+function historyStep(a,b){
+ if(!a.length)return;
+ b.push(JSON.stringify(state));state=JSON.parse(a.pop());state.seq=state.seq.map((s,i)=>s.link?state.seq.find(q=>q.link===s.link):s);chosen=null;render();status('Cambio aplicado a la maqueta.');
+}
+$('undo').onclick=()=>historyStep(undo,redo);$('redo').onclick=()=>historyStep(redo,undo);
+function mode(k){
+ tool=k;if(!chosen)$('selected').innerHTML='<span class="sub">'+(tool==='paint'?'Pintar con ':'Banco · ')+'</span><strong>'+bank().name+'</strong> <small> · '+unit(bank().n)+'</small>';['paint','select','erase'].forEach(id=>$(id).setAttribute('aria-pressed',id===k));
+ status(k==='paint'?'Pulsa un paso libre para colocar el sonido.':k==='erase'?'Pulsa un fragmento para quitarlo. Esc vuelve a Seleccionar.':'Selecciona un fragmento para moverlo o editar su intensidad.');
+}
+['paint','select','erase'].forEach(k=>$(k).onclick=()=>mode(k));
+function render(){
+ const p=active();
+ $('name').textContent=p.title;$('bpm').value=state.bpm;
+ $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
+ $('count').textContent=state.bank.length+' sonidos';
+ $('items').innerHTML=state.bank.map((s,i)=>'<button class="sound" style="--ink:'+ink(s)+'" aria-pressed="'+(state.sound===i)+'">'+wave(s.kind)+'<span><strong>'+s.name+'</strong><small>'+unit(s.n)+'</small></span>'+(state.sound===i?svg('check'):'')+'</button>').join('');
+ document.querySelectorAll('.sound').forEach((b,i)=>b.onclick=()=>{state.sound=i;chosen=null;mode('paint');render();document.querySelectorAll('.sound')[i].focus({preventScroll:true})});
+ $('bar').innerHTML=list(p.len).map(i=>'<option>Compás '+(i+1)+' de '+p.len+'</option>').join('');$('bar').selectedIndex=state.bar;
+ $('edit').innerHTML='<div class="ruler"><div class="channel sub">16 pasos</div>'+steps(i=>'<div class="marker">'+(i%4===0?i/4+1:'·')+'</div>')+'</div>'+
+ list(4).map(r=>{
+   const m=p.muted[r],title='Carril '+(r+1);
+   return '<div class="lane"><div class="channel"><span>'+title+'<small><button class="level" aria-label="Nivel de '+title+'" title="Nivel de '+title+'">'+p.levels[r]+' %</button></small></span><button class="mute" aria-pressed="'+m+'" title="Silenciar '+title+'" aria-label="Silenciar '+title+'">'+svg(m?'mute':'volume')+'</button></div>'+steps(i=>cell(r,i))+'</div>';
+ }).join('');
+ document.querySelectorAll('.mute').forEach((b,i)=>b.onclick=()=>{save();p.muted[i]=!p.muted[i];render();document.querySelectorAll('.mute')[i].focus()});
+ document.querySelectorAll('.level').forEach((b,i)=>b.onclick=()=>volume(i));
+ document.querySelectorAll('.cell').forEach((b,i)=>b.onclick=()=>{focusIndex=i;clickStep(Math.floor(i/16),state.bar*16+i%16);focusCell()});
+ $('selected').innerHTML=chosen?'<button id="gain">'+state.bank[chosen.s].name+' · '+chosen.g+' %</button>':'<span class="sub">'+(tool==='paint'?'Pintar con ':'Banco · ')+'</span><strong>'+bank().name+'</strong> <small> · '+unit(bank().n)+'</small>';
+ if(chosen)$('gain').onclick=()=>volume(null);
+ ['earlier','later','copy','remove','split'].forEach(id=>$(id).disabled=!chosen||(id==='split'&&chosen.n<2));
+ $('total').textContent=bars(total())+' · '+duration(total());
+ $('prev').disabled=!state.index;$('next').disabled=state.index===state.seq.length-1;
+ $('repeat').disabled=$('duplicate').disabled=state.seq.length===4;$('deletePattern').disabled=state.seq.length===1;
+ $('scenes').innerHTML=state.seq.map((s,i)=>'<button class="scene" '+(state.seq.filter(q=>q===s).length>1?'title="Patrón vinculado"':'')+' aria-pressed="'+(i===state.index)+'"><strong>'+(i+1)+' · '+s.title+(state.seq.filter(q=>q===s).length>1?' · '+svg('link'):'')+'</strong><small>'+bars(s.len)+'</small><span aria-hidden="true" class="strip" style="grid-template-columns:repeat('+s.len+',1fr)">'+list(s.len).map(j=>'<span class="mini">'+list(64).map(k=>{
+  const c=s.clips.find(c=>c.r===Math.floor(k/16)&&j*16+k%16>=c.t&&j*16+k%16<c.t+c.n);
+  return c?'<i class="on" style="--ink:'+ink(state.bank[c.s])+'"></i>':'<i></i>';
+ }).join('')+'</span>').join('')+'</span></button>').join('')+(state.seq.length<4?'<button id="new" class="new">'+svg('plus')+'Nuevo patrón</button>':'');
+ document.querySelectorAll('.scene').forEach((b,i)=>b.onclick=()=>{switchScene(i);document.querySelectorAll('.scene')[i].focus()});
+ if($('new'))$('new').onclick=()=>add(false);
+}
+function steps(fn){return '<div class="steps">'+list(4).map(j=>'<div class="beat">'+list(4).map(k=>fn(j*4+k)).join('')+'</div>').join('')+'</div>'}
+function cell(r,i){
+ const t=i+16*state.bar,c=find(r,t),s=c?state.bank[c.s]:null;
+ return '<button tabindex="'+(r*16+i===focusIndex?0:-1)+'" aria-label="Carril '+(r+1)+', paso '+(i+1)+', '+(s?s.name:'libre')+'" class="cell '+(c&&chosen===c?'chosen ':'')+(c&&t>c.t?'tail':'')+'" aria-pressed="'+!!c+'" style="--ink:'+(s?ink(s):'var(--line)')+'">'+(s?wave(s.kind,18):'')+'</button>'
+}
+function focusCell(){document.querySelectorAll('.cell').forEach((b,i)=>{b.tabIndex=i===focusIndex?0:-1;if(i===focusIndex)b.focus()})}
+function fits(c,except){
+ if(c.t<0||c.t+c.n>active().len*16||list(c.n).some(i=>{let x=find(c.r,c.t+i);return x&&x!==except})){
+  status('No cabe en ese tramo. Prueba otro paso o amplía el patrón.','error');return false;
+ }return true;
+}
+function clickStep(r,t){
+ const c=find(r,t);chosen=c||null;
+ if(c&&tool==='erase')return remove();
+ if(!c&&tool==='paint'){
+  const x=clip(r,t,state.sound,bank().n);if(!fits(x))return render();
+  save();active().clips.push(x);chosen=x;status('Colocado en el paso '+(t%16+1)+'. Pulsa su porcentaje para cambiar la intensidad.','ok')
+ }else status(c?'Fragmento seleccionado. Pulsa el porcentaje para cambiar su intensidad.':'Paso libre. Elige un sonido y usa Pintar.');
+ render();
+}
+function remove(){if(!chosen)return;save();active().clips=active().clips.filter(c=>c!==chosen);chosen=null;render();status('Fragmento quitado. El original sigue en el banco.')}
+function move(d,copy=false){
+ if(!chosen)return;const x={...chosen,t:chosen.t+d};
+ if(!fits(x,copy?null:chosen))return;
+ save();if(copy){active().clips.push(x);chosen=x}else chosen.t=x.t;
+ state.bar=Math.floor(x.t/16);render();status((copy?'Copia':'Fragmento')+' en el paso '+(x.t%16+1)+'.','ok');
+}
+$('remove').onclick=remove;$('earlier').onclick=()=>move(-1);$('later').onclick=()=>move(1);$('copy').onclick=()=>move(chosen.n,true);
+$('split').onclick=()=>{save();const n=Math.floor(chosen.n/2);active().clips.push({...chosen,t:chosen.t+n,n:chosen.n-n});chosen.n=n;render();status('Fragmento dividido en dos mitades.')};
+$('bar').onchange=e=>{state.bar=e.target.selectedIndex;chosen=null;render()};
+function switchScene(i){state.index=i;state.bar=0;chosen=null;render();status(state.seq.filter(q=>q===active()).length>1?'Patrón vinculado. Tus cambios afectan a todas sus repeticiones.':active().clips.length?'Edita esta sección sin cambiar las demás.':'Patrón vacío. Selecciona un sonido y pinta el primer paso.')}
+function add(copy){
+ save();const next=copy?JSON.parse(JSON.stringify(active())):section('Nuevo');
+ delete next.link;next.title=copy?'Variación':'Nuevo';let i=copy?state.index+1:state.seq.length;state.seq.splice(i,0,next);switchScene(i);
+ if(copy)status('Copia independiente. Cambia la variación sin afectar al original.','ok');
+}
+$('duplicate').onclick=()=>add(true);
+let linkId=1;
+$('repeat').onclick=()=>{save();const s=active();if(!s.link)s.link=linkId++;state.seq.splice(state.index+1,0,s);switchScene(state.index+1);status('Repetición vinculada. Los cambios se verán en todas sus secciones.','ok')};
+function reorder(d){save();let i=state.index;state.seq.splice(i+d,0,state.seq.splice(i,1)[0]);switchScene(i+d)}
+$('prev').onclick=()=>reorder(-1);$('next').onclick=()=>reorder(1);
+$('deletePattern').onclick=()=>{save();state.seq.splice(state.index,1);switchScene(Math.min(state.index,state.seq.length-1));status('Patrón quitado de la secuencia. Puedes deshacer el cambio.')};
+document.addEventListener('keydown',e=>{
+ if($('modal').open||e.target.matches('input,select'))return;
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click();return}
+ if(e.key==='Escape'){mode('select');chosen=null;render();return}
+ if(!e.target.matches('.cell'))return;
+ if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();const t=state.bar*16+focusIndex%16;chosen=find(Math.floor(focusIndex/16),t);remove();focusCell();return}
+ const d={ArrowUp:-16,ArrowDown:16,ArrowLeft:-1,ArrowRight:1}[e.key];
+ if(d){e.preventDefault();let j=focusIndex+d;if(j>=0&&j<64&&(Math.abs(d)===16||Math.floor(j/16)===Math.floor(focusIndex/16)))focusIndex=j;focusCell()}
+});
+const modal=$('modal');
+function panel(title,content,button,fn){
+ modal.innerHTML='<div class="row"><h2 id="title">'+title+'</h2><span class="spacer"></span><button class="square" aria-label="Cerrar" id="close">'+svg('close')+'</button></div><div class="fields">'+content+'</div><div class="row"><small>Maqueta sin audio</small><span class="spacer"></span><button class="primary" id="ok">'+button+'</button></div>';
+ $('close').onclick=()=>modal.close();
+ $('ok').onclick=()=>{if(fn&&fn()===false)return;modal.close()};
+ modal.showModal();
+ modal.querySelectorAll('input[type=range]').forEach(input=>input.oninput=()=>$(input.id+'Out').textContent=input.value+' %');
+}
+function range(label,id,value){return '<label>'+label+'<input id="'+id+'" type="range" min="0" max="100" value="'+value+'"><output id="'+id+'Out">'+value+' %</output></label>'}
+function volume(i){
+ const item=i===null;
+ panel(item?'Intensidad de '+state.bank[chosen.s].name:'Nivel del carril '+(i+1),range(item?'Intensidad':'Nivel','level',item?chosen.g:active().levels[i])+'<p>'+(item?'Solo cambia este fragmento. El original queda intacto.':'Afecta a todos los fragmentos de este carril en el patrón.')+'</p>','Aplicar',()=>{save();let v=+$('level').value;if(item)chosen.g=v;else active().levels[i]=v;render()});
+}
+const options=(values,v,format)=>values.map(n=>'<option value="'+n+'" '+(v===n?'selected':'')+'>'+format(n)+'</option>').join('');
+$('length').onclick=()=>{
+ panel('Duración del patrón','<label>Compases<select id="len">'+options(list(8).map(i=>i+1),active().len,bars)+'</select></label><p>Se mantienen cuatro tiempos y dieciséis pasos por compás.</p><p class="warning" id="lenError"></p>','Aplicar',()=>{
+ const n=+$('len').value;if(active().clips.some(c=>c.t+c.n>16*n)){$('lenError').textContent='Hay fragmentos fuera del nuevo límite. Muévelos antes de acortar.';return false}
+ save();active().len=n;state.bar=Math.min(state.bar,n-1);chosen=null;render();
+ });
+};
+function sound(source){
+ const make=source<3;
+ panel(make?'Crear sonido':'Tomar del deck '+(source===3?'A':'B'),
+  (make?'<label>Instrumento<select id="kind"><option>Bombo</option><option>Caja</option><option>Hi-hat</option></select></label>':'<p>El recorte empieza en el cursor del deck en pausa. La pista se conserva.</p>')+
+  '<div id="shape" style="color:var(--'+tones[source]+')">'+wave(source,120)+'</div>'+
+  (make?range('Tono','tone',50)+range('Caída','decay',35):'')+
+  '<label>Nombre<input id="customName" maxlength="24" placeholder="Nombre automático"></label><label>Duración<select id="lengths">'+options([1,2,4,8,16],make?1:4,unit)+'</select></label><p>La maqueta añade una ficha visual al banco. No genera ni copia audio.</p>',
+  'Añadir al banco',()=>{
+   const kind=make?$('kind').selectedIndex:source;
+   save();state.sound=state.bank.length;state.bank.push({name:safe($('customName').value.trim())||(['Bombo','Caja','Hi-hat','Recorte A','Recorte B'][kind]+' '+(state.bank.filter(s=>s.kind===kind).length+1)),kind,n:+$('lengths').value});
+   chosen=null;mode('paint');render();$('items').scrollTop=$('items').scrollHeight;status('Ficha añadida. Elige un paso libre para colocarla.','ok');
+  });
+ if(make)$('kind').onchange=()=>{let k=$('kind').selectedIndex;$('shape').style.color='var(--'+tones[k]+')';$('shape').innerHTML=wave(k,120)};
+}
+$('create').onclick=()=>sound(0);
+$('capture').onclick=()=>panel('Grabar toma','<label>Origen<select><option>Deck '+loaded+'</option><option disabled>Deck '+(loaded==='A'?'B':'A')+' · sin pista</option><option>Máster</option></select></label><label>Duración<select>'+options([1,2,4,8],1,bars)+'</select></label><p>En la app, marca el primer tiempo y arma la toma. La captura empieza en el siguiente compás. La preescucha queda fuera.</p><p>Aquí puedes revisar los ajustes sin grabar.</p>','Cerrar');
+function review(dest){
+ const scope=$('scope').selectedIndex?[active()]:state.seq,n=scope.reduce((a,s)=>a+s.len,0);
+ const pfl=dest==='PFL',wav=dest==='WAV',busy=dest===loaded;
+ panel(pfl?'Escuchar en PFL':wav?'Exportar WAV':'Enviar al deck '+dest,
+ '<div class="trim"><label>Desde<select id="from">'+options(list(n).map(i=>i+1),1,String)+'</select></label><label>Hasta<select id="to">'+options(list(n).map(i=>i+1),n,String)+'</select></label></div>'+
+ '<div class="review"><b id="summary"></b><p>'+(pfl?'Solo audífonos. Si falta la ruta PFL, se bloquea la escucha.':wav?'Se elegiría un archivo local nuevo sin sobrescribir las fuentes.':'El resultado se cargaría en pausa, desde el inicio y sin reproducción automática.')+'</p></div>'+
+ '<p id="issue" class="warning"></p><p>Esta revisión no reproduce, guarda ni envía audio.</p>','Cerrar');
+ function recalc(){
+ const a=+$('from').value,b=+$('to').value;
+ let k=0,any=false;for(const s of scope){if(s.clips.some(c=>!s.muted[c.r]&&s.levels[c.r]&&c.g&&k+c.t<b*16&&k+c.t+c.n>(a-1)*16))any=true;k+=16*s.len}
+ $('summary').textContent=a<=b?bars(b-a+1)+' · '+duration(b-a+1)+' · '+state.bpm+' BPM':'Tramo inválido';
+ $('issue').textContent=a>b?'El inicio debe ser anterior o igual al final.':busy?loaded+' está ocupado. Elige el otro deck o libera este en Cabina.':!any?'Este tramo no tiene fragmentos audibles. Revisa el rango y los carriles.':'';
+ }
+ $('from').onchange=$('to').onchange=recalc;recalc();
+}
+$('sendA').onclick=()=>review('A');$('sendB').onclick=()=>review('B');$('pfl').onclick=()=>review('PFL');$('wav').onclick=()=>review('WAV');
+$('info').onclick=()=>panel('Cómo probar Compases','<p>Todo son datos de ejemplo. Los cambios duran hasta recargar esta página.</p><p>Elige un sonido y pinta una celda libre. En una celda ocupada, el porcentaje cambia la intensidad. Las flechas junto a Duplicar mueven el fragmento un paso.</p><p>Repetir enlaza dos secciones al mismo patrón. Duplicar patrón crea una variación independiente. Aquí recuperas las secciones quitadas con Deshacer. La app conservará los patrones para volver a usarlos.</p><p>El tempo se fija al crear el proyecto. Un deck está en pausa y el otro libre para mostrar cómo se protegen las pistas.</p><p>En la app, la preparación indicará el progreso real y permitirá cancelar. Esta maqueta solo muestra la revisión previa.</p><label>Deck en pausa de ejemplo<select id="source"><option '+(loaded==='A'?'selected':'')+'>A</option><option '+(loaded==='B'?'selected':'')+'>B</option></select></label>','Entendido',()=>{loaded=$('source').value;decks()});
+render();
+</script>
+</body>
+</html>

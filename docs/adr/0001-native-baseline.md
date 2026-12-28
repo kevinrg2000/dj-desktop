@@ -1,0 +1,15 @@
+# 0001 · Primera compilación local
+
+Kevin aprobó el plan de Fase 0 y la maqueta A/B. Las herramientas se limitan al proyecto. La base es C++20 con Apple Clang en arm64 y MSVC en Windows x64. CMake 3.31.6, Ninja 1.11.1.4, clang-format 19.1.7 y clang-tidy 19.1.0 se instalan en `.tools/python`. El script local verifica SHA-256 de Catch2 3.8.1 (BSL-1.0) y JUCE 8.0.8. No se instalan plugins ni controladores.
+
+Se usa [JUCE 8.0.8](https://github.com/juce-framework/JUCE/blob/8.0.8/LICENSE.md) por la vía AGPLv3 para este trabajo local. No se ha aceptado una licencia comercial ni se cambia la licencia del repositorio. Antes de distribuir hay que revisar obligaciones de licencia, módulos, avisos, vulnerabilidades, SBOM y firma. La aplicación funciona offline. No incluye música.
+
+## Contrato de carga y audio
+
+Para el primer corte, cada worker lee WAV RIFF PCM entero en bloques y entrega una pista inmutable en RAM. Se validan los tamaños de chunks contra el archivo real, canal, profundidad, tasa, alineación y longitud antes de reservar memoria. No se procesan metadatos auxiliares. Limitar a 24 millones de frames por deck (192 MB de PCM estéreo en float a plena capacidad, 8 min 20 s a 48 kHz). Rechazar el exceso con un mensaje. No cargar automáticamente otra pista al terminar. Una nueva selección o cancelación invalida el trabajo anterior.
+
+Kevin aprobó [ampliar la carga](../PHASE_0_FORMATS.md) a PCM de 32 bits, Float32, MP3 y M4A. El lector RIFF admite también WAVE_FORMAT_EXTENSIBLE para PCM y Float32. Los formatos comprimidos se decodifican con AudioToolbox en macOS y Media Foundation en Windows. Se eligieron los servicios del sistema para evitar instalar o distribuir códecs adicionales. La alternativa de una dependencia común requeriría revisar licencia, mantenimiento y soporte para los dos contenedores. La disponibilidad y precisión al informar daños dependen del sistema operativo. Los dos adaptadores cuentan frames decodificados, rechazan errores comunicados y muestras no finitas y fijan un límite de 512 MiB al contenedor comprimido. No se asegura la detección de una truncación que el sistema comunique como fin normal sin información de longitud válida.
+
+La precarga evita esperas de disco y falta de PCM durante el transporte. Frente a una cola de lectura continua, consume más memoria e impone ese límite de duración. Un cambio de posición solo altera el cursor. La conversión entre reloj de pista y dispositivo ocurre mediante interpolación acotada en el motor, conservando el original para cambios de tasa. Es una desviación del remuestreo previo del plan. Verificar calidad con archivos autorizados antes de certificarla. Si se requiere superar el límite, volver a evaluar streaming acotado por generación y conversión en workers.
+
+La UI consume snapshots y emite comandos. El callback permanece independiente de la UI y de las operaciones de ciclo de vida del dispositivo. Comprobar desconexión con transporte activo, cambio de tasa, tiempos de callback y cierres concurrentes antes de certificar hardware.

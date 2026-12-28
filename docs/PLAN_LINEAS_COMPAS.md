@@ -1,0 +1,15 @@
+# Líneas de compás a lo largo de la pista
+
+Kevin quiere ver la división de toda la pista por compases. Propuesta de Designer con Impeccable aprobada por Kevin. En la onda superior de A y B, cada primer tiempo de 4/4 lleva una línea vertical de altura completa dentro de la señal. Coincide con el centro de la marca grande de pulso sin invadir la escala ni la fila de pulsos. En el resumen del deck se repite la división sin números y con menor intensidad. Si el espacio entre líneas es inferior a 3 puntos, agrupar solo la miniatura por potencias de dos sin desplazar la fase. Cues, selección, loop y cabezal tienen prioridad.
+
+La rejilla de Cabin es la única referencia. En edición, ambas vistas muestran el mismo borrador y al descartarlo se restaura la misma rejilla aplicada. Sin un primer tiempo fiable se conservan las marcas de pulso sin líneas de compás. No inventar el primer tiempo a partir del BPM ni desplazar el cálculo al audio. Incluir compases anteriores a un ancla manual tardía. Reutilizar marksIn sobre coordenadas de origen y la caché de la vista global.
+
+Pruebas de píxeles y de interacción en inicio, centro y final, 24 millones de frames, 44,1/48 kHz, límites de tempo, ancla manual, pulso sin compás, ausencia de carga, cambio de pista, arrastre y zoom. Revisar 960, 1280 y 1920 px. Repetir formato, lint de unidades afectadas, builds y CTest, cobertura aplicable, verificación de archivos y QA independiente.
+
+## Pulso, Scratch, loops y reanálisis
+
+Por indicación de Kevin, reunir los indicadores en el centro de la cabecera, justo a la derecha de la traza del Máster. Usar dos filas de cuatro luces sin números, A azul arriba y B naranja abajo. En ventanas estrechas donde se oculta la traza, centrar las luces encima de la ruta de audio. Conservar los botones Rejilla sin duplicar las luces. Señalar el último tiempo que haya cruzado el cabezal según la posición de muestras y la rejilla efectiva, incluidos saltos y reversa. Pausa conserva el estado. Sin ancla de compás, sin fuente o al terminar se apagan. No animar con un reloj propio.
+
+Ampliar la reducción de loop automático en ambos decks con los mismos ½ y ×2 hasta 1/32 de beat, incluyendo 1/16 a 300 BPM, preservando el máximo de 64, intervalos manuales y cierre en el final del archivo. Verificar un giro lanzado al soltar Scratch, con mensajes posteriores del disco que sigue girando, en ambos sentidos. Mantener el movimiento según el giro y luego recuperar pitch suavemente, sin activarlo para el borde normal ni al cambiar de modo. Conservar vetos por pausa, carga, desconexión, Shift y pérdida de foco.
+
+Reanalizar toda la biblioteca guardada bajo demanda, incluso resultados completos vigentes. Reutilizar comprobación de identidad, progreso, cancelación y resumen. Recalcular tempo, tonalidad, nivel, pulso y ancla. No invalidar previamente ni cambiar correcciones manuales, archivos o decks activos. Si una lectura falla conservar la medición previa. Probar éxito en datos previamente completos, error, cancelación, reapertura, caché y diferencias con reintento parcial.

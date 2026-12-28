@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>DJ Desktop · Editor de compases · Maqueta sin audio</title>
+<style>
+:root{
+ color-scheme:dark;--well:#101214;--deck:#181b1e;--panel:#202428;--rule:#373c41;--rail:#6c777e;
+ --text:#f3f5f6;--muted:#b1bbc3;--focus:#fff4a6;--a:#76d6ff;--b:#ffae70;--m:#89e0c0;--warn:#ffaaa4;
+ --edge:16px;--side:230px;--label:50px;--gap:10px;--wave:66px;--head:54px;--control:34px;
+ font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;
+ background:var(--well);color:var(--text);scrollbar-color:var(--rail) var(--well)
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-width:900px;height:100vh;height:100dvh;min-height:620px;display:flex;flex-direction:column}
+header,footer,.capture,.lane,.bar,.tools,.summary{display:flex;align-items:center;gap:var(--gap);padding:0 var(--edge);flex:none}
+header,.lane,.bar,.capture,.tools{border-bottom:1px solid var(--rule)}
+header{height:var(--head)}
+h1,h2,p{margin:0}
+h1{font-size:19px;font-weight:700}
+h2{font-size:17px}
+small,.sub{font-size:13px;color:var(--muted)}
+.num{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.row{display:flex;align-items:center;gap:var(--gap)}
+.stack{display:grid;gap:4px}
+.grow{flex:1;min-width:0}
+.clip{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+strong{font-weight:650}
+button,input,select{font:inherit;color:inherit;line-height:1.2;border-radius:5px;min-height:var(--control);border:1px solid var(--rail);background:var(--panel);padding:0 11px;min-width:0}
+button,select{cursor:pointer}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;font-weight:600}
+button:hover:enabled,select:hover:enabled{background:#333c43;border-color:var(--muted)}
+button:active:enabled{background:#414b54}
+button:disabled,select:disabled{opacity:.48;cursor:default}
+button.primary,button[aria-pressed=true]{color:var(--well);background:var(--text);border-color:transparent}
+button.primary:hover:enabled,button[aria-pressed=true]:hover:enabled{background:#dce6eb}
+button.take{color:#ffdfdc;background:#502429;border-color:#c67f7c}
+button.take:hover:enabled{background:#6a2e32}
+button.icon{padding:0;width:var(--control)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+::selection{color:var(--well);background:var(--a)}
+svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.brand{width:30px;height:28px;stroke-width:2.7;stroke-linecap:butt}
+#projects{max-width:220px}
+header .sub{border-left:1px solid var(--rail);padding-left:14px;margin-left:6px}
+.A{--ink:var(--a);--fill:#173949}
+.B{--ink:var(--b);--fill:#4c301e}
+.M{--ink:var(--m);--fill:#173d33}
+.lane{height:var(--wave);gap:16px}
+.lane .meta{width:150px}
+.meta strong,.meta b{font-size:18px;color:var(--ink)}
+.meta .clip,.timing small{display:block;margin-top:2px}
+.trace{height:calc(var(--wave) - 14px);position:relative}
+.trace svg,.pattern{height:100%;width:100%;display:block;color:var(--ink);stroke:none}
+.trace.empty{display:flex;align-items:center;justify-content:center;border-top:1px solid var(--rule);height:0}
+.trace.empty span{color:var(--muted);background:var(--well);padding:0 14px;font-size:13px}
+.timing{text-align:right;width:150px}
+.timing b{font-size:17px}
+.capture{padding-block:11px;gap:18px;background:var(--deck)}
+.capture label,.capture .section{display:grid;gap:5px}
+.capture .section>span,.capture label>span{color:var(--muted);font-size:13px}
+.capture .source{width:160px}
+.group{display:flex;gap:3px}
+.group button{min-width:40px;padding:0 8px}
+.capture .point{flex:1;min-width:120px}
+#anchor{font-size:13px}
+#bpm{font-size:15px;font-weight:650}
+#mark{font-size:14px}
+.capture .action{margin-left:auto}
+main{flex:1;min-height:0;display:grid;grid-template-columns:var(--side) minmax(0,1fr)}
+aside{background:var(--deck);border-right:1px solid var(--rule);display:flex;flex-direction:column;min-height:0}
+.bar{height:54px}
+#bank{flex:1;overflow:auto;padding:0 9px}
+.entry{display:grid;grid-template-columns:minmax(0,1fr) 34px;align-items:center;gap:6px;border-bottom:1px solid var(--rule);padding:10px 4px}
+.entry .drag{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.entry strong{font-size:14px}
+.entry .origin,.part .origin{color:var(--ink);font-weight:750;margin-right:5px}
+.entry small{display:block;font-size:12px;margin-top:3px}
+.entry .pattern{height:22px;margin-top:7px}
+.entry button{color:var(--ink)}
+aside>small{padding:10px var(--edge);border-top:1px solid var(--rule);font-size:12px}
+.editor{display:flex;flex-direction:column;min-width:0}
+.bar .num{color:var(--muted)}
+.bar .row{gap:7px}
+#arrange{flex:1;min-height:0;display:grid;grid-template-rows:34px 1fr 1fr;grid-template-columns:var(--label) 1fr;position:relative;padding-right:var(--edge);user-select:none;-webkit-user-select:none}
+.index{display:grid;place-items:center;border-bottom:1px solid var(--rule);font-weight:600;color:var(--muted)}
+.index button{width:30px;min-height:30px;padding:0}
+#ruler,.track{position:relative;cursor:crosshair}
+#ruler{display:grid;grid-template-columns:repeat(8,1fr);color:var(--text);font-size:13px}
+#ruler span{padding:6px;border-left:1px solid var(--rail)}
+#ruler i{position:absolute;bottom:0;border-left:1px solid var(--rail);height:7px}
+.track{border-block:1px solid var(--rule);background:var(--well);touch-action:none}
+.track.active{background:#1b1f23}
+.track .tick{position:absolute;top:0;bottom:0;width:1px;background:#2c3237;pointer-events:none}
+.track .major{background:#545e64}
+.track .minor{background:#24292d}
+.part,.ghost{position:absolute;top:6px;bottom:6px;border:1px solid var(--ink);background:var(--fill);color:var(--text);border-radius:4px;overflow:hidden;min-height:0;display:block;padding:0;cursor:grab;text-align:left;touch-action:none}
+.part:hover:enabled{background:var(--fill);filter:brightness(1.17);border-color:var(--ink)}
+.part.selected{--ink:var(--fill);outline:2px solid var(--text);outline-offset:-2px;z-index:2}
+.part.selected.A{--ink:#125171}
+.part.selected.B{--ink:#814019}
+.part.selected.M{--ink:#185942}
+.part.selected:focus-visible{outline-color:var(--well);outline-offset:-4px}
+.part:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
+.part .title{position:absolute;top:5px;left:8px;right:8px;font-size:13px}
+.part .signal{position:absolute;left:0;right:0;top:27px;bottom:5px}
+.part .signal .pattern{position:absolute;max-width:none}
+.part.tiny .title{display:none}.part.tiny .signal{top:5px}
+#cursor{position:absolute;left:var(--label);right:var(--edge);top:0;bottom:0;pointer-events:none;z-index:4}
+#needle{position:absolute;top:0;bottom:0;width:2px;background:var(--focus);box-shadow:1px 0 #101214,-1px 0 #101214;transform:translateX(-1px)}
+#needle:before{content:"";position:absolute;left:-5px;top:0;width:12px;height:9px;background:var(--focus);clip-path:polygon(0 0,100% 0,100% 50%,50% 100%,0 50%)}
+.ghost{pointer-events:none;z-index:6;border:2px dashed var(--text);background:#718a98ac}
+.ghost.invalid{border-color:var(--warn);background:#753839bf}
+.tools,.summary{border-top:1px solid var(--rule);border-bottom:0;background:var(--deck)}
+.tools{height:56px}
+#position{color:var(--focus)}
+#selection{display:block}
+#selectedInfo{display:block;font-size:12px}
+.summary{height:57px}
+.summary .num{color:var(--muted)}
+footer{height:32px;font-size:12px;color:var(--muted);border-top:1px solid var(--rule)}
+#notice.error{color:var(--warn)}
+dialog{background:var(--deck);border:1px solid var(--rail);color:var(--text);width:490px;max-height:90vh;padding:22px;border-radius:8px;box-shadow:0 16px 50px #0007}
+dialog::backdrop{background:#080a0bc4}
+dialog h2{font-size:20px;margin-bottom:12px}
+dialog p,dialog li{color:#c5cfd5;line-height:1.5;margin:8px 0}
+dialog ol{padding-left:20px}
+dialog .actions{justify-content:end;margin-top:18px}
+dialog label{display:grid;gap:6px;margin-block:12px}
+dialog label input,dialog label select{width:100%}
+dialog .info{border-block:1px solid var(--rule);padding:12px 0;margin:12px 0}
+dialog .info b{color:var(--text)}
+#problem{color:var(--warn)}
+@media(max-width:1130px){
+ :root{--edge:12px;--head:46px;--side:190px;--label:42px;--gap:7px;--control:32px;--wave:54px}
+ .wide{display:none}
+ .capture{gap:10px;padding-block:8px}
+ .capture .source{width:125px}
+ .capture .group button{min-width:32px}
+ button,select{padding-inline:8px}
+ .lane .meta,.timing{width:130px}
+ .bar{height:48px}
+ .tools,.summary{height:50px}
+ .entry{padding-block:7px}
+ .entry .pattern{height:16px}
+ .bar h2{font-size:16px}
+ .bar .num{font-size:12px}
+ .tools .num{font-size:12px}
+ .tools button,.bar button{font-size:13px}
+}
+@media(max-height:720px){
+ :root{--wave:52px;--head:46px;--control:32px}
+ .capture{padding-block:8px}
+ .bar{height:46px}
+ .tools,.summary{height:50px}
+ aside>small{display:none}
+}
+@media(min-width:1550px) and (min-height:900px){
+ :root{--edge:22px;--side:280px;--head:62px;--wave:90px;--gap:14px;--control:38px;--label:60px;font-size:15px}
+ .capture{gap:28px;padding-block:16px}
+ .entry{padding-block:15px}
+ .entry .pattern{height:32px}
+ .bar,.summary,.tools{height:64px}
+ .part .title,.entry strong{font-size:15px}
+}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0">
+ <symbol viewBox="0 0 24 24" id="plus"><path d="M4 12h16M12 4v16"/></symbol>
+ <symbol viewBox="0 0 24 24" id="left"><path d="m15 5-7 7 7 7"/></symbol>
+ <symbol viewBox="0 0 24 24" id="right"><path d="m9 5 7 7-7 7"/></symbol>
+ <symbol viewBox="0 0 24 24" id="back"><path d="M3 10h11a6 6 0 0 1 0 12h-3M3 10l6-6M3 10l6 6"/></symbol>
+ <symbol viewBox="0 0 24 24" id="cut"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8 8l13 12M8 16l13-12"/></symbol>
+ <symbol viewBox="0 0 24 24" id="send"><path d="M4 12h16M13 5l7 7-7 7"/></symbol>
+</svg>
+<header>
+ <svg aria-hidden="true" class="brand" viewBox="0 0 30 24"><path d="M2 9v12M8 3v14M14 6v13" stroke="var(--a)"/><path d="M20 1v22M26 8v10" stroke="var(--b)"/></svg>
+ <h1>DJ Desktop</h1><span class="sub grow clip">Maqueta de compases · Sin audio<span class="wide"> · Ondas de ejemplo</span></span>
+ <select id="projects" aria-label="Proyecto de ejemplo"></select>
+ <button id="create">Nuevo proyecto…</button><button id="help">Ayuda</button>
+</header>
+<div id="decks" aria-label="Estado de los decks de ejemplo"></div>
+<section class="capture" aria-label="Captura cuantizada de ejemplo">
+ <label class="source"><span>Fuente</span><select id="source"><option value="A">Deck A</option><option value="B">Deck B</option><option value="M">Máster</option></select></label>
+ <div class="section"><span>Tempo manual</span><div class="row" style="height:var(--control)"><b id="bpm" class="num"></b><small>4/4</small></div></div>
+ <div class="section"><span>Compases</span><div id="lengths" class="group" role="group" aria-label="Compases de captura"><button>1</button><button>2</button><button>4</button><button>8</button></div></div>
+ <div class="section"><span>Primer tiempo</span><button id="mark">Marcar 1</button></div>
+ <div class="section point"><span id="anchor"></span><strong id="next" class="num"></strong></div>
+ <div class="section action"><span id="duration"></span><button id="capture" class="take"><svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6" fill="currentColor" stroke="none"/></svg>Grabar desde el próximo 1</button></div>
+</section>
+<main>
+ <aside>
+  <div class="bar"><h2 class="grow">Clips guardados</h2><span id="total" class="num"></span></div>
+  <div id="bank"></div>
+  <small>Arrastra al montaje o añade en el cursor. Los originales se conservan.</small>
+ </aside>
+ <section class="editor" aria-label="Montaje de ocho compases">
+  <div class="bar">
+   <h2>Montaje</h2><span class="num grow clip" id="extent"></span>
+   <label class="row"><small>Ajuste</small><select id="snap"><option value="16">1 compás</option><option value="4">1 tiempo</option><option value="2" selected>½ tiempo</option><option value="1">¼ tiempo</option></select></label>
+   <button id="undo"><svg aria-hidden="true"><use href="#back"/></svg>Deshacer</button>
+   <button id="redo" class="icon" aria-label="Rehacer" title="Rehacer"><svg style="transform:scaleX(-1)" aria-hidden="true"><use href="#back"/></svg></button>
+  </div>
+  <div id="arrange">
+   <div class="index" aria-hidden="true">4/4</div><div id="ruler" aria-label="Regla de ocho compases"></div>
+   <div class="index"><button id="lane0" aria-label="Seleccionar carril 1">1</button></div><div class="track" id="track0" aria-label="Carril 1"></div>
+   <div class="index"><button id="lane1" aria-label="Seleccionar carril 2">2</button></div><div class="track" id="track1" aria-label="Carril 2"></div>
+   <div id="cursor" aria-hidden="true"><i id="needle"></i></div>
+  </div>
+  <div class="tools">
+   <div class="row">
+    <button id="prev" class="icon" aria-label="Retroceder cursor"><svg aria-hidden="true"><use href="#left"/></svg></button>
+    <div><small>Cursor</small><div class="num" id="position"></div></div>
+    <button id="forward" class="icon" aria-label="Avanzar cursor"><svg aria-hidden="true"><use href="#right"/></svg></button>
+   </div>
+   <div class="grow clip"><strong id="selection" class="clip"></strong><small id="selectedInfo" class="clip"></small></div>
+   <button id="split"><svg aria-hidden="true"><use href="#cut"/></svg>Dividir</button>
+   <button id="trim">Quitar tramo…</button><button id="remove">Quitar clip</button>
+  </div>
+ </section>
+</main>
+<div class="summary">
+ <div class="grow clip"><strong id="result"></strong><span id="resultMeta" class="num"></span></div>
+ <button id="sendMix" class="primary">Enviar mezcla a deck…<svg aria-hidden="true"><use href="#send"/></svg></button>
+</div>
+<footer><span role="status" id="notice" class="grow clip"></span><span id="storage"></span></footer>
+<dialog id="dialog" aria-labelledby="heading"><form id="form">
+ <h2 id="heading"></h2><div id="details"></div><p id="problem" role="alert"></p>
+ <div class="actions row"><button id="cancel" type="button">Cancelar</button><button class="primary" id="confirm">Confirmar</button></div>
+</form></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const escapeText=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const svgIcon=id=>'<svg aria-hidden="true"><use href="#'+id+'"/></svg>';
+const BAR=16, END=8*BAR, KEY='dj.desktop.compases.demo.v1';
+const sources={A:'Deck A',B:'Deck B',M:'Máster'};
+const pct=n=>(n/END*100)+'%';
+const clamp=(n,min,max)=>Math.max(min,Math.min(n,max));
+const pad=n=>String(n).padStart(2,'0');
+const stamp=seconds=>{
+ const ms=Math.round(seconds*1000);
+ return pad(Math.floor(ms/60000))+':'+pad(Math.floor(ms/1000)%60)+'.'+String(ms%1000).padStart(3,'0');
+};
+const pos=n=>n===END?'Fin':(Math.floor(n/BAR)+1)+'.'+(Math.floor(n/4)%4+1)+'.'+(n%4+1);
+const validTempo=n=>Number.isFinite(n)&&n>=60&&n<=200&&Math.abs(Math.round(n*100)-n*100)<1e-8;
+const tempoLabel=()=>p.bpm.toLocaleString('es',{maximumFractionDigits:2})+' BPM';
+const seed=()=>({
+ name:'Montaje 01',bpm:120,
+ clips:[{src:'A',name:'Pulso',bars:4},{src:'B',name:'Contratiempo',bars:2},{src:'M',name:'Transición',bars:2},{src:'A',name:'Entrada',bars:1}],
+ parts:[{clip:0,lane:0,start:0,offset:0,len:64},{clip:0,lane:0,start:80,offset:16,len:48},
+        {clip:1,lane:1,start:16,offset:0,len:32},{clip:2,lane:1,start:48,offset:0,len:32},{clip:3,lane:1,start:96,offset:0,len:16}]
+});
+function valid(p){
+ const integer=Number.isInteger;
+ return typeof p.name==='string'&&p.name.length<=32&&validTempo(p.bpm)&&
+  Array.isArray(p.clips)&&p.clips.every(c=>['A','B','M'].includes(c.src)&&typeof c.name==='string'&&c.name.length<=32&&[1,2,4,8].includes(c.bars))&&
+  Array.isArray(p.parts)&&p.parts.every(t=>[t.clip,t.start,t.offset,t.len].every(integer)&&[0,1].includes(t.lane)&&p.clips[t.clip]&&
+   t.start>=0&&t.len>0&&t.offset>=0&&t.start+t.len<=END&&t.offset+t.len<=p.clips[t.clip].bars*BAR);
+}
+let projects=[seed()],active=0,persistent=true;
+try{
+ const data=JSON.parse(localStorage.getItem(KEY));
+ if(data){
+  if(!Array.isArray(data.projects)||!Number.isInteger(data.active)||!data.projects[data.active]||!data.projects.every(valid))throw Error();
+  projects=data.projects;active=data.active;
+ }
+}catch{persistent=false}
+let p=projects[active];
+const decks={A:{name:'Horizonte',at:12.75,duration:232,paused:true},B:null};
+let selected=p.parts.length?0:-1,lane=p.parts[0]?.lane??0,cursor=24,bars=2;
+let anchors={A:0,B:null,M:null},drag=null,undo=[],redo=[];
+const beat=()=>60/p.bpm;
+const seconds=ticks=>ticks*beat()/4;
+const duration=ticks=>Number(seconds(ticks).toFixed(3)).toLocaleString('es')+' s';
+const snap=()=>+$('snap').value;
+const quantise=n=>clamp(Math.round(n/snap())*snap(),0,END);
+const current=()=>p.parts[selected];
+const atTime=src=>src==='M'?12.75:decks[src]?.at;
+const nextBar=src=>{
+ const start=anchors[src],period=beat()*4;
+ return start+(Math.floor((atTime(src)-start)/period)+1)*period;
+};
+function notify(message,error=false){
+ $('notice').textContent=message;$('notice').title=message;$('notice').classList.toggle('error',error);
+}
+function save(){
+ if(persistent){
+  try{localStorage.setItem(KEY,JSON.stringify({projects,active}))}
+  catch{persistent=false}
+ }
+ $('storage').textContent=persistent?'Maqueta guardada localmente · Solo datos visuales':'Solo en memoria · Se pierde al recargar';
+}
+function modal(title,content,action,apply){
+ $('heading').textContent=title;$('details').innerHTML=content;$('problem').textContent='';
+ $('confirm').hidden=!action;$('confirm').textContent=action||'';
+ $('confirm').disabled=false;$('cancel').textContent=action?'Cancelar':'Cerrar';
+ $('form').onsubmit=e=>{e.preventDefault();if(apply&&apply()!==false)$('dialog').close()};
+ $('dialog').showModal();
+}
+$('cancel').onclick=()=>$('dialog').close();
+// Static illustration only. Each cut keeps its original horizontal coordinates.
+function waveform(seed,width=360){
+ let path='';
+ for(let x=0;x<width;x++){
+  const r=((x*x*113+x*7+seed*89)%479)/479;
+  const phase=(x+seed*31)%[67,79,96,61][seed%4];
+  const accent=(x+seed)%23;
+  const h=(phase<12?.23:phase<39?.95:.61)*(13+r*22+11*Math.exp(-accent/4));
+  path+='M'+x+' '+(50-h).toFixed(1)+'v'+(2*h).toFixed(1);
+ }
+ return '<svg aria-hidden="true" class="pattern" viewBox="0 0 '+width+' 100" preserveAspectRatio="none"><path stroke-width="1.1" stroke="currentColor" d="'+path+'"/></svg>';
+}
+function drawDecks(){
+ $('decks').innerHTML=['A','B'].map((letter,i)=>{
+  const d=decks[letter];
+  const scope=d?waveform(i+2,920)+'<span style="position:absolute;top:0;bottom:0;left:50%;border-inline:1px solid #101214;background:white;width:4px"></span>':'<span>Disponible para recibir la mezcla</span>';
+  return '<div class="lane '+letter+'"><div class="meta"><div class="row"><strong>'+letter+'</strong><b class="num">'+(d?stamp(d.at):'--:--')+'</b></div><small class="clip">'+(d?escapeText(d.name):'Deck vacío')+'</small></div>'+
+   '<div class="grow trace '+(d?'':'empty')+'">'+scope+'</div><div class="timing"><button id="deck'+letter+'" '+(d&&!d.paused?'disabled':'')+'>'+(d?'Vaciar '+letter+'…':'Cargar ejemplo '+letter)+'</button><small>'+(d?'En pausa · '+durationForDeck(d):'Sin pista')+'</small></div></div>';
+ }).join('');
+ for(const letter of ['A','B'])$('deck'+letter).onclick=()=>changeDeck(letter);
+}
+function durationForDeck(d){return stamp(d.duration).slice(0,d.mix?9:5)}
+function changeDeck(letter){
+ const d=decks[letter];
+ if(!d){
+  decks[letter]={name:letter==='A'?'Horizonte':'Litoral',at:12.75,duration:240,paused:true};
+  drawDecks();captureControls();update();notify('Ejemplo cargado en '+letter+' en pausa.');return;
+ }
+ if(!d.paused)return;
+ modal('Vaciar deck '+letter,'<p>Se retirará «'+escapeText(d.name)+'» del deck en pausa. Los clips y el montaje se conservan.</p>','Vaciar '+letter,()=>{
+  if(decks[letter]!==d||!d.paused)return false;
+  decks[letter]=null;anchors[letter]=anchors.M=null;drawDecks();captureControls();update();notify('Deck '+letter+' vacío. Puedes enviar la mezcla.');
+ });
+}
+function captureControls(){
+ const src=$('source').value;
+ const hasSource=src==='M'?!!(decks.A||decks.B):!!decks[src];
+ const marked=hasSource&&anchors[src]!==null;
+ const end=nextBar(src)+seconds(bars*BAR);
+ const short=marked&&src!=='M'&&end>decks[src].duration+1e-8;
+ $('mark').disabled=!hasSource;$('capture').disabled=!marked||short;
+ $('anchor').textContent=marked?'1 en '+stamp(anchors[src]):hasSource?'Sin referencia':'Fuente vacía';
+ $('next').textContent=short?'Falta duración':marked?'Inicio '+stamp(nextBar(src)):hasSource?'Pulsa Marcar 1':'Carga un ejemplo';
+ $('duration').textContent=duration(bars*BAR)+' · '+(src==='M'?'Sin preescucha':'Antes del fader');
+ $('bpm').textContent=tempoLabel();
+ [...$('lengths').children].forEach(b=>b.setAttribute('aria-pressed',String(+b.textContent===bars)));
+}
+$('lengths').onclick=e=>{const b=e.target.closest('button');if(b){bars=+b.textContent;captureControls()}};
+$('source').onchange=captureControls;
+$('mark').onclick=()=>{
+ const src=$('source').value;
+ anchors[src]=atTime(src);captureControls();
+ notify('Tiempo 1 marcado en '+stamp(anchors[src])+'. La captura empezará un compás después.');
+};
+$('capture').onclick=()=>{
+ const src=$('source').value, start=nextBar(src), end=start+seconds(bars*BAR);
+ const routing=src==='M'?'Mezcla máster sin preescucha.':'Después de FX y sampler, antes del fader del canal.';
+ modal('Captura de ejemplo · '+sources[src],'<p>'+routing+' La maqueta simula la captura completa sin leer ni crear audio.</p>'+
+  '<div class="info"><b>'+bars+(bars===1?' compás':' compases')+' · '+tempoLabel()+' · '+duration(bars*BAR)+'</b><p class="num">'+stamp(start)+' – '+stamp(end)+'</p></div>'+
+  '<label>Nombre del clip<input required id="clipName" maxlength="30"></label>','Guardar clip',()=>{
+   const name=$('clipName').value.trim();
+   if(!name){$('problem').textContent='Escribe un nombre para el clip.';return false}
+   p.clips.push({name,src,bars,start});save();drawBank();$('bank').scrollTop=$('bank').scrollHeight;
+   notify('«'+name+'» guardado. Arrástralo a un espacio libre o usa el botón de añadir.');
+  });
+ $('clipName').value='Toma '+pad(p.clips.length+1);$('clipName').select();
+};
+function drawBank(){
+ $('total').textContent=p.clips.length;
+ $('bank').innerHTML=p.clips.map((c,i)=>'<div class="entry '+c.src+'"><div class="drag" data-clip="'+i+'" title="'+escapeText(c.name)+' · '+sources[c.src]+'">'+
+  '<div class="clip"><span class="origin">'+c.src+'</span><strong>'+escapeText(c.name)+'</strong></div><small>'+c.bars+(c.bars===1?' compás':' compases')+' · '+duration(c.bars*BAR)+'</small>'+waveform(i,150)+'</div>'+
+  '<button class="icon" data-add="'+i+'" aria-label="Añadir '+escapeText(c.name)+' en el cursor" title="Añadir en el cursor">'+svgIcon('plus')+'</button></div>').join('')||
+  '<p class="sub" style="padding:16px 4px">Marca el primer tiempo y simula una grabación para guardar tu primer clip.</p>';
+}
+function partAt(row,tick){return p.parts.findIndex(t=>t.lane===row&&tick>=t.start&&tick<t.start+t.len)}
+function drawParts(focus=false){
+ for(const row of [0,1]){
+  let grid='';
+  for(let n=1;n<END;n+=Math.min(4,snap()))grid+='<i class="tick '+(n%BAR===0?'major':n%4?'minor':'')+'" style="left:'+pct(n)+'"></i>';
+  $('track'+row).innerHTML=grid+p.parts.map((t,i)=>{
+   if(t.lane!==row)return '';
+   const c=p.clips[t.clip], name=escapeText(c.name);
+   const desc=sources[c.src]+' · '+name+' · '+pos(t.start)+' a '+pos(t.start+t.len);
+   return '<button class="part '+c.src+(t.len<12?' tiny':'')+'" data-part="'+i+'" aria-label="'+desc+'" title="'+desc+'" style="left:'+pct(t.start)+';width:calc('+pct(t.len)+' - 1px)">'+
+    '<span class="title clip"><span class="origin">'+c.src+'</span>'+name+'</span><span class="signal"><span style="position:absolute;top:0;bottom:0;width:'+100*c.bars*BAR/t.len+'%;left:'+(-100*t.offset/t.len)+'%">'+waveform(t.clip)+'</span></span></button>';
+  }).join('');
+ }
+ update();
+ if(focus)document.querySelector('[data-part="'+selected+'"]')?.focus();
+}
+function update(){
+ const t=current();
+ for(const row of [0,1]){
+  $('lane'+row).setAttribute('aria-pressed',String(row===lane));
+  $('track'+row).classList.toggle('active',row===lane);
+ }
+ for(const b of document.querySelectorAll('[data-part]')){const yes=+b.dataset.part===selected;b.classList.toggle('selected',yes);b.setAttribute('aria-pressed',String(yes))}
+ $('needle').style.left=pct(cursor);
+ $('position').textContent=pos(cursor);
+ $('prev').disabled=cursor===0;$('forward').disabled=cursor===END;
+ $('selection').textContent=t?p.clips[t.clip].name:'Espacio libre';
+ $('selection').title=$('selection').textContent;
+ $('selectedInfo').textContent='Carril '+(lane+1)+(t?' · '+pos(t.start)+' – '+pos(t.start+t.len):' · Añade un clip');
+ $('split').disabled=!t||cursor<=t.start||cursor>=t.start+t.len;
+ $('trim').disabled=!t;$('remove').disabled=!t;
+ $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
+ $('extent').textContent='8 compases · '+duration(END);
+ $('result').textContent=p.parts.length?'Mezcla de ambos carriles':'Montaje vacío';
+ $('resultMeta').textContent='  ·  '+p.parts.length+' fragmentos  ·  '+duration(END);
+ $('sendMix').disabled=!p.parts.length||!!(decks.A&&decks.B);
+ $('sendMix').title=decks.A&&decks.B?'Vacía primero un deck en pausa':'Elegir los compases de la mezcla';
+ if(decks.A&&decks.B)$('resultMeta').textContent=' · Vacía un deck en pausa para poder enviar.';
+}
+function moveCursor(tick,row=lane){
+ cursor=quantise(tick);lane=row;selected=partAt(row,cursor);update();
+}
+$('prev').onclick=()=>moveCursor(cursor-snap());
+$('forward').onclick=()=>moveCursor(cursor+snap());
+$('snap').onchange=()=>{cursor=quantise(cursor);drawParts()};
+for(const row of [0,1])$('lane'+row).onclick=()=>moveCursor(cursor,row);
+$('ruler').innerHTML=Array.from({length:8},(_,i)=>'<span>'+(i+1)+'</span>').join('')+
+ Array.from({length:32},(_,i)=>'<i style="left:'+pct(i*4)+'"></i>').join('');
+function tickAt(x){
+ const r=$('ruler').getBoundingClientRect();return (x-r.left)/r.width*END;
+}
+$('ruler').onclick=e=>moveCursor(tickAt(e.clientX));
+function snapshot(){return {parts:p.parts.map(t=>({...t})),lane,cursor,selected}}
+function checkpoint(){
+ undo.push(snapshot());if(undo.length>60)undo.shift();redo=[];
+}
+function finish(message,focus=false){save();drawParts(focus);notify(message)}
+function restore(from,to,message){
+ if(!from.length)return;
+ to.push(snapshot());const state=from.pop();
+ p.parts=state.parts;lane=state.lane;cursor=state.cursor;selected=state.selected;
+ finish(message);
+}
+$('undo').onclick=()=>restore(undo,redo,'Cambio deshecho. Los clips guardados se conservan.');
+$('redo').onclick=()=>restore(redo,undo,'Cambio rehecho.');
+function fits(t,except=-1){
+ return t.start>=0&&t.start+t.len<=END&&!p.parts.some((a,i)=>i!==except&&a.lane===t.lane&&t.start<a.start+a.len&&a.start<t.start+t.len);
+}
+function place(t,index=-1,focus=false){
+ if(!fits(t,index)){notify('No cabe ahí. Elige un tramo libre del mismo tamaño o usa el otro carril.',true);return}
+ if(index>=0&&t.start===p.parts[index].start&&t.lane===p.parts[index].lane)return;
+ checkpoint();
+ if(index<0){selected=p.parts.push(t)-1}else{p.parts[index]=t;selected=index}
+ cursor=t.start;lane=t.lane;finish('Carril '+(lane+1)+' · Inicio en '+pos(cursor)+'. La toma se conserva.',focus);
+}
+function copyOf(clip,row,start){return {clip,lane:row,start,offset:0,len:p.clips[clip].bars*BAR}}
+$('bank').onclick=e=>{
+ const b=e.target.closest('[data-add]');
+ if(b)place(copyOf(+b.dataset.add,lane,cursor));
+};
+function cut(a,b){
+ const t=current();
+ if(!t||a<t.start||b>t.start+t.len||a>b)return;
+ const pieces=[];
+ if(a>t.start)pieces.push({...t,len:a-t.start});
+ if(b<t.start+t.len)pieces.push({...t,start:b,len:t.start+t.len-b,offset:t.offset+b-t.start});
+ checkpoint();p.parts.splice(selected,1,...pieces);
+ cursor=b;selected=partAt(lane,b);
+ if(selected<0&&a>t.start)selected=partAt(lane,a-1);
+ finish(a===b?'Clip dividido. Mueve o quita cualquiera de las dos partes.':'Tramo retirado. El hueco queda en silencio en este carril.');
+}
+$('split').onclick=()=>{if(!$('split').disabled)cut(cursor,cursor)};
+$('remove').onclick=()=>{const t=current();if(t)cut(t.start,t.start+t.len)};
+$('trim').onclick=()=>{
+ const t=current(), end=t.start+t.len;
+ let opts='';
+ for(let n=t.start;n<=end;n++)if(n===t.start||n===end||n%snap()===0)opts+='<option value="'+n+'">'+pos(n)+' · '+stamp(seconds(n))+'</option>';
+ modal('Quitar tramo del carril '+(lane+1),'<p>Selecciona los límites en compás, tiempo y subdivisión. El resto queda en su sitio. La toma guardada se conserva.</p>'+
+  '<div class="row"><label class="grow">Desde<select id="from">'+opts+'</select></label><label class="grow">Hasta<select id="to">'+opts+'</select></label></div>','Quitar tramo',()=>{
+   const a=+$('from').value,b=+$('to').value;
+   if(b<=a){$('problem').textContent='El final debe ir después del inicio.';return false}
+   cut(a,b);
+  });
+ const from=cursor>=t.start&&cursor<end&&cursor%snap()===0?cursor:t.start;
+ $('from').value=from;
+ $('to').value=Math.min(end,Math.floor(from/snap()+1)*snap());
+};
+function cancelDrag(){
+ if(!drag)return;
+ drag.ghost?.remove();drag=null;
+}
+document.addEventListener('pointerdown',e=>{
+ if(e.button!==0||$('dialog').open||drag)return;
+ const part=e.target.closest('[data-part]'),source=e.target.closest('[data-clip]'),track=e.target.closest('.track');
+ if(!part&&!source){
+  if(track)moveCursor(tickAt(e.clientX),+track.id.slice(-1));
+  return;
+ }
+ const i=part?+part.dataset.part:-1;
+ const t=part?p.parts[i]:copyOf(+source.dataset.clip,lane,0);
+ drag={i,t,x:e.clientX,y:e.clientY,offset:part?tickAt(e.clientX)-t.start:0,id:e.pointerId};
+ (part||source).setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove',e=>{
+ if(!drag||e.pointerId!==drag.id)return;
+ if(!drag.ghost&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
+ if(!drag.ghost){drag.ghost=document.createElement('div');drag.ghost.className='ghost'}
+ const row=[0,1].find(n=>{
+  const r=$('track'+n).getBoundingClientRect();
+  return e.clientY>=r.top&&e.clientY<=r.bottom&&e.clientX>=r.left&&e.clientX<=r.right;
+ });
+ if(row===undefined){drag.ghost.remove();drag.target=null;return}
+ const start=Math.round((tickAt(e.clientX)-drag.offset)/snap())*snap();
+ drag.target={...drag.t,lane:row,start};
+ const validDrop=fits(drag.target,drag.i);
+ drag.ghost.style.left=pct(Math.max(0,start));drag.ghost.style.width=pct(Math.min(END,start+drag.t.len)-Math.max(0,start));
+ drag.ghost.classList.toggle('invalid',!validDrop);
+ $('track'+row).append(drag.ghost);
+ notify(validDrop?'Carril '+(row+1)+' · '+pos(start)+' – '+pos(start+drag.t.len):'No cabe aquí. Prueba en otro tramo o carril.',!validDrop);
+});
+document.addEventListener('pointerup',e=>{
+ if(!drag||e.pointerId!==drag.id)return;
+ const {i,t,ghost,target}=drag;cancelDrag();
+ if(ghost){
+  if(target)place(target,i);else notify('Movimiento cancelado.');
+ }else if(i>=0){
+  selected=i;lane=t.lane;cursor=clamp(quantise(tickAt(e.clientX)),t.start,t.start+t.len);update();
+ }
+});
+document.addEventListener('pointercancel',cancelDrag);
+window.addEventListener('blur',cancelDrag);
+$('arrange').addEventListener('keydown',e=>{
+ const b=e.target.closest('[data-part]');if(!b)return;
+ const i=+b.dataset.part,t=p.parts[i];
+ if(e.key==='Enter'||e.key===' '){
+  e.preventDefault();selected=i;lane=t.lane;cursor=t.start;update();return;
+ }
+ const arrow={ArrowLeft:-1,ArrowRight:1,ArrowUp:-1,ArrowDown:1}[e.key];
+ if(!arrow)return;
+ e.preventDefault();
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight')place({...t,start:t.start+arrow*snap()},i,true);
+ else place({...t,lane:clamp(t.lane+arrow,0,1)},i,true);
+});
+document.addEventListener('keydown',e=>{
+ if($('dialog').open)return;
+ if(e.key==='Escape'&&drag){cancelDrag();notify('Movimiento cancelado.')}
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){
+  e.preventDefault();cancelDrag();$(e.shiftKey?'redo':'undo').click();
+ }
+});
+$('sendMix').onclick=()=>{
+ if(!p.parts.length||decks.A&&decks.B)return;
+ const choices=['A','B'].map(k=>'<option value="'+k+'" '+(decks[k]?'disabled':'selected')+'>Deck '+k+(decks[k]?' · Ocupado':' · Vacío')+'</option>').join('');
+ const options=Array.from({length:8},(_,i)=>'<option value="'+(i+1)+'">'+(i+1)+'</option>').join('');
+ const range=()=>({first:(+$('barFrom').value-1)*BAR,end:+$('barTo').value*BAR});
+ function validateRange(){
+  const {first,end}=range();
+  const empty=!p.parts.some(t=>t.start<end&&t.start+t.len>first);
+  $('problem').textContent=end<=first?'El compás final debe ser igual o posterior al inicial.':empty?'El tramo está vacío. Elige compases con algún clip.':'';
+  $('confirm').disabled=!!$('problem').textContent;
+  $('rangeInfo').textContent=end>first?duration(end-first)+' · '+tempoLabel():'';
+  return !$('confirm').disabled;
+ }
+ modal('Enviar mezcla a un deck vacío','<p>Elige los compases de ambos carriles. Se incluyen el compás final y los huecos. El deck quedará en pausa desde el inicio, con las mismas salidas.</p>'+
+  '<div class="row"><label class="grow">Primer compás<select id="barFrom">'+options+'</select></label><label class="grow">Último compás<select id="barTo">'+options+'</select></label></div>'+
+  '<div class="info row"><b class="grow clip">'+escapeText(p.name)+'</b><span id="rangeInfo"></span></div>'+
+  '<label>Destino<select id="destination">'+choices+'</select></label><small>La maqueta solo actualiza el estado visual del deck.</small>','Cargar en pausa',()=>{
+   const k=$('destination').value;
+   if(!validateRange())return false;
+   if(decks[k]){$('problem').textContent='El destino está ocupado. Elige un deck vacío.';return false}
+   const {first,end}=range();
+   decks[k]={name:p.name,at:0,duration:seconds(end-first),paused:true,mix:true};anchors[k]=null;
+   drawDecks();captureControls();update();notify('Mezcla de ejemplo en '+k+' · 00:00 · En pausa. El montaje sigue editable.');
+  });
+ $('barFrom').value='1';$('barTo').value='8';
+ $('barFrom').onchange=$('barTo').onchange=validateRange;
+ validateRange();
+};
+function mount(firstView=false){
+ p=projects[active];undo=[];redo=[];anchors={A:firstView&&active===0&&decks.A?0:null,B:null,M:null};
+ selected=p.parts.length?0:-1;lane=current()?.lane??0;cursor=current()?current().start+Math.floor(current().len/2):0;
+ if(active===0&&selected===0&&current()?.len===64)cursor=current().start+24;
+ $('projects').innerHTML=projects.map((item,i)=>'<option value="'+i+'">'+escapeText(item.name)+'</option>').join('');
+ $('projects').value=active;drawDecks();captureControls();drawBank();drawParts();save();
+}
+$('projects').onchange=()=>{active=+$('projects').value;mount();notify('Proyecto abierto. Los decks se mantienen en pausa.')};
+$('create').onclick=()=>{
+ modal('Nuevo proyecto','<p>El tempo queda fijo al crear el montaje. Puedes volver a tus proyectos con el selector superior.</p>'+
+  '<label>Nombre<input id="projectName" required maxlength="30"></label><label>BPM manual · 60 a 200<input id="tempo" type="text" inputmode="decimal" maxlength="6" value="120" required></label>'+
+  '<small>8 compases · 4/4 · Dos carriles</small>','Crear proyecto',()=>{
+   const name=$('projectName').value.trim(),tempo=$('tempo').value.trim().replace(',','.'),bpm=Number(tempo);
+   if(!name||projects.some(item=>item.name.toLowerCase()===name.toLowerCase())){$('problem').textContent='Escribe un nombre nuevo.';return false}
+   if(!/^\d{2,3}(\.\d{1,2})?$/.test(tempo)||!validTempo(bpm)){
+    $('problem').textContent='Escribe un tempo entre 60 y 200 con hasta dos decimales, por ejemplo 123,45.';return false;
+   }
+   active=projects.push({name,bpm,clips:[],parts:[]})-1;
+   mount();notify('Elige la fuente y marca el primer tiempo antes de capturar.');
+  });
+ $('projectName').value='Montaje '+pad(projects.length+1);$('projectName').select();
+};
+$('help').onclick=()=>modal('Cómo probar el montaje',
+ '<p>Esta maqueta utiliza datos visuales. Nunca escucha, reproduce ni exporta audio.</p><ol>'+
+ '<li>Elige un deck con pista o el máster. «Marcar 1» fija el inicio en la posición de ejemplo. La captura empieza en el siguiente compás.</li>'+
+ '<li>Guarda una toma. Arrástrala desde la izquierda o elige un carril, pulsa la regla y usa el botón de añadir.</li>'+
+ '<li>Haz clic dentro de un fragmento para colocar el cursor. El indicador muestra compás, tiempo y cuarto de tiempo. Divide o quita un tramo.</li>'+
+ '<li>Arrastra para mover. Con teclado, enfoca el clip y usa las flechas para moverlo o cambiarlo de carril. Deshaz con ⌘ o Ctrl + Z.</li>'+
+ '<li>Envía uno o varios compases a un deck vacío. Para liberar uno en pausa, pulsa Vaciar y confirma.</li></ol>'+
+ '<p>El guardado local de la maqueta incluye proyectos, clips y posiciones. Los decks y el historial de deshacer se reinician al recargar. Usa nombres ficticios.</p>','',null);
+mount(true);notify('Haz clic en un clip para situar el cursor. Arrastra para moverlo o usa las flechas con el clip enfocado.');
+</script>
+</body>
+</html>

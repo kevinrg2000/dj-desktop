@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>DJ Desktop · Propuesta de cabina</title>
+<style>
+:root {
+  color-scheme: dark;
+  --deck: #181b1e; --well: #101214; --panel: #202428; --rule: #373c41;
+  --text: #f3f5f6; --secondary: #b1bbc3; --scale: #87929b; --rail: #6c777e;
+  --a: #76d6ff; --b: #ffae70; --danger: #ff938e; --focus: #fff4a6;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --pad: clamp(20px, 2.35vw, 46px);
+  font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--text); background: var(--well);
+}
+* { box-sizing: border-box }
+body,h1,h2,p { margin: 0 }
+body { min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto }
+button,select,input { color: inherit; font: inherit; cursor: pointer; margin: 0 }
+button,select {
+  background: var(--panel); border: 1px solid var(--rail); padding: 0 14px;
+  min-height: 40px; border-radius: 6px; font-size: 14px; font-weight: 550;
+}
+button { display: inline-flex; align-items: center; justify-content: center; gap: 9px }
+button:hover:enabled,select:hover { border-color: var(--text); filter: brightness(1.1) }
+button:active:enabled { transform: translateY(1px) }
+:disabled { cursor: not-allowed; opacity: .52 }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px }
+svg { display: block; flex-shrink: 0; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+[hidden] { display: none !important }
+header,footer,.row,.identity,.route,.details,.channel-head,.cross-head,.seek-labels,.review { display: flex; align-items: center }
+header,footer,.channel-head,.cross-head,.seek-labels { justify-content: space-between }
+header,footer { gap: 18px; padding: 0 var(--pad); flex-wrap: wrap }
+header { min-height: 70px; border-bottom: 1px solid var(--rule) }
+h1 { font-size: 20px; font-weight: 650; letter-spacing: -.65px }
+.identity,.route,.details,.review { gap: 12px }
+.identity svg { width: 32px; height: 30px; stroke-width: 3; stroke-linecap: square }
+.route { font-size: 14px; font-weight: 550 }
+.route svg { color: var(--secondary) }
+.details { font: 13px var(--mono); color: var(--secondary); gap: 16px }
+.details:before { content: ""; height: 18px; border-left: 1px solid var(--rule); margin-left: 4px }
+#configure { margin-left: 8px }
+#warning { padding: 12px var(--pad); background: #491e21; color: #ffdad8; text-align: center }
+main { display: grid; grid-template-columns: minmax(0,1fr) clamp(278px,24vw,420px) minmax(0,1fr) }
+section { min-width: 0 }
+.A { --ink: var(--a) }
+.B { --ink: var(--b) }
+.deck {
+  display: grid; grid-template-rows: auto minmax(266px,1fr) auto auto;
+  background: var(--deck); padding: 0 var(--pad) clamp(20px,3.6vh,42px);
+}
+.row { min-height: clamp(90px,12vh,124px); gap: 14px; border-bottom: 1px solid var(--rule) }
+.letter { color: var(--ink); font-size: 40px; font-weight: 750; line-height: 1; letter-spacing: -2px }
+.file { min-width: 0; flex: 1 }
+.file h2 { font-size: clamp(18px,1.42vw,26px); letter-spacing: -.4px; font-weight: 620; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.file p { color: var(--secondary); font-size: 13px; margin-top: 4px }
+.clock { align-self: stretch; display: grid; place-items: center; position: relative; container-type: size; min-height: 266px }
+.clock svg.dial { position: absolute; height: 94%; width: 98%; max-width: 94cqh; stroke-linecap: butt }
+.dial .disc { fill: var(--well); stroke: var(--rule); stroke-width: 1 }
+.dial .track { stroke: var(--rule); stroke-width: 5 }
+.dial .sweep { stroke: var(--ink); stroke-width: 5 }
+.dial .marker { fill: var(--ink); stroke: var(--well); stroke-width: 2 }
+.dial .ticks { stroke: var(--rail); stroke-width: 1.3 }
+.dial .major { stroke: var(--secondary); stroke-width: 1.8 }
+.dial .grooves { stroke: var(--panel); stroke-width: 1 }
+.reading { z-index: 1; text-align: center; display: grid; justify-items: center; gap: 3cqmin; max-width: 64cqmin }
+.status { display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--ink); font-size: clamp(13px,4.1cqmin,20px); font-weight: 580 }
+.status svg { width: 1em; height: 1em }
+.time { font: 560 16.6cqmin/1 var(--mono); letter-spacing: -.08em; padding-right: .08em; font-variant-numeric: tabular-nums }
+.time small { color: var(--ink); font-size: .56em; letter-spacing: -.065em; margin-left: .05em }
+.remaining { font: 500 clamp(13px,4.7cqmin,22px) var(--mono); color: var(--secondary) }
+.message { font-size: clamp(14px,4cqmin,19px); color: var(--secondary); text-wrap: balance; max-width: 52cqmin }
+.fault { color: var(--danger) }
+.seek-labels,.cross-head,.channel-head,.axis { font: 13px var(--mono); color: var(--secondary) }
+.seek-labels { margin-bottom: 4px }
+.seek-labels strong { font-weight: 550; color: var(--text) }
+.range { position: relative; height: 42px; display: grid; align-items: center }
+.range input { appearance: none; -webkit-appearance: none; position: absolute; z-index: 2; height: 100%; width: 100%; background: transparent; border: 0; padding: 0; border-radius: 2px }
+.bar { position: relative; background: var(--rail); pointer-events: none; height: 5px; border-radius: 2px; overflow: hidden }
+.bar::before { content: ""; display: block; height: 100%; width: var(--amount); background: var(--ink) }
+.range input::-webkit-slider-thumb { appearance: none; width: 7px; height: 24px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--deck) }
+.range input::-moz-range-thumb { width: 7px; height: 24px; border: 0; border-radius: 2px; background: var(--text) }
+.range input:disabled + .bar { opacity: .55 }
+.transport { display: grid; grid-template-columns: auto 1fr; gap: 12px; margin-top: 15px }
+.transport button { height: clamp(50px,7vh,70px); padding: 0 22px; font-size: 16px }
+.play { background: var(--ink); border-color: transparent; color: var(--well); font-weight: 680 }
+.play svg { width: 20px; height: 20px }
+.mixer {
+  display: grid; grid-template-rows: auto 1fr auto; padding: 0 var(--pad) clamp(20px,3.6vh,42px);
+  border-inline: 1px solid var(--rule);
+}
+.mixer h2 { font-size: 17px; font-weight: 580; justify-content: center; letter-spacing: -.25px }
+.mixer h2 svg { color: var(--secondary) }
+.channels { display: grid; grid-template-columns: 1fr 44px 1fr; padding: clamp(20px,3.6vh,40px) 0; min-height: 292px }
+.channel { display: grid; grid-template-rows: 24px 1fr 24px; justify-items: center; gap: 14px }
+.channel label { color: var(--ink); font-weight: 680; font-size: 18px }
+.channel output { font: 600 16px var(--mono); color: var(--ink) }
+.fader { position: relative; width: 100%; max-width: 106px; height: 100%; min-height: 166px }
+.fader input { writing-mode: vertical-lr; direction: rtl; cursor: ns-resize; touch-action: none }
+.fader .bar { position: absolute; left: calc(50% - 3px); width: 6px; top: 13px; bottom: 13px; height: auto; background: var(--rail) }
+.fader .bar::before { width: 100%; height: var(--amount); position: absolute; bottom: 0; background: var(--ink) }
+.fader input::-webkit-slider-thumb { width: 52px; height: 26px; background: var(--panel); border: 1px solid var(--scale); box-shadow: 0 3px 0 #08090a }
+.fader input::-moz-range-thumb { width: 52px; height: 26px; background: var(--panel); border: 1px solid var(--scale) }
+.fader .needle { position: absolute; z-index: 3; pointer-events: none; left: calc(50% - 25px); width: 50px; height: 3px; background: var(--ink); bottom: calc((100% - 26px) * var(--fraction) + 11.5px) }
+.axis { display: flex; flex-direction: column; justify-content: space-between; align-items: center; margin-block: 43px; font-size: 12px }
+.axis span { position: relative; display: flex; justify-content: center; align-items: center; height: 16px; width: 100% }
+.axis span::before,.axis span::after { content: ""; position: absolute; width: clamp(10px,1.2vw,24px); border-top: 1px solid var(--rail); left: -10px }
+.axis span::after { left: auto; right: -10px }
+.axis span:empty::before,.axis span:empty::after { width: 7px }
+.cross { border-top: 1px solid var(--rule); padding-top: 23px }
+.cross-head { margin-bottom: 12px }
+.cross-head label { font: 570 15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color: var(--text) }
+.cross .bar { background: var(--rail) }
+.cross .range { cursor: ew-resize; height: clamp(50px,7vh,70px) }
+.cross input::-webkit-slider-thumb { width: 25px; height: 44px; background: var(--text); border: 1px solid var(--scale) }
+.cross input::-moz-range-thumb { width: 25px; height: 44px; background: var(--text); border: 1px solid var(--scale) }
+.cross .needle { z-index: 3; position: absolute; width: 3px; height: 42px; pointer-events: none; background: var(--well); left: calc((100% - 25px) * var(--fraction) + 11px) }
+.ends { display: flex; justify-content: space-between; font-weight: 670; color: var(--a) }
+.ends span:last-child { color: var(--b) }
+.ends i { height: 8px; border-left: 1px solid var(--scale) }
+footer { min-height: 60px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--secondary); padding-block: 8px }
+footer b { color: var(--text); font-weight: 580 }
+footer select,footer button { font-size: 13px; min-height: 34px; color: var(--text) }
+dialog { width: min(430px,94vw); background: var(--deck); color: var(--text); padding: 26px; border: 1px solid var(--rail); border-radius: 10px }
+dialog::backdrop { background: #050608bd }
+dialog h2 { margin: 0 0 10px; font-size: 21px }
+dialog p { color: var(--secondary); margin-bottom: 18px }
+dialog label { display: grid; gap: 6px; margin-top: 14px }
+dialog .actions { display: flex; gap: 10px; justify-content: end; margin-top: 24px }
+.primary { background: var(--text); color: var(--well) }
+@media (max-height: 720px) {
+  header { min-height: 58px } .row { min-height: 76px } .transport { margin-top: 6px }
+  footer { min-height: 48px } .cross { padding-top: 14px } .channels { padding-block: 16px }
+}
+@media (max-width: 1120px) {
+  :root { --pad: 16px } main { grid-template-columns: minmax(0,1fr) 250px minmax(0,1fr) }
+  .row { gap: 10px } .letter { font-size: 32px } .load { padding: 0 10px }
+  .transport button { padding: 0 12px } .file p { font-size: 12px }
+}
+@media (max-width: 920px) {
+  header, footer { padding-block: 12px } .route,.review { flex-wrap: wrap }
+  .details { font-size: 12px } main { grid-template-columns: 1fr 1fr }
+  .deck { border-bottom: 1px solid var(--rule) } .deck.B { border-left: 1px solid var(--rule) }
+  .mixer { grid-column: 1 / -1; grid-row: 2; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; gap: 0 40px }
+  .mixer h2 { grid-column: 1 / -1; min-height: 60px } .cross { align-self: center; border-top: 0 }
+  .channels { min-height: 252px; padding-bottom: 0 } .clock { height: 310px }
+}
+@media (max-width: 660px) {
+  main { display: flex; flex-direction: column } .mixer { display: block }
+  .deck.B { border-left: 0 } .row { min-height: 82px } .file p { white-space: normal }
+  .channels { max-width: 320px; margin: auto } .review { gap: 8px }
+  .route { gap: 8px } .details { order: 2; width: 100% } .details:before { display: none } #configure { margin-left: 0 }
+}
+</style>
+</head>
+<body>
+<div>
+<header>
+  <div class="identity">
+    <svg viewBox="0 0 32 28" aria-hidden="true"><path stroke="var(--a)" d="M3 11v7M9 5v18M15 9v10"/><path stroke="var(--b)" d="M21 3v22M27 10v8"/></svg>
+    <h1>DJ Desktop</h1>
+  </div>
+  <div class="route">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/></svg>
+    <span id="device"></span><span class="details" id="format"></span>
+    <button id="configure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h5m4 0h9M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2.5"/><circle cx="14" cy="17" r="2.5"/></svg>Salida</button>
+  </div>
+</header>
+<div id="warning" role="alert" hidden>Salida desconectada. Ambos decks están detenidos. Abre Salida para volver a conectar.</div>
+</div>
+<main>
+  <section class="deck A" aria-label="Deck A"></section>
+  <section class="mixer" aria-labelledby="mix-title">
+    <h2 class="row" id="mix-title">Mezclador</h2>
+    <div class="channels">
+      <div class="channel A"></div>
+      <div class="axis" aria-hidden="true"><span>100</span><span></span><span>80</span><span></span><span>60</span><span></span><span>40</span><span></span><span>20</span><span></span><span>0</span></div>
+      <div class="channel B"></div>
+    </div>
+    <div class="cross">
+      <div class="cross-head"><label for="cross">Crossfader</label><output for="cross">Centro</output></div>
+      <div class="range"><input type="range" id="cross" min="-100" max="100" value="0"><div class="bar"></div><i class="needle"></i></div>
+      <div class="ends" aria-hidden="true"><span>A</span><i></i><i></i><i></i><span>B</span></div>
+    </div>
+  </section>
+  <section class="deck B" aria-label="Deck B"></section>
+</main>
+<footer>
+  <p><b>Maqueta de Fase 0</b> · Sin audio ni avance automático</p>
+  <div class="review"><label for="scene">Escenario</label>
+  <select id="scene">
+    <option value="mix">Mezcla</option><option value="empty">Cabina vacía</option>
+    <option value="loading">Carga y cancelación</option><option value="ready">Listos para iniciar</option>
+    <option value="bad">Archivo dañado</option><option value="end">Fin de pista</option>
+    <option value="lost">Salida desconectada</option>
+  </select><button id="reset">Restablecer</button></div>
+</footer>
+<dialog id="outputs" aria-labelledby="output-title">
+  <h2 id="output-title">Salida estéreo</h2>
+  <p>Opciones de ejemplo. Cambiar la salida pausa ambos decks. Tendrás que iniciar cada uno manualmente.</p>
+  <label>Dispositivo<select id="route"><option>Altavoces integrados</option><option>Interfaz USB · 1–2</option></select></label>
+  <label>Frecuencia<select id="rate"><option>44,1 kHz</option><option selected>48 kHz</option></select></label>
+  <label>Búfer<select id="buffer"><option>128 muestras</option><option selected>256 muestras</option><option>512 muestras</option></select></label>
+  <div class="actions"><button data-close>Cancelar</button><button class="primary" id="apply">Aplicar</button></div>
+</dialog>
+<dialog id="files" aria-labelledby="file-title">
+  <h2 id="file-title"></h2><p>Archivos WAV PCM de 16 o 24 bits, mono o estéreo a 44,1 o 48 kHz. La maqueta solo usa nombres ficticios.</p>
+  <label>Resultado de ejemplo<select id="result"><option value="ready">Listo</option><option value="loading">Cargando</option><option value="bad">Archivo dañado</option></select></label>
+  <div class="actions"><button data-close>Cancelar</button><button class="primary" id="choose">Ver estado</button></div>
+</dialog>
+<script>
+const $ = selector => document.querySelector(selector);
+const icon = name => {
+  const paths = {
+    load: '<path d="M3 18V5h7l2 3h9v3M3 19l3-8h16l-3 8z"/>',
+    home: '<path stroke-width="2.4" d="M5 5v14"/><path fill="currentColor" d="M18 5v14L8 12z"/>',
+    play: '<path fill="currentColor" d="M6 4l13 8-13 8z"/>',
+    pause: '<path fill="currentColor" d="M6 4h4v16H6zM14 4h4v16h-4z"/>',
+    bad: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.3"/>'
+  };
+  return '<svg aria-hidden="true" viewBox="0 0 24 24">' + paths[name] + '</svg>';
+};
+const states = { empty:"Sin archivo", loading:"Cargando", ready:"Listo", play:"Reproduciendo",
+  pause:"En pausa", end:"Fin de pista", bad:"Error de carga" };
+const info = {
+  empty:"Pulsa Cargar para elegir un WAV PCM.",
+  loading:"Preparando el archivo. Puedes cancelar la carga.",
+  bad:"El WAV está dañado. Selecciona otro archivo."
+};
+const decks = [
+  { id:"A", title:"Costa norte.wav", length:2638, meta:"24 bits · 48 kHz · Estéreo" },
+  { id:"B", title:"Luz de paso.wav", length:3184, meta:"16 bits · 44,1 kHz · Estéreo" }
+];
+let connected = true;
+let target;
+let route = ["Altavoces integrados","48 kHz","256 muestras"];
+const two = n => String(Math.floor(n)).padStart(2,"0");
+const time = units => two(units / 600) + ":" + two(units / 10 % 60);
+
+function dial() {
+  let ticks = "";
+  for (let i = 0; i < 120; i++) {
+    const major = i % 10 === 0;
+    ticks += '<path class="' + (major ? "major" : "ticks") + '" transform="rotate(' + 3*i + ')" d="M0 -155V-' + (major ? 140 : i%5 ? 150 : 146) + '"/>';
+  }
+  return '<svg class="dial" viewBox="-160 -160 320 320" aria-hidden="true">' + ticks +
+    '<circle class="disc" r="135"/><circle class="grooves" r="120"/><circle class="grooves" r="116"/>' +
+    '<circle class="track" r="130"/><circle class="sweep" r="130" pathLength="100" transform="rotate(-90)"/>' +
+    '<circle class="marker" r="6" cy="-130"/></svg>';
+}
+function buildDeck(d) {
+  const el = $(".deck." + d.id);
+  d.find = selector => el.querySelector(selector);
+  el.innerHTML = `
+    <div class="row"><span class="letter">${d.id}</span><div class="file"><h2></h2><p></p></div>
+      <button class="load"></button></div>
+    <div class="clock">${dial()}<div class="reading">
+      <div class="status" role="status"></div>
+      <div class="time"></div><div class="remaining"></div><p class="message"></p>
+    </div></div>
+    <div><div class="seek-labels"><span>Posición</span><strong></strong></div>
+      <div class="range"><input type="range" aria-label="Posición del deck ${d.id}" min="0" max="${d.length}"><div class="bar"></div></div>
+    </div>
+    <div class="transport"><button class="home" aria-label="Volver al inicio del deck ${d.id}">${icon("home")}Inicio</button>
+    <button class="play"></button></div>`;
+  d.find(".load").onclick = () => {
+    if (d.state === "loading") { setDeck(d,"empty"); return }
+    target = d;
+    $("#file-title").textContent = "Cargar en el deck " + d.id;
+    $("#result").value = "ready";
+    $("#files").showModal();
+  };
+  d.find(".play").onclick = () => {
+    setDeck(d, d.state === "play" ? "pause" : "play", d.state === "end" ? 0 : d.position);
+    if (d.state === "play") d.find(".play").focus();
+  };
+  d.find(".home").onclick = () => seek(d,0);
+  d.find("input").oninput = event => seek(d, Number(event.target.value));
+  const ch = $(".channel." + d.id);
+  ch.innerHTML = `
+    <label for="level${d.id}">${d.id}</label>
+    <div class="range fader"><input type="range" id="level${d.id}" aria-label="Volumen del canal ${d.id}" aria-orientation="vertical" value="100"><div class="bar"></div><i class="needle"></i></div>
+    <output for="level${d.id}"></output>`;
+  ch.querySelector("input").oninput = event => setLevel(event.target);
+}
+function seek(d, position) {
+  const next = position === d.length ? "end" : d.state === "end" ? "pause" : d.state;
+  setDeck(d,next,position);
+}
+function setDeck(d, state, position = 0) {
+  d.state = state;
+  d.position = position;
+  const find = d.find, hasTrack = !info[state], playing = state === "play";
+  find("h2").textContent = state === "empty" ? "Deck " + d.id : d.title;
+  find(".file p").textContent = hasTrack ? d.meta : state === "empty" ? "Sin pista" : "WAV PCM";
+  const load = find(".load");
+  load.disabled = playing;
+  load.innerHTML = state === "loading" ? "Cancelar" : icon("load") + "Cargar";
+  load.title = playing ? "Pausa el deck para cambiar de archivo" : "";
+  load.setAttribute("aria-label", load.textContent + " · Deck " + d.id);
+  const status = find(".status");
+  status.classList.toggle("fault", state === "bad");
+  const text = (["play","pause","bad"].includes(state) ? icon(state) : "") + states[state];
+  if (status.dataset.state !== state) { status.innerHTML = text; status.dataset.state = state }
+  find(".message").hidden = hasTrack;
+  find(".message").textContent = info[state] || "";
+  find(".time").hidden = find(".remaining").hidden = !hasTrack;
+  find(".time").innerHTML = time(position) + "<small>." + position % 10 + "</small>";
+  find(".remaining").textContent = "−" + time(d.length-position) + "." + (d.length-position)%10;
+  find(".seek-labels strong").textContent = hasTrack ? time(position) + " / " + time(d.length) : "––:–– / ––:––";
+  const fraction = position / d.length;
+  find(".sweep").setAttribute("stroke-dasharray", 100*fraction + " 100");
+  find(".marker").setAttribute("transform", "rotate(" + fraction*360 + ")");
+  find(".marker").style.display = hasTrack ? "block" : "none";
+  find(".range").style.setProperty("--amount", fraction*100 + "%");
+  find("input").value = position;
+  find("input").setAttribute("aria-valuetext", time(position) + "." + position%10 + " de " + time(d.length) + "." + d.length%10);
+  find("input").disabled = find(".home").disabled = !hasTrack;
+  const play = find(".play");
+  play.disabled = !connected || !hasTrack;
+  play.innerHTML = playing ? icon("pause") + "Pausar" : icon("play") + "Reproducir";
+  play.setAttribute("aria-label", play.textContent + " · Deck " + d.id);
+}
+function setLevel(input) {
+  const isCross = input.id === "cross", value = Number(input.value);
+  const fraction = isCross ? (value+100)/200 : value/100;
+  input.parentElement.style.setProperty("--fraction",fraction);
+  if (!isCross) input.parentElement.style.setProperty("--amount",value+"%");
+  const readout = isCross ? value === 0 ? "Centro" : Math.abs(value) + (value < 0 ? " % hacia A" : " % hacia B") : value+" %";
+  $('output[for="'+input.id+'"]').textContent = readout;
+  input.setAttribute("aria-valuetext",readout);
+}
+function showRoute() {
+  $("#device").textContent = connected ? route[0] : "Sin salida";
+  $("#format").textContent = connected ? route.slice(1).join(" · ") : "Desconectada";
+  $("#warning").hidden = connected;
+}
+function scenario() {
+  const scene = $("#scene").value;
+  connected = scene !== "lost";
+  route = ["Altavoces integrados","48 kHz","256 muestras"];
+  showRoute();
+  const scenes = {
+    mix:[["play",1156],["pause",683]], empty:[["empty"],["empty"]],
+    loading:[["loading"],["ready"]], ready:[["ready"],["ready"]],
+    bad:[["play",1156],["bad"]], end:[["end",decks[0].length],["ready"]],
+    lost:[["pause",1156],["pause",683]]
+  };
+  decks.forEach((d,i) => {
+    setDeck(d,...scenes[scene][i]);
+    const input = $("#level"+d.id);
+    input.value = scene === "mix" ? [85,65][i] : 100;
+    setLevel(input);
+  });
+  $("#cross").value = 0;
+  setLevel($("#cross"));
+}
+$("#cross").oninput = event => setLevel(event.target);
+$("#scene").onchange = $("#reset").onclick = scenario;
+const options = [$("#route"),$("#rate"),$("#buffer")];
+$("#configure").onclick = () => {
+  options.forEach((option,i) => option.value = route[i]);
+  $("#apply").textContent = connected ? "Aplicar" : "Reconectar";
+  $("#outputs").showModal();
+};
+$("#apply").onclick = () => {
+  const changed = options.some((option,i) => option.value !== route[i]);
+  if (changed || !connected) {
+    route = options.map(option => option.value);
+    connected = true;
+    showRoute();
+    decks.forEach(d => setDeck(d,d.state === "play" ? "pause" : d.state,d.position));
+  }
+  $("#outputs").close();
+};
+$("#choose").onclick = () => {
+  setDeck(target,$("#result").value);
+  $("#files").close();
+};
+document.querySelectorAll("[data-close]").forEach(button => button.onclick = () => button.closest("dialog").close());
+decks.forEach(buildDeck);
+scenario();
+</script>
+</body>
+</html>

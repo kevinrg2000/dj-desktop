@@ -1,0 +1,789 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>DJ Desktop · Propuesta Mixtrack Pro FX</title>
+<style>
+:root {
+  color-scheme: dark;
+  --a:#76d6ff; --b:#ffae70; --ink:#e8f2f7; --text:#f3f5f6; --sub:#b1bbc3; --focus:#fff4a6;
+  --base:#101214; --panel:#181b1e; --field:#24292e; --rail:#727e86; --line:#3d454b; --black:#090b0d;
+  --number:ui-monospace,"SFMono-Regular",Consolas,monospace; --gap:clamp(14px,1.6vw,32px);
+  background:var(--base); color:var(--text); font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  scroll-padding-block:70px 94px;
+}
+* { box-sizing:border-box }
+body,h1,h2,p,figure { margin:0 }
+body { min-height:100vh; display:flex; flex-direction:column }
+h1 { font-size:18px; letter-spacing:-.55px }
+h2 { font-size:16px; font-weight:630 }
+button,input,select { font:inherit; color:inherit; padding:0; margin:0; cursor:pointer }
+button,select {
+  display:inline-flex; justify-content:center; align-items:center; gap:6px; min-height:32px;
+  padding:4px 10px; background:var(--field); border:1px solid var(--rail); border-radius:5px;
+  font-size:13px; font-weight:570; white-space:nowrap;
+}
+button:is(:hover,:active),select:hover { border-color:var(--text); filter:brightness(1.14) }
+button[aria-pressed=true],button.strong { background:var(--ink); color:var(--base); border-color:var(--ink); font-weight:700 }
+button[aria-pressed=true] { box-shadow:inset 0 -3px 0 #0004 }
+button:active { transform:translateY(1px) }
+button:disabled { opacity:.55; cursor:not-allowed }
+:focus-visible { outline:3px solid var(--focus); outline-offset:3px; z-index:3 }
+::selection { color:var(--black); background:var(--focus) }
+svg { display:block; flex:none; fill:none }
+small,.sub { color:var(--sub); font-size:12px }
+.num,output,time { font:13px/1.25 var(--number); font-variant-numeric:tabular-nums }
+.A { --ink:var(--a) }
+.B { --ink:var(--b) }
+.row,header,footer,.fx,.transport,.overview-label,.actions,.status { display:flex; align-items:center; gap:8px }
+.between,header,footer,.overview-label { justify-content:space-between }
+header { position:sticky; z-index:8; top:0; min-height:56px; background:var(--base); padding:8px var(--gap); border-bottom:1px solid var(--line); flex-wrap:wrap }
+.brand { gap:12px }
+.brand span { color:var(--sub); font-size:13px; padding-left:14px; border-left:1px solid var(--line) }
+.status { font-size:13px; color:var(--sub) }
+.status b { color:var(--focus); font-weight:600 }
+.waves { background:var(--black) }
+.lane { display:grid; grid-template-columns:184px minmax(0,1fr) 122px; align-items:center; height:clamp(66px,9.1vh,125px); border-bottom:1px solid var(--line) }
+.clock { padding-left:var(--gap); display:flex; align-items:center; gap:14px }
+.clock b { color:var(--ink); font-size:30px; font-weight:720 }
+.clock time { display:block; font-size:22px; font-weight:580; letter-spacing:-.7px }
+.clock small { font:12px var(--number); color:var(--sub) }
+.detail,.overview { position:relative; overflow:hidden; min-width:0; isolation:isolate; color:var(--ink) }
+.detail { height:100%; border-inline:1px solid var(--line) }
+.detail svg,.overview svg { width:100%; height:100% }
+.detail::after { content:""; background:var(--text); position:absolute; left:50%; width:2px; top:0; bottom:0; box-shadow:0 0 0 1px #10121488 }
+.detail::before { content:""; position:absolute; left:calc(50% - 6px); top:0; border-inline:7px solid transparent; border-top:8px solid var(--text); z-index:2 }
+.detail .mark { position:absolute; font:11px var(--number); color:var(--sub); top:3px; background:var(--black); padding-inline:4px }
+.left { left:2px } .right { right:2px }
+.rate { display:grid; justify-items:end; padding-right:var(--gap); gap:3px }
+.rate strong { color:var(--ink); font:600 18px var(--number) }
+.rate button { min-height:25px; padding:2px 6px; font-size:12px }
+.fx { flex-wrap:wrap; padding:8px var(--gap); justify-content:space-between; gap:12px; border-bottom:1px solid var(--line) }
+.fx>strong { font-size:16px }
+.fx .row { gap:4px }
+.fx button { padding-inline:9px }
+.fx .lever b { color:var(--ink); padding:0 4px }
+.fx .lever button { font-size:12px }
+.fx [data-hold] { touch-action:none; user-select:none }
+#effects { display:grid; grid-template-columns:repeat(6,1fr); flex:1; max-width:565px }
+.fx label { font-size:12px; color:var(--sub) }
+.fx select { color:var(--text); margin-left:4px }
+.wet { display:grid; grid-template-columns:auto auto; gap:2px 8px }
+.wet output { justify-self:end }
+.wet input { grid-column:1/-1; width:106px; height:19px }
+input[type=range] { min-width:0; accent-color:var(--ink); background:transparent; width:100%; touch-action:pan-y }
+main { flex:1; display:grid; grid-template-columns:minmax(0,1fr) clamp(290px,25vw,410px) minmax(0,1fr) }
+.deck,.mixer { min-width:0; padding:14px var(--gap) 16px; display:flex; flex-direction:column; justify-content:space-between; gap:10px }
+.deck { background:var(--panel) }
+.overview-label h2 { display:inline; color:var(--ink) }
+.overview-label button { padding:2px 8px; min-height:28px }
+.overview { background:var(--black); height:clamp(34px,5.2vh,68px); margin-top:7px; border:1px solid var(--rail); border-radius:3px }
+.overview input,.rotary input { position:absolute; inset:0; width:100%; height:100%; opacity:0; z-index:3 }
+.overview:focus-within,.rotary:focus-within { outline:3px solid var(--focus); outline-offset:3px }
+.overview input { cursor:ew-resize }
+.overview .window { position:absolute; inset-block:0; min-width:3px; background:#ffffff23; border-inline:1px solid var(--ink) }
+.overview .pointer { position:absolute; inset-block:0; border-left:2px solid var(--text); transform:translateX(-1px) }
+.perform { display:grid; grid-template-columns:minmax(124px,36%) 1fr; align-items:center; gap:16px }
+.jog { position:relative; width:100%; max-width:210px; aspect-ratio:1; justify-self:center; border-radius:50%; color:var(--ink); background:var(--base) }
+.rotary { display:grid; place-items:center; position:relative; color:var(--ink) }
+.rotary>svg { width:100%; height:100%; position:absolute; inset:0; pointer-events:none }
+.rotary input { cursor:ew-resize }
+.jog .hub { display:grid; text-align:center; pointer-events:none; gap:4px }
+.hub b { font-size:14px }
+.hub output { color:var(--text); font-size:15px }
+.hub small { font-size:11px; color:var(--sub) }
+.commands { min-width:0; display:grid; gap:8px }
+.commands .row { gap:6px }
+.commands button { flex:1; padding-inline:6px }
+.commands .pitch button { flex:none; min-width:34px; font:600 16px var(--number) }
+.pitch label { flex:1; min-width:0; display:grid; grid-template-columns:1fr auto; column-gap:4px; font-size:12px }
+.pitch input { grid-column:1/-1; height:20px }
+.pitch output { color:var(--ink); font-size:12px }
+.commands .transport { display:grid; grid-template-columns:minmax(58px,1fr) 1.9fr }
+.transport button { min-height:39px; font-size:14px }
+.transport svg { fill:currentColor; width:13px; height:14px }
+.bank { display:grid; gap:6px }
+.modes,.pads { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px }
+.modes { margin-bottom:2px }
+.bank button { padding:3px; min-height:32px; font-size:12px }
+.pads button { height:clamp(36px,5vh,59px); border-radius:4px; font-size:13px }
+.pads .hit { border-color:var(--ink); color:var(--ink); background:var(--base); border-width:2px }
+.pads button[aria-pressed=true] { color:var(--black); background:var(--ink) }
+.pads button small { color:inherit; font-size:11px }
+.bottom button { font-size:12px; color:var(--sub) }
+.mixer { padding-inline:clamp(14px,1.3vw,24px); border-inline:1px solid var(--line) }
+.strips { display:grid; grid-template-columns:minmax(0,1fr) minmax(70px,1fr) minmax(0,1fr); align-items:center; row-gap:5px; flex:1 }
+.strip { display:flex; align-items:center; justify-content:space-evenly; gap:4px }
+.strip.B { flex-direction:row-reverse }
+.strip output { font-size:12px; min-width:39px; text-align:center; color:var(--ink) }
+.strips>span { font-size:12px; text-align:center; color:var(--sub) }
+.knob { width:clamp(34px,4.8vh,52px); aspect-ratio:1; background:var(--black); border-radius:50% }
+.faders { display:grid; gap:8px; padding-top:10px; border-top:1px solid var(--line) }
+.fader { display:grid; grid-template-columns:54px 1fr 46px; align-items:center; gap:6px }
+.fader button { font-size:12px; min-height:28px; padding:0 5px }
+.fader output { color:var(--ink); text-align:right }
+.cross { display:grid; gap:4px }
+.cross label { font-size:13px; font-weight:620 }
+.cross input { height:23px }
+footer { min-height:65px; padding:10px var(--gap); background:var(--base); border-top:1px solid var(--rail); position:sticky; bottom:0; z-index:5; gap:20px }
+footer .last { min-width:214px }
+#last { font-weight:650; color:var(--focus); display:block }
+#detail { color:var(--sub); font-size:13px; flex:1 }
+#scope { color:var(--text); font-size:12px; max-width:180px }
+dialog { max-width:min(630px,94vw); max-height:86vh; background:var(--panel); color:var(--text); border:1px solid var(--rail); border-radius:10px; padding:24px }
+dialog::backdrop { background:#000b }
+dialog h2 { font-size:21px }
+dialog p { color:var(--sub); margin:14px 0 }
+dialog .fader { grid-template-columns:120px 1fr 70px; margin:14px 0 }
+dialog h3 { font-size:15px; margin:16px 0 4px }
+dialog section { border-top:1px solid var(--line); margin-top:14px; padding-top:4px }
+dialog select { width:100%; margin-top:8px }
+#notice { color:var(--focus) }
+#catalog { padding-left:20px; margin:10px 0 }
+#catalog li { margin-bottom:6px }
+kbd { font:12px var(--number); color:var(--text) }
+@media (min-width:1550px) {
+  .deck,.mixer { padding-top:20px; padding-bottom:26px }
+  .perform { gap:26px }
+  .commands { gap:14px }
+  .commands button,.modes button { min-height:40px; font-size:14px }
+  .commands .transport button { min-height:50px; font-size:16px }
+  .jog { max-width:240px }
+  .lane { grid-template-columns:210px 1fr 155px }
+  .clock time { font-size:26px }
+}
+@media (max-width:1180px) {
+  :root { --gap:12px }
+  .fx { flex-wrap:wrap; justify-content:center; gap:7px 12px }
+  .fx button { padding-inline:6px }
+  #effects { flex:1 0 405px }
+  .perform { gap:8px; grid-template-columns:116px 1fr }
+  .strip output { min-width:32px; font-size:11px }
+  .commands button,.bank button { font-size:12px }
+  .hub b,.hub output { font-size:12px }
+  .fx .lever { order:2 }
+  .commands .pitch button { min-width:29px }
+  .brand span { display:none }
+}
+@media (max-width:965px) {
+  header { position:relative }
+  .status { order:3; width:100% }
+  main { grid-template-columns:1fr 1fr }
+  .mixer { grid-column:1/-1; grid-row:2; display:grid; grid-template-columns:1fr 1fr; gap:18px }
+  .strips { grid-row:2 / 4 }
+  .mixer h2,.mixer>.row { grid-column:1/-1 }
+  .deck.B { border-left:1px solid var(--line) }
+  .lane { grid-template-columns:148px minmax(0,1fr) 98px }
+  .clock time { font-size:18px }
+  .clock { gap:8px }
+  .clock b { font-size:24px }
+  .commands button { padding-inline:3px }
+  .perform { grid-template-columns:108px 1fr }
+  footer { flex-wrap:wrap; gap:6px }
+  footer .last { min-width:160px }
+  #scope { max-width:unset }
+}
+@media (max-width:735px) {
+  main { display:flex; flex-direction:column }
+  .mixer { display:flex; order:2 }
+  .lane { grid-template-columns:106px 1fr 82px }
+  .clock { padding-left:6px; gap:5px }
+  .clock b { font-size:19px }
+  .clock time { font-size:15px }
+  .clock small { font-size:10px }
+  .rate { padding-right:4px }
+  .rate strong { font-size:14px }
+  .rate button { min-height:24px }
+  header,footer { gap:8px }
+  footer { position:static }
+  .actions { flex-wrap:wrap }
+  .fx { justify-content:flex-start }
+  #effects { flex-basis:100%; grid-template-columns:repeat(3,1fr) }
+  .status { flex-wrap:wrap }
+  .fx .lever { flex:1 0 100% }
+  .knob { width:42px }
+  .strips { row-gap:8px }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand row">
+    <svg viewBox="0 0 32 28" width="29" height="26" stroke-width="3" aria-hidden="true"><path stroke="var(--a)" d="M3 10v8M9 5v18M15 9v10"/><path stroke="var(--b)" d="M21 3v22M27 10v8"/></svg>
+    <h1>DJ Desktop</h1><span>Mixtrack Pro FX</span>
+  </div>
+  <div class="status"><b>Propuesta visual</b> Sin reproducción, MIDI ni DSP</div>
+  <div class="actions">
+    <label class="sub" for="zoom">Detalle</label>
+    <select id="zoom"><option>4 s</option><option selected>8 s</option><option>16 s</option><option>32 s</option></select>
+    <button id="guide">Guía y monitor</button><button id="reset">Reiniciar</button>
+  </div>
+</header>
+<div class="waves" aria-label="Detalle esquemático de ambos decks" role="group"></div>
+<section class="fx" aria-label="Efectos de ejemplo">
+  <strong>FX</strong>
+  <div class="lever row A"></div>
+  <div id="effects" role="group" aria-label="Selección de efecto"></div>
+  <label>Beats<select id="beats"><option>¼</option><option>½</option><option selected>1</option><option>2</option><option>4</option></select></label>
+  <label class="wet">Wet/Dry<output id="mix" for="wet">35 %</output><input type="range" id="wet" value="35"></label>
+  <div class="lever row B"></div>
+</section>
+<main>
+  <section class="deck A" aria-label="Deck A"></section>
+  <section class="mixer" aria-label="Mezclador">
+    <div class="row between"><h2>Mezclador</h2><button id="browse">Browse / Load</button></div>
+    <div class="strips"></div>
+    <div class="faders"></div>
+    <div class="cross">
+      <div class="row between"><label for="cross">Crossfader</label><output for="cross" id="bias">Centro</output></div>
+      <input id="cross" type="range" min="-100" max="100" value="0">
+    </div>
+  </section>
+  <section class="deck B" aria-label="Deck B"></section>
+</main>
+<footer role="status" aria-live="polite" aria-atomic="true">
+  <div class="last"><small>Último gesto manual</small><strong id="last">Explora un control</strong></div>
+  <p id="detail">Mueve una perilla o arrastra una vista global. Selecciona Shift para explorar la segunda función de cada deck.</p>
+  <div id="scope">MIDI por verificar</div>
+</footer>
+<dialog id="monitor" aria-labelledby="monitorTitle">
+  <div class="row between"><h2 id="monitorTitle">Guía y monitor</h2><button data-close>Cerrar</button></div>
+  <p>Propuesta visual sin conexión. Mueve los controles con el ratón o con flechas. Tab recorre la cabina. Espacio activa botones y Escape cierra este panel.</p>
+  <section>
+    <h3>Máster y audífonos</h3>
+    <div id="monitorControls"></div>
+    <p id="notice" role="status">Niveles de ejemplo. Una posición dibujada no demuestra que la perilla envíe MIDI.</p>
+    <p>LED de máster · Sin lectura. El indicador futuro dependerá del nivel medido. Mic Gain, Cue Mix y Cue Gain podrían actuar solo en la consola. La preescucha independiente requiere un bus separado y rutas disponibles.</p>
+  </section>
+  <section>
+    <h3>Cómo leer la propuesta</h3>
+    <ul id="catalog">
+      <li>Los dos cabezales blancos comparten el centro. Arrastra la vista global de cada deck para mover su esquema. Detalle cambia la ventana de tiempo.</li>
+      <li>En cada perilla, arrastra de izquierda a derecha. Haz doble clic para volver a su valor inicial. Los porcentajes muestran el recorrido ilustrativo del mando.</li>
+      <li>Shift queda fijado por deck hasta que lo vuelvas a pulsar. «Mantén» en FX funciona al mantener el ratón, Espacio o Intro.</li>
+      <li>En la app nativa ya existen carga, posición, transporte y mezcla básica. Las ondas, los demás modos y el control MIDI son propuestas pendientes.</li>
+    </ul>
+  </section>
+</dialog>
+<dialog id="library" aria-labelledby="browserTitle">
+  <div class="row between"><h2 id="browserTitle">Browse / Load</h2><button data-close>Cerrar</button></div>
+  <p>Catálogo ficticio. Selecciona un esquema, pausa el deck de destino y pulsa Load. No se abrirán archivos.</p>
+  <label>Browse<select id="selection"><option value="0">Esquema 1 · 04:00</option><option value="1">Esquema 2 · 03:20</option><option value="2">Esquema 3 · 05:00</option></select></label>
+  <p>La perilla recorrería la biblioteca. Pulsarla cambiaría de nivel y Shift aceleraría el recorrido. El doble Load del equipo requiere validación para evitar reemplazos accidentales.</p>
+  <div class="row"><button data-load="A">Load A</button><button data-load="B">Load B</button></div>
+  <p id="loadHint" role="status"></p>
+</dialog>
+<noscript>Activa JavaScript para explorar esta propuesta visual sin audio ni MIDI.</noscript>
+<dialog id="reader" aria-labelledby="readTitle">
+  <div class="row between"><h2 id="readTitle">Ver onda local</h2><button data-close>Cancelar</button></div>
+  <p>Elige únicamente un archivo local autorizado. La maqueta leerá sus picos en memoria, sin reproducirlo, guardarlo ni enviarlo. El cabezal es manual y no está conectado a la app.</p>
+  <p>WAV PCM 16/24 bits o Float32, mono o estéreo a 44,1 o 48 kHz. Hasta 64 MiB y 8 minutos. También puedes elegir un perfil de picos JSON de hasta 2 MiB.</p>
+  <label>WAV o JSON autorizado <input id="file" type="file" accept=".wav,.json,audio/wav,application/json"></label>
+  <p id="readStatus" role="status">El archivo anterior se mantiene hasta que el análisis termine.</p>
+  <button id="analyze" class="strong" disabled>Analizar en este equipo</button>
+</dialog>
+<script>
+"use strict";
+const $ = (s,root=document) => root.querySelector(s);
+const $$ = (s,root=document) => [...root.querySelectorAll(s)];
+const clamp = (v,a,b) => Math.min(b,Math.max(a,v));
+const ids = ["A","B"];
+const native = "App · control básico";
+const future = "Propuesta · pendiente";
+const test = "Hardware por verificar";
+const time = t => [Math.floor(t / 60),Math.floor(t % 60)].map(n=>String(n).padStart(2,"0")).join(":");
+const decimal = t => time(t)+"."+Math.floor(t*10)%10;
+const pct = n => n+" %";
+const signed = n => (n>0 ? "+" : "")+n;
+function note(title,description,scope=future) {
+  $("#last").textContent = title;
+  $("#detail").textContent = description;
+  $("#scope").textContent = scope;
+}
+function field(control,format,action) {
+  const label = control.getAttribute("aria-label") || control.labels[0]?.childNodes[0].textContent;
+  function display() {
+    const value = Number(control.value), text = format(value);
+    control.setAttribute("aria-valuetext",text);
+    return {value,text};
+  }
+  display();
+  control.oninput = () => { const {value,text}=display(); action(value,text,label) };
+}
+function mark(b,v) { b.setAttribute("aria-pressed",String(v)) }
+function key(b,id) { b.setAttribute("aria-label",id+" · "+b.textContent.trim()); return b }
+function button(text,action,root,id) {
+  const b=document.createElement("button");
+  b.textContent=text;
+  b.onclick=action;
+  root.append(b);
+  return id ? key(b,id) : b;
+}
+function initial(id,index) {
+  return {id,index,pos:[87.4,45.2,30][index],length:[240,200,300][index],data:null,
+    bpm:[125,120,128][index],playing:false,shift:false,loop:4,active:false,pitch:0,
+    mode:0,cues:[12,36,null,null],samples:[false,false,false,false],tap:[],sync:false,scratch:false,
+    cue:null,fx:false,fxHold:false,cut:-1};
+}
+const decks = {A:initial("A",0),B:initial("B",1)};
+const modes = ["Hot Cue","Auto Loop","Fader Cuts","Sampler"];
+const effects = ["HPF","LPF","Flanger","Echo","Reverb","Phaser"];
+let effect="Echo";
+function shape(d,fraction) {
+  // A drawn contour for design review. No samples, oscillator or playable source.
+  const levels = [[2,4,3,6,7,8,6,2,1,1,4,6,6,8,7,8,4,2,5,3],
+                  [1,1,4,6,5,8,3,8,6,7,4,2,1,3,5,4,7,8,4,1],
+                  [2,5,4,7,3,2,4,6,3,1,4,8,5,6,7,5,2,4,4,2]][d.index];
+  const segment = Math.min(levels.length-1,Math.floor(fraction*levels.length));
+  const line = Math.floor(fraction*6400);
+  const texture = ((line*1237+line*line*13+d.index*511)%101)/101;
+  const h = levels[segment]/8 * (.28+.68*texture);
+  return [h,h*(.56+.42*((line*107)%29)/29)];
+}
+function trace(d,start,end,overview) {
+  const count=overview?310:620;
+  let ink="",axis="",flags="";
+  for (let i=0;i<count;i++) {
+    const t=start+(end-start)*i/count;
+    if (t<0 || t>=d.length) continue;
+    let upper=0,lower=0;
+    if (!d.data) [upper,lower]=shape(d,t/d.length);
+    else {
+      const head=Math.floor(t/d.length*d.data.length);
+      const tail=Math.min(d.data.length,Math.ceil((t+(end-start)/count)/d.length*d.data.length));
+      for(let k=head;k<tail;k++) {
+        upper=Math.max(upper,d.data.hi[k]);
+        lower=Math.max(lower,d.data.lo[k]);
+      }
+    }
+    if (upper+lower>0) ink+=`M${i*2+1} ${(50-upper*47).toFixed(1)}V${(50+lower*47).toFixed(1)}`;
+  }
+  if(!overview) for(let i=0;i<=16;i++) axis+=`M${count*i/8} 0v${i%4 ? 6 : 100}`;
+  for (const [i,t] of d.cues.entries()) {
+    if (t===null || t<start || t>end) continue;
+    const x=2*count*(t-start)/(end-start);
+    flags+=`<path d="M${x} 0v100m0-99h14l-14 16" stroke="#fff4a6" stroke-width="1.5" fill="#fff4a6"/>`;
+  }
+  return `<svg aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 ${2*count} 100">
+    <path stroke="#3d454b" d="M0 50H${2*count}${axis}"/>
+    <path stroke="currentColor" stroke-width="1.45" d="${ink}"/>${flags}</svg>`;
+}
+function updateWave(d,replace=false) {
+  const lane=$(".lane."+d.id), deck=$(".deck."+d.id), span=parseInt($("#zoom").value,10);
+  const half=span/2, from=d.pos-half, to=d.pos+half;
+  $("time",lane).textContent=decimal(d.pos);
+  $(".clock small",lane).textContent="−"+decimal(Math.max(0,d.length-d.pos));
+  $(".detail",lane).setAttribute("aria-label",d.id+" · "+(d.data?"Picos "+d.data.kind:"Esquema")+" · Centro "+decimal(d.pos)+" · Ventana "+span+" segundos");
+  $(".detail",lane).innerHTML=trace(d,from,to,false)+`<span class="mark left">−${half} s</span><span class="mark right">+${half} s</span>`;
+  const seek=$(".seek",deck), count=d.length;
+  seek.max=count;
+  seek.value=d.pos;
+  seek.setAttribute("aria-valuetext",decimal(d.pos)+" de "+decimal(count));
+  $(".pointer",deck).style.left=d.pos/count*100+"%";
+  const frame=$(".window",deck);
+  frame.style.left=Math.max(0,from/count*100)+"%";
+  frame.style.width=(Math.min(count,to)-Math.max(0,from))/count*100+"%";
+  if (replace) {
+    $(".overview svg",deck)?.remove();
+    $(".overview",deck).insertAdjacentHTML("afterbegin",trace(d,0,count,true));
+    $(".source",deck).textContent=(d.data ? "Picos "+d.data.kind : "Esquema "+(d.index+1))+" · "+time(count);
+  }
+  $(".hub output",deck).textContent=time(d.pos);
+}
+function seekTo(d,t) {
+  d.pos=clamp(t,0,d.length);
+  if (d.pos===d.length) d.playing=false;
+  updateWave(d);
+  syncDeck(d);
+}
+function tempo(d) { return d.bpm ? d.bpm*(1+d.pitch/100) : 0 }
+function dial(label,min,max,value,id,large=false) {
+  return `<div class="rotary ${large?"jog":"knob"}">
+    <svg viewBox="0 0 80 80" aria-hidden="true">
+      <circle cx="40" cy="40" r="36" stroke="#727e86" stroke-width="${large?1:3}"/>
+      <circle cx="40" cy="40" r="31" stroke="currentColor" stroke-width="${large?1:4}" stroke-dasharray="146 195" transform="rotate(135 40 40)"/>
+      <path class="needle" stroke="currentColor" stroke-width="${large?2:5}" d="M40 4V${large?13:27}"/>
+    </svg>
+    <input type="range" min="${min}" max="${max}" value="${value}" aria-label="${id} · ${label}">
+    ${large?'<div class="hub"><b>Jog</b><output></output><small>Desplazar</small></div>':""}
+  </div>`;
+}
+function needle(el,value,min,max) {
+  $(".needle",el).setAttribute("transform",`rotate(${-135+270*(value-min)/(max-min)} 40 40)`);
+}
+function momentary(b,change) {
+  let active=false;
+  const set = value => {
+    if (value===active) return;
+    active=value;
+    mark(b,value);
+    change(value);
+  };
+  mark(b,false);
+  b.onpointerdown=e=>{ if(e.button===0){ b.setPointerCapture(e.pointerId); set(true) } };
+  b.onpointerup=b.onpointercancel=b.onlostpointercapture=b.onblur=()=>set(false);
+  b.onkeydown=e=>{ if([" ","Enter"].includes(e.key)){ e.preventDefault();set(true) } };
+  b.onkeyup=e=>{ if([" ","Enter"].includes(e.key)){ e.preventDefault();set(false) } };
+  window.addEventListener("blur",()=>set(false));
+}
+function setupFX() {
+  const selectFX=name=>{
+    effect=name;
+    $$("#effects button").forEach(b=>mark(b,b.textContent===effect));
+    note(name,"Efecto elegido. Activa la palanca del deck con Fijar o mantén pulsado Mantén.");
+  };
+  effects.forEach(name=>mark(button(name,()=>selectFX(name),$("#effects")),name===effect));
+  for(const id of ids) {
+    const d=decks[id], root=$(".lever."+id);
+    root.innerHTML=`<b>${id}</b>`;
+    const toggle=button("Fijar",()=>{ d.fx=!d.fx; show() },root,id);
+    const hold=button("Mantén",null,root,id);
+    hold.dataset.hold="true";
+    function show() {
+      mark(toggle,d.fx);
+      toggle.textContent=d.fx?"Quitar":"Fijar";
+      key(toggle,id);
+      note(id+" · "+effect,d.fxHold ? "Palanca momentánea activa. Suelta para apagar." : d.fx ? "Palanca fija arriba. Pulsa Quitar para volver al centro." : "Palanca al centro. Efecto apagado.");
+    }
+    mark(toggle,false);
+    momentary(hold,v=>{d.fxHold=v;d.fx=false;show()});
+  }
+  $("#beats").onchange=e=>note("Beats · "+e.target.value,"División de tiempo propuesta para efectos sincronizados.");
+  field($("#wet"),pct,(v,t)=>{ $("#mix").value=t; note("Wet/Dry · "+t,"Proporción de señal con efecto en la mezcla de ejemplo.") });
+}
+function setupMix() {
+  const kinds=["Level","High","Mid","Low","Filter"];
+  const explain=["Nivel de entrada antes del ecualizador y del fader.","Agudos del canal.","Frecuencias medias del canal.","Graves del canal.","Izquierda para paso bajo, centro neutro y derecha para paso alto."];
+  const format=(k,v)=>k===0?pct(v): k===4 && v===0?"Off":signed(v);
+  kinds.forEach((name,k)=>{
+    const min=k===0?0:-100;
+    for (const id of ids) {
+      const start=k===0?75:k===4?(id==="A"?-24:18):0;
+      const c=document.createElement("div");
+      c.className="strip "+id;
+      c.innerHTML=dial(name,min,100,start,id)+"<output></output>";
+      $(".strips").append(c);
+      if(id==="A") $(".strips").insertAdjacentHTML("beforeend",`<span>${name}</span>`);
+      const input=$("input",c);
+      const display=v=>{ needle(c,v,min,100); $("output",c).value=format(k,v) };
+      display(start);
+      field(input,v=>format(k,v),(v,t)=>{display(v);note(id+" · "+name+" "+t,explain[k]+" Escala visual, sin calibrar.")});
+      input.ondblclick=()=>{input.value=start; input.oninput()};
+    }
+  });
+  for(const id of ids) {
+    const cell=document.createElement("div");
+    cell.className="fader "+id;
+    cell.innerHTML=`<button aria-pressed="false">${id} PFL</button><input type="range" value="${id==="A"?85:65}" aria-label="Fader del canal ${id}"><output></output>`;
+    $(".faders").append(cell);
+    const control=$("input",cell), btn=$("button",cell);
+    btn.onclick=()=>{
+      const on=btn.getAttribute("aria-pressed")!=="true";
+      mark(btn,on);
+      note(id+" · PFL "+(on?"activo":"inactivo"),"La preescucha propuesta tomará el canal antes del fader. Se necesita una ruta de audífonos independiente.",test);
+    };
+    $("output",cell).value=pct(control.value);
+    field(control,pct,(v,t)=>{ $("output",cell).value=t;note(id+" · Canal "+t,"Ajusta el nivel de este canal antes del crossfader.",native) });
+  }
+  field($("#cross"),v=>v===0?"Centro":Math.abs(v)+" % hacia "+(v<0?"A":"B"),(v,t)=>{
+    $("#bias").value=t;
+    note("Crossfader · "+t,`Mezcla lineal antes de considerar los niveles individuales. Peso A ${(100-v)/2} % y B ${(100+v)/2} %.`,native);
+  });
+  for(const label of ["Master Gain","Mic Gain","Cue Mix","Cue Gain"]) {
+    const wrap=document.createElement("label");
+    wrap.className="fader";
+    wrap.innerHTML=label+'<input type="range" value="50"><output>50 %</output>';
+    $("#monitorControls").append(wrap);
+    field($("input",wrap),pct,(v,t)=>{
+      $("output",wrap).value=t;
+      const msg=label==="Cue Mix" ? "El extremo izquierdo representa cue y el derecho, máster." : label==="Mic Gain" ? "Nivel del micrófono. Su lectura por MIDI requiere verificación." : "Recorrido manual de ejemplo. Sin control de nivel físico.";
+      $("#notice").textContent=label+" · "+t+". "+msg;
+      note(label+" · "+t,msg,test);
+    });
+  }
+}
+
+function syncDeck(d) {
+  const root=$(".deck."+d.id), lane=$(".lane."+d.id);
+  const play=$(".play",root);
+  play.innerHTML=`<svg viewBox="0 0 14 14" aria-hidden="true"><path d="${d.playing?"M1 1h4v12H1zM9 1h4v12H9z":"M2 0l11 7-11 7z"}"/></svg>${d.playing?"Pausar":"Play"}`;
+  key(play,d.id);
+  $(".state",root).textContent=d.pos===d.length?"Fin":d.playing?"Play visual":"En pausa";
+  $(".read",root).disabled=d.playing;
+  $(".hub b",root).textContent=d.shift?"Buscar":d.scratch?"Scratch":"Jog";
+  $(".loop",root).textContent=d.shift?"Reloop":"Loop "+d.loop;
+  $(".smaller",root).textContent=d.shift?"In":"½";
+  $(".larger",root).textContent=d.shift?"Out":"×2";
+  $(".cue",root).textContent=d.shift?"Inicio":"Cue";
+  $(".sync",root).textContent=d.shift?"Sync off":"Sync";
+  $(".bendDown",root).textContent=d.shift?"Rango":"−";
+  $(".bendUp",root).textContent=d.shift?"Key":"+";
+  $(".bendDown",root).setAttribute("aria-label",d.id+" · "+(d.shift?"Rango de pitch":"Pitch bend negativo"));
+  $(".bendUp",root).setAttribute("aria-label",d.id+" · "+(d.shift?"Keylock":"Pitch bend positivo"));
+  for(const name of ["shift","scratch","sync","loop"]) mark($("."+name,root),name==="loop"?d.active:d[name]);
+  for(const b of $$(".commands button:not(.bendDown,.bendUp)",root)) key(b,d.id);
+  $(".rate strong",lane).textContent=tempo(d)?tempo(d).toFixed(1):"—";
+  $(".tap",lane).textContent=d.shift?"Reset BPM":"Tap BPM";
+  key($(".tap",lane),d.id);
+  $$(".modes button",root).forEach((b,i)=>mark(b,d.mode===i));
+  $$(".top button",root).forEach((b,i)=>{
+    const text=[d.cues[i]===null?"Asignar "+(i+1):time(d.cues[i]),[1,2,4,8][i]+(i===0?" beat":" beats"),"Corte "+(i+1),(d.shift?"Parar ":"Slot ")+(i+1)][d.mode];
+    b.textContent=text;
+    b.setAttribute("aria-label",d.id+" · "+modes[d.mode]+" · Pad "+(i+1)+" · "+text);
+    b.classList.toggle("hit",d.mode===0 && d.cues[i]!==null);
+    if (d.mode===0) b.removeAttribute("aria-pressed");
+    else mark(b,d.mode===1 ? d.active&&d.loop===2**i : d.mode===2 ? d.cut===i : d.samples[i]);
+  });
+}
+function hit(d,i) {
+  if (d.mode===0) {
+    const isNew=d.cues[i]===null;
+    if (isNew) d.cues[i]=d.pos;
+    else seekTo(d,d.cues[i]);
+    updateWave(d,true);
+    note(d.id+" · Hot Cue "+(i+1),(isNew?"Marca creada en ":"Salto a ")+decimal(d.pos)+". Las marcas se conservan únicamente en esta vista.");
+  } else if (d.mode===1) {
+    d.loop=2**i;
+    d.active=true;
+    note(d.id+" · Loop "+d.loop,"Duración del bucle en beats. Sin repetición de audio.");
+  } else if (d.mode===2) {
+    d.cut=d.cut===i?-1:i;
+    note(d.id+" · Corte "+(i+1),"Patrón visual de corte del canal. Pulsa otra vez para quitar la selección.");
+  } else {
+    d.samples[i]=!d.shift;
+    note(d.id+" · Sampler "+(i+1),d.shift?"Slot detenido. Cargar una muestra en un slot vacío queda pendiente.":"Disparo ilustrativo. Pulsa Shift y el mismo pad para detenerlo.");
+  }
+  syncDeck(d);
+}
+function build(d) {
+  const id=d.id, root=$(".deck."+id);
+  $(".waves").insertAdjacentHTML("beforeend",`<div class="lane ${id}">
+    <div class="clock"><b>${id}</b><div><time></time><small></small></div></div>
+    <div class="detail" role="img" aria-label="Detalle de la pista ${id} con cabezal manual centrado"></div>
+    <div class="rate"><strong></strong><button class="tap">Tap BPM</button></div>
+  </div>`);
+  root.innerHTML=`<div>
+      <div class="overview-label"><h2>Pista ${id}</h2><small class="source"></small><span class="state sub"></span><button class="read">Ver onda</button></div>
+      <div class="overview"><i class="window"></i><i class="pointer"></i><input class="seek" type="range" min="0" step="any" aria-label="Posición manual de la pista ${id}"></div>
+    </div>
+    <div class="perform">
+      ${dial("Jog de prueba",-100,100,0,id,true)}
+      <div class="commands">
+        <div class="row"><button class="shift">Shift</button><button class="scratch">Scratch</button><button class="sync">Sync</button></div>
+        <div class="row pitch"><button class="bendDown">−</button><label>Pitch<output>0 %</output><input type="range" min="-8" max="8" step="0.1" value="0" aria-label="Pitch del deck ${id}"></label><button class="bendUp">+</button></div>
+        <div class="row"><button class="smaller">½</button><button class="loop">Loop 4</button><button class="larger">×2</button></div>
+        <div class="transport"><button class="cue">Cue</button><button class="play strong">Play</button></div>
+      </div>
+    </div>
+    <div class="bank">
+      <div class="modes" role="group" aria-label="Modo de pads del deck ${id}"></div>
+      <div class="pads top"></div><div class="pads bottom"></div>
+    </div>`;
+  const get=s=>$("."+s,root);
+  function action(name,callback) { get(name).onclick=()=>{callback(); syncDeck(d)} }
+  key(get("read"),id);
+  action("read",()=>showReader(d));
+  get("seek").oninput=e=>{seekTo(d,Number(e.target.value));note(id+" · "+decimal(d.pos),"Cabezal manual. La zona clara de la vista global coincide con el detalle superior.",d.data?"Picos locales · manual":"Esquema · manual")};
+  const jog=$(".jog input",root);
+  needle(get("jog"),0,-100,100);
+  let prior=0;
+  function releaseJog() {prior=0; jog.value=0; needle(get("jog"),0,-100,100)}
+  jog.oninput=()=>{
+    const v=Number(jog.value),delta=v-prior;
+    prior=v;needle(get("jog"),v,-100,100);
+    if (d.shift || d.scratch) seekTo(d,d.pos+delta*(d.shift ? .25 : .02));
+    note(id+" · Jog "+signed(v),d.shift?"Búsqueda rápida de ejemplo.":d.scratch?"Desplazamiento manual de la pista.":"Bend momentáneo propuesto. Para desplazar el cabezal, activa Scratch o Shift.",test);
+  };
+  jog.onpointerup=jog.onpointercancel=jog.onkeyup=jog.onblur=releaseJog;
+  action("shift",()=>{d.shift=!d.shift;note(id+" · Shift "+(d.shift?"activo":"inactivo"),"El botón queda fijado en esta maqueta. En la consola se mantiene pulsado.")});
+  action("scratch",()=>{
+    if (!d.shift) d.scratch=!d.scratch;
+    note(id+" · Scratch",d.shift?"La función secundaria requiere comprobar el equipo y el perfil de mapeo.":"Cambia el gesto de la rueda. El borde y la superficie deben validarse por separado.",test);
+  });
+  action("sync",()=>{d.sync=!d.shift;note(id+" · Sync "+(d.sync?"activo":"inactivo"),"Estado ilustrativo. No se detecta tempo ni se sincronizan las pistas.")});
+  const pitch=$(".pitch input",root);
+  field(pitch,v=>signed(v)+" %",(v,t)=>{d.pitch=v;$(".pitch output",root).value=t;syncDeck(d);note(id+" · Pitch "+t,"Rango gráfico de ±8 %. Solo afecta la cifra de BPM de ejemplo.")});
+  for(const name of ["bendDown","bendUp"]) {
+    const minus=name==="bendDown";
+    momentary(get(name),on=>{
+      if(d.shift) {if(on)note(id+" · "+(minus?"Rango":"Keylock"),"Combinación secundaria pendiente de validar.",test);return}
+      note(id+" · Bend "+(minus?"−":"+"),on?"Cambio de velocidad mientras se mantiene pulsado.":"Control liberado. La posición del fader de pitch se conserva.");
+    });
+  }
+  action("loop",()=>{d.active=d.shift||!d.active;note(id+" · "+(d.shift?"Reloop":"Loop"),d.active?"Bucle propuesto de "+d.loop+" beats.":"Bucle apagado.")});
+  for(const name of ["smaller","larger"]) action(name,()=>{
+    const half=name==="smaller";
+    if(d.shift) return note(id+" · Loop "+(half?"In":"Out"),"Punto de ejemplo en "+decimal(d.pos)+". La edición de un bucle manual queda pendiente.");
+    if(d.active)d.loop=clamp(d.loop*(half ? .5 : 2),.25,32);
+    note(id+" · Loop",d.active?"Tamaño de ejemplo de "+d.loop+" beats.":"Activa un loop para cambiar su tamaño.");
+  });
+  action("cue",()=>{
+    if(d.shift)seekTo(d,0);
+    else if(d.cue===null)d.cue=d.pos;
+    else seekTo(d,d.cue);
+    note(id+" · Cue",d.shift?"Vuelta al inicio.":"Cue de transporte en "+decimal(d.cue)+". La escucha temporal al mantenerlo pulsado está pendiente.");
+  });
+  action("play",()=>{
+    if(d.pos===d.length)seekTo(d,0);
+    d.playing=!d.playing;
+    note(id+" · "+(d.playing?"Play visual":"Pausa"),"Solo cambia el estado. Mueve el cabezal a mano. No hay reloj ni reproducción.",native);
+  });
+  const tap=$(".lane."+id+" .tap");
+  tap.onclick=()=>{
+    const now=performance.now();
+    if(d.shift){d.bpm=d.data?0:[125,120,128][d.index];d.tap=[]}
+    else {
+      if(now-d.tap.at(-1)>2000)d.tap=[];
+      d.tap.push(now);d.tap=d.tap.slice(-4);
+      if(d.tap.length===4)d.bpm=180000/Math.max(1,now-d.tap[0]);
+    }
+    syncDeck(d);
+    note(id+" · Tap BPM",d.shift?"Se borró el tempo manual.":d.tap.length<4?`Pulsa cuatro veces seguidas. ${d.tap.length} de 4.`:"Tempo calculado de tus pulsaciones, sin analizar el audio.");
+  };
+  modes.forEach((name,i)=>{
+    button(name,()=>{d.mode=i;syncDeck(d);note(id+" · "+name,"Cambia la fila superior. La fila inferior conserva sus cuatro acciones.")},get("modes"),id);
+    button("",()=>hit(d,i),get("top"));
+  });
+  ["Stutter","Anterior","Buscar −","Buscar +"].forEach((text,i)=>button(text,()=>{
+    if(i>1)seekTo(d,d.pos+(i===2?-5:5));
+    if(i===1)openLibrary(id);
+    note(id+" · "+text,["Repetición al pulsar, pendiente de implementar.","Consulta el catálogo de ejemplo. No se cambia el deck sin elegir Load.","Retroceso ilustrativo de cinco segundos.","Avance ilustrativo de cinco segundos."][i]);
+  },get("bottom"),id));
+  updateWave(d,true);syncDeck(d);
+}
+function replace(d,index,data=null) {
+  Object.assign(d,initial(d.id,index),{data,pos:0});
+  if(data) Object.assign(d,{bpm:0,length:data.duration,cues:[null,null,null,null]});
+  const root=$(".deck."+d.id);
+  const pitch=$(".pitch input",root), pitchText=d.pitch+" %";
+  pitch.value=String(d.pitch);
+  pitch.setAttribute("aria-valuetext",pitchText);
+  $(".pitch output",root).value=pitchText;
+  const fx=$(".lever."+d.id+" button"); fx.textContent="Fijar"; mark(fx,false); key(fx,d.id);
+  updateWave(d,true);syncDeck(d);
+}
+function openLibrary(id) {
+  $("#selection").value=id?String((decks[id].index+2)%3):"0";
+  $("#loadHint").textContent="Solo se sustituye la vista del deck elegido.";
+  $("#library").showModal();
+}
+for(const b of $$("[data-load]")) b.onclick=()=>{
+  const d=decks[b.dataset.load];
+  if(d.playing){$("#loadHint").textContent="Pausa el deck "+d.id+" antes de cambiar de ejemplo.";return}
+  replace(d,Number($("#selection").value));
+  $("#library").close();
+  note(d.id+" · Esquema "+(d.index+1),"Ejemplo estático sin pista ni BPM analizado.");
+};
+
+const reader=$("#reader"), picker=$("#file"), analyze=$("#analyze"), readStatus=$("#readStatus");
+let target, job=0, busy=false;
+function showReader(d) {
+  target=d;
+  $("#readTitle").textContent="Ver onda · Deck "+d.id;
+  picker.value="";
+  picker.disabled=busy;
+  analyze.disabled=true;
+  readStatus.textContent=busy?"Espera a que se libere el análisis anterior.":"La vista actual se conserva hasta que termine el análisis.";
+  reader.showModal();
+}
+reader.onclose=()=>{job++;picker.value=""};
+picker.onchange=()=>{analyze.disabled=!picker.files.length||busy;readStatus.textContent="Solo se leerá el archivo que elijas."};
+function ensure(condition,reason) { if(!condition) throw new Error(reason) }
+function checkWave(buffer) {
+  const view=new DataView(buffer), u16=i=>view.getUint16(i,true), u32=i=>view.getUint32(i,true);
+  const tag=i=>String.fromCharCode(...new Uint8Array(buffer,i,4));
+  const failure="Cabecera WAV inválida o incompleta. Elige otro archivo.";
+  ensure(view.byteLength>=44 && tag(0)==="RIFF" && tag(8)==="WAVE",failure);
+  const end=u32(4)+8;
+  ensure(end<=view.byteLength,failure);
+  let offset=12, format=null, bytes=0, chunks=0;
+  while(offset+8<=end) {
+    const n=u32(offset+4), p=offset+8;
+    ensure(++chunks<=1024 && p+n<=end,failure);
+    if(tag(offset)==="fmt ") {
+      ensure(!format && n>=16,failure);
+      let kind=u16(p);
+      if(kind===65534) {
+        ensure(n>=40 && u16(p+16)>=22 && u32(p+28)===0x00100000 &&
+          u32(p+32)===0xaa000080 && u32(p+36)===0x719b3800,failure);
+        kind=u32(p+24);
+      }
+      const channels=u16(p+2), rate=u32(p+4), width=u16(p+14)/8, stride=channels*width;
+      ensure([1,2].includes(channels) && [44100,48000].includes(rate) &&
+        ((kind===1 && [2,3].includes(width)) || (kind===3 && width===4)),
+        "Usa WAV PCM 16/24 o Float32, mono o estéreo a 44,1 o 48 kHz.");
+      ensure(u16(p+12)===stride && u32(p+8)===rate*stride,failure);
+      format={rate,stride};
+    }
+    if(tag(offset)==="data"){ ensure(!bytes && n>0,failure); bytes=n }
+    offset=p+n+(n%2);
+  }
+  ensure(format && bytes && bytes%format.stride===0,failure);
+  ensure(bytes/format.stride<=format.rate*480,"El WAV supera 8 minutos. Usa un perfil de picos.");
+  return format.rate;
+}
+async function peaks(file) {
+  if(file.name.toLowerCase().endsWith(".json")) {
+    ensure(file.size<=2097152,"El perfil supera 2 MiB.");
+    const data=JSON.parse(await file.text());
+    ensure(data && Number.isFinite(data.duration) && data.duration>0 && data.duration<=14400 &&
+      Array.isArray(data.peaks) && data.peaks.length>0 && data.peaks.length<=120000 &&
+      data.peaks.every(v=>Number.isFinite(v)&&v>=0&&v<=1),"Perfil inválido. Revisa duration y peaks en la guía.");
+    const hi=Float32Array.from(data.peaks);
+    return {hi,lo:hi,duration:data.duration,length:hi.length,kind:"JSON"};
+  }
+  ensure(file.size<=67108864,"El WAV supera 64 MiB. Usa un perfil de picos.");
+  const bytes=await file.arrayBuffer();
+  const rate=checkWave(bytes);
+  const Context=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  ensure(Context,"El navegador no admite análisis local. Usa un perfil JSON.");
+  const audio=await new Context(1,1,rate).decodeAudioData(bytes);
+  ensure(audio.numberOfChannels<=2 && audio.length>0 && audio.duration<=480,"WAV fuera de los límites permitidos.");
+  const step=Math.max(1,Math.ceil(audio.length/120000)), length=Math.ceil(audio.length/step);
+  const hi=new Float32Array(length),lo=new Float32Array(length);
+  for(let ch=0;ch<audio.numberOfChannels;ch++) {
+    const values=audio.getChannelData(ch);
+    for(let j=0;j<length;j++) {
+      let max=hi[j],min=-lo[j];
+      const end=Math.min(values.length,(j+1)*step);
+      for(let i=j*step;i<end;i++) {
+        const v=values[i];
+        if(Number.isFinite(v)){ max=Math.max(max,v);min=Math.min(min,v) }
+      }
+      hi[j]=Math.min(max,1);lo[j]=Math.min(-min,1);
+    }
+  }
+  return {hi,lo,duration:audio.duration,length,kind:"WAV"};
+}
+analyze.onclick=async()=>{
+  const file=picker.files[0];
+  if(!file||busy||target.playing)return;
+  const token=++job;
+  busy=picker.disabled=analyze.disabled=true;
+  readStatus.textContent="Calculando picos locales…";
+  try {
+    const data=await peaks(file);
+    if(token!==job || !reader.open)return;
+    replace(target,0,data);
+    reader.close();
+    note(target.id+" · Picos "+data.kind,"Mueve la vista global para recorrer los picos. Los tiempos son manuales. No se ha medido el BPM.","Análisis local · sin salida");
+  }catch(e) {
+    if(token===job && reader.open)readStatus.textContent=e.name==="Error"?e.message:"No se pudo analizar el archivo. Elige otro WAV o un perfil JSON válido.";
+  }finally{
+    busy=picker.disabled=false;
+    analyze.disabled=!picker.files.length;
+    if(token!==job && reader.open)readStatus.textContent="Ya puedes elegir un archivo.";
+  }
+};
+for(const button of $$("[data-close]"))button.onclick=()=>button.closest("dialog").close();
+$("#guide").onclick=()=>$("#monitor").showModal();
+$("#browse").onclick=()=>openLibrary();
+$("#zoom").onchange=e=>{ids.forEach(id=>updateWave(decks[id]));note("Detalle · "+e.target.value,"Ambas ventanas usan la misma duración y el cabezal permanece centrado.","Vista manual")};
+$("#reset").onclick=()=>location.reload();
+setupMix();setupFX();
+ids.forEach(id=>build(decks[id]));
+</script>
+</body>
+</html>

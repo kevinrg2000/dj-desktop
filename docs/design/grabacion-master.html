@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>DJ Desktop · Propuesta de grabación del máster · Sin audio</title>
+<style>
+:root{
+ color-scheme:dark;--well:#101214;--deck:#181b1e;--panel:#202428;--rule:#373c41;--rail:#6c777e;
+ --text:#f3f5f6;--muted:#b1bbc3;--a:#76d6ff;--b:#ffae70;--master:#89e0c0;--rec:#ff938e;
+ --focus:#fff4a6;--side:16px;--gap:12px;--head:54px;--wave:68px;--control:35px;
+ font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;
+ color:var(--text);background:var(--well);scrollbar-color:var(--rail) var(--well)
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-width:890px;min-height:620px;height:100vh;height:100dvh;display:flex;flex-direction:column}
+svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+h1,h2,p,dl,dd{margin:0}
+h1{font-size:19px} h2{font-size:16px}
+button,select,input{font:inherit;color:inherit;line-height:1.2;min-height:var(--control);background:var(--panel);border:1px solid var(--rail);border-radius:5px;padding:0 12px}
+button,select{cursor:pointer}
+button{font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+button:hover:enabled,select:hover{border-color:var(--text);background:#323940}
+button:active:enabled{background:#414951}
+button:disabled, input:disabled{opacity:.55;cursor:default}
+button.primary{color:var(--well);background:var(--text);border-color:transparent}
+button.primary:hover:enabled{background:#dfe7ea}
+button.record,.active #toggle{background:#491e21;border-color:#c87975;color:#ffdad8}
+button.record:hover:enabled,.active #toggle:hover:enabled{background:#672b2e}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+::selection{background:var(--a);color:var(--well)}
+small,.muted,dt{font-size:13px;color:var(--muted)}
+.num{font:13px/1.3 ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.line,header,footer,.lane,.transport,.heading,.actions,.demo,.facts{display:flex;align-items:center;gap:var(--gap)}
+.grow{min-width:0;flex:1}
+.clip{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+header,footer,.lane,.transport,.heading,.demo,.facts{padding-inline:var(--side);flex:none}
+header,.lane,.heading,.transport,.facts,.demo{border-bottom:1px solid var(--rule)}
+header{height:var(--head)}
+.brand{width:30px;height:28px;stroke-width:2.75;stroke-linecap:butt}
+#toggle{min-width:174px}
+#toggle .num{font-size:14px}
+#toggle svg{width:15px;height:15px}
+#route{text-align:right}
+.demo{min-height:48px;background:var(--deck);color:var(--muted)}
+.demo strong{color:var(--text)}
+.demo select,.demo button{min-height:30px;font-size:13px}
+.demo label{font-size:13px}
+.lane{height:var(--wave)}
+.A{--ink:var(--a)} .B{--ink:var(--b)}
+.lane .time{width:143px;color:var(--ink);font-size:18px;font-weight:650}
+.lane .end{width:124px;text-align:right;font-size:17px}
+.lane .end small{display:block;font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.wave{height:calc(var(--wave) - 11px);width:100%;stroke:none;display:block;color:var(--ink)}
+.facts{height:39px;background:var(--deck);font-size:13px;color:var(--muted)}
+.facts b,.facts strong{color:var(--text)}
+.facts .A,.facts .B{color:var(--ink)}
+#panel{flex:1;display:flex;flex-direction:column;min-height:0}
+.heading{height:48px}
+.heading h1{font-size:18px}
+.heading .muted{padding-left:var(--gap);border-left:1px solid var(--rule)}
+.transport{background:var(--deck);min-height:94px;padding-block:14px;gap:24px}
+#state{display:flex;gap:8px;align-items:center;font-size:16px;font-weight:700}
+#state svg{width:15px;height:15px}
+.live{color:var(--rec)}
+.ok{color:var(--master)}
+.warn{color:var(--b)}
+#elapsed{font-size:37px;letter-spacing:-.025em;font-weight:650;line-height:1.15;min-width:180px}
+#message{display:block;margin-top:4px;max-width:77ch}
+.actions button{min-height:40px;min-width:158px}
+#stop{color:#ffdad8;background:#491e21;border-color:#c87975}
+#stop:hover{background:#65292c}
+.workspace{display:grid;grid-template-columns:minmax(292px,32%) minmax(0,1fr);min-height:0;flex:1}
+aside{background:var(--deck);border-right:1px solid var(--rule);padding:0 var(--side) 12px;overflow:auto}
+aside h2,.segments h2{font-size:16px}
+aside .line,.segments>.line{height:56px;flex:none}
+#destination{min-height:32px;font-size:13px}
+.path{padding:0 0 14px;border-bottom:1px solid var(--rule)}
+.path svg{width:20px;height:20px;color:var(--muted)}
+.path small{display:block;margin-top:3px}
+dl{margin-top:10px}
+dl div{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:6px 0}
+dd{font-weight:600}
+#roomNote{display:block;margin-top:9px}
+.segments{display:flex;flex-direction:column;min-height:0}
+.segments>.line{padding-inline:var(--side)}
+#track{display:flex;gap:3px;height:37px;background:var(--panel);border:1px solid var(--rule);border-radius:4px;position:relative;margin:0 var(--side) 14px;flex:none;overflow:hidden}
+#track div{display:flex;align-items:center;justify-content:center;min-width:3px;overflow:hidden;border-block:1px solid currentColor;font-size:12px;font-weight:650}
+#track .ok{background:#173d33}
+#track .live{background:#502429}
+#track .warn{background:#4b321f}
+#track .muted{background:#2b343c}
+#track .placeholder{width:100%;color:var(--muted);border:none}
+.files{overflow:auto;flex:1}
+table{border-spacing:0;width:100%;table-layout:fixed;text-align:left}
+th,td{padding:0 8px;border-bottom:1px solid var(--rule);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+th:first-child,td:first-child{padding-left:var(--side)}
+th:last-child,td:last-child{padding-right:var(--side)}
+th{height:33px;background:var(--panel);position:sticky;top:0;color:var(--muted);font-size:13px;font-weight:600}
+td{height:43px}
+th:nth-child(2),th:nth-child(3){width:102px}
+th:nth-child(4){width:104px;text-align:right}
+td:nth-child(4){text-align:right}
+th:last-child{width:139px}
+td .line{gap:6px;font-size:13px}
+td svg{height:14px;width:14px}
+td:first-child{font-weight:600}
+#fileNote{padding:11px var(--side);border-top:1px solid var(--rule)}
+#empty{padding:18px var(--side);color:var(--muted);font-size:13px}
+footer{height:33px;justify-content:space-between;font-size:12px;color:var(--muted);border-top:1px solid var(--rule)}
+#folded{display:grid;place-content:center;text-align:center;justify-items:center;gap:12px;flex:1}
+#folded p{max-width:55ch}
+dialog{padding:22px;border:1px solid var(--rail);border-radius:8px;width:490px;max-height:92vh;background:var(--deck);color:var(--text);box-shadow:0 18px 48px #0007}
+dialog::backdrop{background:#080a0bc7}
+dialog h2{font-size:20px;margin-bottom:15px}
+dialog p,dialog label{display:block;color:#c8d0d6;margin:10px 0}
+dialog select{width:100%;margin:8px 0;color:var(--text)}
+dialog .line{justify-content:flex-end;margin-top:22px}
+dialog .info{padding:12px 0;margin-block:12px;border-block:1px solid var(--rule)}
+dialog .info strong{display:block;margin-bottom:5px}
+@media(max-width:1120px){
+ :root{--side:12px;--gap:9px;--control:32px;--head:48px;--wave:54px}
+ .wide{display:none}
+ button,select{padding-inline:9px}
+ .demo{min-height:43px}
+ .lane .time{width:115px;font-size:16px}
+ .lane .end{width:105px;font-size:15px}
+ .transport{gap:16px}
+ #elapsed{font-size:30px;min-width:145px}
+ th:nth-child(2),th:nth-child(3){width:86px}
+ th:nth-child(4){width:85px} th:last-child{width:115px}
+ th,td{padding-inline:5px}
+ td .line{font-size:12px;gap:4px}
+ td:first-child{font-size:13px}
+ .actions button{min-width:130px}
+}
+@media(max-height:740px){
+ :root{--head:46px;--wave:52px}
+ .heading{height:41px}.facts{height:35px}
+ .transport{padding-block:9px;min-height:72px}
+ aside .line,.segments>.line{height:46px}
+ .path{padding-bottom:8px}
+ dl{margin-top:5px}
+ dl div{padding-block:4px}
+ #roomNote{margin-top:4px}
+ #track{height:29px;margin-bottom:8px}
+ td{height:36px} th{height:29px}
+ #fileNote{padding-block:7px}
+ footer{height:29px}
+}
+@media(min-width:1550px) and (min-height:900px){
+ :root{--head:64px;--wave:96px;--side:24px;--gap:16px;--control:38px;font-size:15px}
+ small,.muted,dt{font-size:14px}
+ .heading{height:56px}.transport{min-height:114px}
+ #elapsed{font-size:44px;min-width:210px}
+ aside .line,.segments>.line{height:64px}
+ td{height:48px} th:last-child{width:168px}
+ .workspace{grid-template-columns:28% minmax(0,1fr)}
+ .path{padding-block:12px 22px}
+ dl div{padding-block:10px}
+}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0">
+ <symbol id="micdot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" stroke="none" fill="currentColor"/></symbol>
+ <symbol id="square" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1" fill="currentColor" stroke="none"/></symbol>
+ <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+ <symbol id="folderIcon" viewBox="0 0 24 24"><path d="M3 18V5h7l2 3h9v3M3 19l3-8h16l-3 8z"/></symbol>
+ <symbol id="warning" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4m0 3v.1"/></symbol>
+ <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/></symbol>
+ <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+</svg>
+<div class="demo">
+ <span class="grow clip"><strong>Maqueta interactiva</strong> · No graba ni reproduce<span class="wide"> · Todos los datos son ficticios</span></span>
+ <label for="scenario">Probar estado</label>
+ <select id="scenario">
+  <option value="ready">Preparar sesión</option>
+  <option value="preparing">Preparando</option>
+  <option value="recording" selected>Grabando</option>
+  <option value="low">Poco espacio</option>
+  <option value="finalizing">Finalizando</option>
+  <option value="saved">Guardada</option>
+  <option value="interrupted">Interrumpida</option>
+  <option value="invalid">Temporal dañado</option>
+  <option value="offline">Sin salida</option>
+  <option value="unsupported">Salida a 96 kHz</option>
+  <option value="denied">Sin permiso</option>
+  <option value="full">Disco lleno</option>
+ </select>
+ <button id="advance">Avanzar 1 min</button>
+</div>
+<header>
+ <svg class="brand" viewBox="0 0 30 24" aria-hidden="true"><path d="M2 9v12M8 3v14M14 6v13" stroke="var(--a)"/><path d="M20 1v22M26 8v10" stroke="var(--b)"/></svg><h1>DJ Desktop</h1>
+ <span id="route" class="num muted grow"></span>
+ <button id="toggle" aria-expanded="true" aria-controls="panel" title="Mostrar u ocultar el panel de grabación"></button>
+</header>
+<div id="decks" aria-label="Ondas esquemáticas de los dos decks"></div>
+<div class="facts"><strong class="A">A · En pausa</strong><span class="grow"></span><span>FX · Echo apagado</span><span class="wide">Crossfader · Centro</span><span>Máster · 100 %</span><span class="grow"></span><strong class="B">B · En pausa</strong></div>
+<main id="panel">
+ <div class="heading"><h1>Grabación del máster</h1><span class="muted grow clip">Mezcla estéreo final · Sin preescucha ni micrófono</span><button id="collapse">Plegar</button></div>
+ <section class="transport" aria-label="Estado de la grabación">
+  <strong id="elapsed" class="num" aria-label="Duración de la sesión"></strong>
+  <div class="grow"><h2 id="state"></h2><span class="muted" id="message" role="status"></span></div>
+  <div class="actions">
+   <button class="record" id="start" hidden><svg aria-hidden="true"><use href="#micdot"/></svg>Iniciar grabación</button>
+   <button id="stop" hidden><svg aria-hidden="true"><use href="#square"/></svg>Detener y guardar</button>
+   <button id="recover" hidden>Revisar recuperación…</button>
+   <button id="newSession" hidden>Nueva sesión</button>
+  </div>
+ </section>
+ <div class="workspace">
+  <aside aria-label="Destino y espacio disponible">
+   <div class="line"><h2 class="grow">Destino</h2><button id="destination">Elegir carpeta…</button></div>
+   <div class="path"><div class="line" style="height:auto;gap:8px"><svg aria-hidden="true"><use href="#folderIcon"/></svg><strong id="path" class="clip"></strong></div><small id="fileName" class="clip"></small></div>
+   <dl>
+    <div><dt>Formato</dt><dd>WAV · 32 bits flotantes</dd></div>
+    <div><dt>Frecuencia</dt><dd id="rate"></dd></div>
+    <div><dt>Espacio libre</dt><dd id="free"></dd></div>
+    <div><dt>Tiempo estimado</dt><dd id="remaining"></dd></div>
+   </dl>
+   <small id="roomNote"></small>
+  </aside>
+  <section class="segments" aria-labelledby="partsTitle">
+   <div class="line"><h2 id="partsTitle" class="grow">Partes de la sesión</h2><span class="num muted" id="total"></span></div>
+   <div id="track" aria-hidden="true"></div>
+   <div class="files">
+    <table aria-label="Archivos en orden de grabación">
+     <thead><tr><th>Archivo</th><th>Inicio</th><th>Duración</th><th>Tamaño</th><th>Estado</th></tr></thead>
+     <tbody id="rows"></tbody>
+    </table>
+    <div id="empty" hidden></div>
+   </div>
+   <small id="fileNote">Cada parte termina antes de 2 GiB (≈ 2,15 GB). El siguiente WAV continúa sin cortes.</small>
+  </section>
+ </div>
+</main>
+<section id="folded" hidden>
+ <h2>Vista de cabina</h2>
+ <p class="muted">En la propuesta, los decks y la mezcla vuelven a ocupar este espacio. El estado de la grabación sigue visible en la cabecera.</p>
+ <button id="expand">Ver grabación</button>
+</section>
+<footer><span id="foot" class="clip grow"></span><span>Ejemplo local · Sin acceso a archivos</span></footer>
+<dialog id="dialog" aria-labelledby="title">
+ <form id="form">
+  <h2 id="title"></h2><div id="details"></div><p id="error" class="warn" role="alert"></p>
+  <div class="line"><button type="button" id="cancel">Cancelar</button><button class="primary" id="confirm">Confirmar</button></div>
+ </form>
+</dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const icon=name=>'<svg aria-hidden="true"><use href="#'+name+'"/></svg>';
+const pad=n=>String(n).padStart(2,'0');
+function time(sec){
+ const n=Math.round(sec);
+ return pad(Math.floor(n/3600))+':'+pad(Math.floor(n/60)%60)+':'+pad(n%60);
+}
+const decimal=(n,d)=>n.toLocaleString('es-ES',{minimumFractionDigits:d,maximumFractionDigits:d});
+const storage=n=>n>=1e9?decimal(n/1e9,2)+' GB':n>=1e6?decimal(n/1e6,1)+' MB':decimal(n/1e3,1)+' kB';
+const inState=(...ids)=>ids.includes(mode);
+const RATE=48000,BYTES=8,HEADER=56,MAX=Math.floor((2**31-1-HEADER)/BYTES);
+const folders=[
+ {name:'Sesiones locales',free:23200000000},
+ {name:'Disco externo · Sets',free:67000000000},
+ {name:'Carpeta protegida',free:null},
+ {name:'Disco sin espacio',free:0}
+];
+const exampleSeconds=8824;
+let mode='recording',folder=0,session=3,frames=0,free=0,checked=false,routeFault=null,publishCopy=false;
+const destination=()=>folders[folder];
+const file=(index,tail='')=>'Set-'+pad(session)+'-'+String(index+1).padStart(3,'0')+tail+'.wav';
+const count=()=>Math.ceil(frames/MAX);
+const totalBytes=()=>frames*BYTES+count()*HEADER;
+const active=()=>inState('recording','low');
+const inProgress=()=>active()||inState('preparing','finalizing');
+const interrupted=()=>inState('interrupted','invalid');
+const confirmed=()=>Math.max(0,(frames-1)%MAX+1-3*RATE);
+const blocked=()=>!!routeFault||inState('denied','full');
+const validDestination=()=>folder>=0&&folder<2;
+function sketch(i){
+ let line='',overview='';
+ for(let x=0;x<900;x++){
+  const f=((x*53+x*x*97+i*337)%467)/467;
+  const z=(x+i*29)%(i?297:204);
+  const h=(6+f*11)*(z<20?.18:z<80?.55:1);
+  const h2=(4+f*4)*((x+i*119)%234<31?.25:1);
+  line+='M'+x+' '+(18-h).toFixed(1)+'v'+(h*2).toFixed(1);
+  overview+='M'+x+' '+(48-h2).toFixed(1)+'v'+(h2*2).toFixed(1);
+ }
+ const pos=i?87:342;
+ return '<svg class="wave" viewBox="0 0 900 58" preserveAspectRatio="none" aria-hidden="true">'+
+  '<path d="'+line+'" stroke="currentColor" stroke-width="1.1"/><rect y="38" width="900" height="20" fill="#202428"/>'+
+  '<path d="'+overview+'" stroke="currentColor" stroke-width="1.1" opacity=".73"/>'+
+  '<rect x="'+pos+'" y="39" width="31" height="18" fill="#ffffff33" stroke="#f3f5f6"/>'+
+  '<path d="M450 0v36M'+(pos+15)+' 38v20" stroke="#101214" stroke-width="4"/>'+
+  '<path d="M450 0v36M'+(pos+15)+' 38v20" stroke="#f3f5f6" stroke-width="2"/></svg>';
+}
+$('decks').innerHTML=['A','B'].map((k,i)=>'<div class="lane '+k+'"><strong class="time num">'+k+'　'+(i?'00:24.0':'01:32.0')+'</strong>'+
+ '<div class="grow">'+sketch(i)+'</div><div class="num end"><small>Restante</small>'+(i?'−03:08.0':'−02:20.0')+'</div></div>').join('');
+function setExample(id){
+ mode=id;checked=false;publishCopy=false;session=3;
+ routeFault=inState('offline','unsupported')?mode:null;
+ folder=id==='denied'?2:id==='full'?3:0;
+ frames=(active()||inState('finalizing','saved')||interrupted())?exampleSeconds*RATE:0;
+ free=id==='low'?32000000:destination().free;
+ render();
+}
+function describe(){
+ if(mode==='preparing')return ['Preparando','clock','muted','Comprobando el destino antes de aceptar el primer bloque.'];
+ if(mode==='recording')return ['Grabando','micdot','live','Incluye los silencios de la mezcla. Puedes plegar el panel y seguir usando la cabina.'];
+ if(mode==='low')return ['Grabando · Poco espacio','warning','warn','Detén la grabación para guardar lo capturado antes de que se llene el disco.'];
+ if(mode==='finalizing')return ['Finalizando','clock','muted','La captura se detuvo. Espera a que termine la escritura antes de retirar el disco.'];
+ if(mode==='saved')return publishCopy?['Copia recuperada','check','ok','Se guardó lo verificable en otro WAV. La parte original permanece intacta.']:
+  ['Grabación guardada','check','ok','Todos los WAV se cerraron correctamente. Los decks conservan su estado.'];
+ if(mode==='interrupted')return ['Grabación interrumpida','warning','warn',checked?'Solo se recuperará el inicio verificado de la parte incompleta.':'Falló la escritura. Vuelve a elegir la carpeta de origen para revisar la parte incompleta.'];
+ if(mode==='invalid')return ['Temporal dañado','warning','warn',checked?'La cabecera no coincide con el registro. No se puede recuperar esta parte con seguridad.':'Vuelve a elegir la carpeta para verificar la cabecera y el último bloque completo.'];
+ if(mode==='offline')return ['Sin salida de audio','warning','warn','Configura una salida estéreo en la cabina antes de iniciar la grabación.'];
+ if(mode==='unsupported')return ['Frecuencia no compatible','warning','warn','La salida está a 96 kHz. Selecciona 44,1 o 48 kHz en la cabina para grabar.'];
+ if(mode==='denied')return ['Sin permiso de escritura','warning','warn','Elige otra carpeta. No se ha iniciado la grabación.'];
+ if(mode==='full')return ['Disco lleno','warning','warn','Elige un destino con espacio disponible. La mezcla sigue intacta.'];
+ return ['Todo listo','check','ok','Revisa la carpeta y el nombre antes de iniciar. Se conserva el silencio entre pistas.'];
+}
+function drawFiles(){
+ const n=count();
+ const table=[],strip=[];
+ for(let i=0;i<n;i++){
+  const start=i*MAX,len=Math.min(MAX,frames-start),last=i===n-1;
+  const [label,mark,tone]=!last?['Guardada','check','ok']:active()?['Escribiendo','micdot','live']:
+   inState('finalizing')?['Cerrando','clock','muted']:interrupted()?['Incompleta','warning','warn']:
+   publishCopy?['Recuperada','check','ok']:['Guardada','check','ok'];
+  const name=file(i,last&&publishCopy?'-copia':'')+(last&&(interrupted()||inProgress())?'.part':'');
+  table.push('<tr><td title="'+name+'">'+name+'</td><td class="num">'+time(start/RATE)+'</td><td class="num">'+time(len/RATE)+'</td>'+
+   '<td class="num">'+storage(len*BYTES+HEADER)+'</td><td><span class="line '+tone+'">'+icon(mark)+label+'</span></td></tr>');
+  strip.push('<div class="'+tone+'" style="flex:'+len+' 1 0">'+(len/frames>.15?'Parte '+pad(i+1)+' · '+time(len/RATE):'')+'</div>');
+ }
+ $('track').innerHTML=strip.join('')||'<div class="placeholder">La duración de cada parte aparecerá aquí</div>';
+ $('rows').innerHTML=table.join('');
+ $('empty').hidden=n>0;
+ $('empty').textContent='No hay archivos de esta sesión.';
+ $('total').textContent=n+' '+(n===1?'parte':'partes')+' · '+(n?storage(totalBytes()):'0 MB');
+ $('fileNote').textContent=interrupted()?'Las partes cerradas se conservan. El tamaño de la última parte incluye datos sin verificar.':
+  publishCopy?'La copia termina en el último bloque verificado. No se reconstruyó el fragmento restante.':
+  'Cada parte termina antes de 2 GiB (≈ 2,15 GB). El siguiente WAV continúa sin cortes.';
+}
+function render(){
+ const [label,mark,tone,hint]=describe();
+ $('scenario').value=mode;
+ $('state').innerHTML=icon(mark)+label;
+ $('state').className=tone;
+ $('message').textContent=hint;
+ $('elapsed').textContent=time(frames/RATE);
+ document.body.classList.toggle('active',active());
+ $('toggle').innerHTML=(active()?icon('micdot')+'REC <span class="num">'+time(frames/RATE)+'</span>':inState('preparing','finalizing')?label:interrupted()?'Revisar toma':mode==='saved'?'Guardada':'Grabación')+icon('chevron');
+ $('start').hidden=mode!=='ready'&&!blocked();
+ $('start').disabled=blocked()||!validDestination();
+ $('stop').hidden=!active()&&mode!=='preparing';
+ $('stop').innerHTML=icon('square')+(mode==='preparing'?'Cancelar inicio':'Detener y guardar');
+ $('recover').hidden=!interrupted()||mode==='invalid'&&checked;
+ $('recover').textContent=checked?'Recuperar copia…':'Revisar recuperación…';
+ $('newSession').hidden=mode!=='saved'&&!interrupted();
+ const needSpace=mode==='interrupted'&&free<confirmed()*BYTES+HEADER;
+ $('advance').disabled=!inProgress()&&!needSpace;
+ $('advance').textContent=needSpace?'Simular espacio libre':mode==='preparing'?'Simular inicio':mode==='finalizing'?'Simular cierre':'Avanzar 1 min';
+ $('destination').disabled=inProgress()||mode==='saved';
+ $('destination').textContent=inState('saved')?'Confirmada':interrupted()?'Revisar carpeta…':inProgress()?'En uso':'Elegir carpeta…';
+ $('path').textContent=destination().name;
+ $('fileName').textContent=frames?'Sesión · Set-'+pad(session):'Primer archivo · '+file(0);
+ $('rate').textContent=routeFault==='offline'?'Sin salida':routeFault==='unsupported'?'96 kHz':'48 kHz';
+ $('route').textContent=routeFault==='offline'?'Salida desconectada':'Máster 1–2 · '+$('rate').textContent+' · 128 frames';
+ $('free').textContent=free===null?'Sin acceso':free===0?'0 MB':storage(free);
+ $('free').className=inState('low','full','denied')?'warn':'';
+ const seconds=free/(RATE*BYTES);
+ $('remaining').textContent=blocked()?'—':seconds<60?'Menos de 1 min':Math.floor(seconds/3600)+' h '+pad(Math.floor(seconds/60)%60)+' min';
+ $('roomNote').textContent=blocked()?'Se necesita una carpeta con permiso y una salida a 44,1 o 48 kHz.':'A 48 kHz se usan unos 1,38 GB por hora. El tiempo restante puede variar.';
+ $('foot').textContent=active()?'Grabación continua · '+(frames.toLocaleString('es-ES'))+' frames aceptados':mode==='finalizing'?'Cierre pendiente · Aún no se ha confirmado el archivo':interrupted()?'Grabación detenida · Sin reanudación automática':'Grabación del máster · Sin importación automática a la biblioteca';
+ drawFiles();
+}
+function showPanel(open){
+ $('panel').hidden=!open;
+ $('folded').hidden=open;
+ $('toggle').setAttribute('aria-expanded',String(open));
+ $('toggle').focus();
+}
+$('toggle').onclick=()=>showPanel($('panel').hidden);
+$('collapse').onclick=()=>showPanel(false);
+$('expand').onclick=()=>showPanel(true);
+$('scenario').onchange=()=>{showPanel(true);setExample($('scenario').value);$('scenario').focus()};
+function transition(next){mode=next;render()}
+$('start').onclick=()=>{if(mode==='ready'&&validDestination())transition('preparing')};
+$('stop').onclick=()=>{
+ if(mode==='preparing')transition('ready');
+ else if(active())transition('finalizing');
+};
+$('advance').onclick=()=>{
+ if(mode==='interrupted'){free=destination().free;checked=false;render();return}
+ if(mode==='preparing'){frames=RATE;free-=RATE*BYTES+HEADER;transition('recording');return}
+ if(mode==='finalizing'){transition('saved');return}
+ if(!active())return;
+ const extra=60*RATE;
+ const bytes=extra*BYTES+HEADER*(Math.ceil((frames+extra)/MAX)-count());
+ if(free<bytes){transition('interrupted');return}
+ frames+=extra;free-=bytes;
+ transition(free<120*RATE*BYTES?'low':'recording');
+};
+$('newSession').onclick=()=>{
+ if(!interrupted()&&mode!=='saved')return;
+ session++;frames=0;checked=false;publishCopy=false;
+ transition(free<60*RATE*BYTES?'full':'ready');
+};
+function modal(title,content,action,apply){
+ $('title').textContent=title;$('details').innerHTML=content;
+ $('error').textContent='';$('confirm').textContent=action;
+ $('form').onsubmit=e=>{e.preventDefault();if(apply()!==false)$('dialog').close()};
+ $('dialog').showModal();
+}
+$('cancel').onclick=()=>$('dialog').close();
+function chooseFolder(){
+ const review=interrupted();
+ modal(review?'Verificar la carpeta original':'Elegir destino de ejemplo',
+  '<p>'+(review?'Elige la carpeta que contiene la toma interrumpida. La revisión no reanuda la grabación.':'La aplicación usaría el selector local. Esta maqueta solo muestra carpetas ficticias.')+'</p>'+
+  '<label>Carpeta<select id="folder">'+folders.map((f,i)=>'<option value="'+i+'">'+f.name+'</option>').join('')+'</select></label>'+
+  '<small>'+(review?'Se verifican el identificador, la cabecera y el último bloque sincronizado.':'Cada sesión crea archivos nuevos sin reemplazar grabaciones previas.')+'</small>',
+  review?'Verificar carpeta':'Usar carpeta',()=>{
+   const choice=+$('folder').value;
+   if(review){
+    if(choice!==folder){$('error').textContent='No encontramos esta sesión aquí. Elige «'+destination().name+'».';return false}
+    checked=true;render();return;
+   }
+   folder=choice;free=destination().free;
+   transition(folder===2?'denied':folder===3?'full':routeFault||'ready');
+  });
+ $('folder').value=folder;
+}
+$('destination').onclick=chooseFolder;
+$('recover').onclick=()=>{
+ if(!checked){chooseFolder();return}
+ if(mode!=='interrupted')return;
+ const bytes=confirmed()*BYTES+HEADER;
+ const index=count()-1;
+ modal('Recuperar en un WAV nuevo',
+  '<p>Se verificó el inicio de la última parte. La copia termina en el último bloque completo. Se conservan los archivos originales.</p>'+
+  '<div class="info"><strong>'+file(index,'-copia')+'</strong><span class="num">'+time(confirmed()/RATE)+' · '+storage(bytes)+'</span></div>'+
+  '<p>Los últimos 3 segundos no se han podido verificar. Quedarán fuera de la copia.</p>',
+  'Guardar copia',()=>{
+   if(free<bytes){$('error').textContent='No cabe la copia. Cancela, pulsa «Simular espacio libre» y verifica de nuevo la carpeta.';return false}
+   frames=index*MAX+confirmed();free-=bytes;publishCopy=true;
+   transition('saved');
+  });
+};
+setExample('recording');
+</script>
+</body>
+</html>

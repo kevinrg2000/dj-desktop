@@ -1,0 +1,163 @@
+#pragma once
+
+#include "features/clips/ClipTimeline.h"
+
+namespace dj::app
+{
+class ClipStudio;
+class Session;
+struct ViewState;
+} // namespace dj::app
+
+namespace dj::ui
+{
+class ClipPanel final : public juce::Component,
+                        public juce::DragAndDropContainer,
+                        private juce::ListBoxModel
+{
+  public:
+    ClipPanel(app::ClipStudio &, app::Session &);
+    ~ClipPanel() override;
+    void update(const app::ViewState &);
+    void triggerMark();
+    void triggerCapture();
+    std::function<void()> onCollapse;
+
+  private:
+    void visibilityChanged() override;
+    void configureStudio();
+    void configurePatterns();
+    void refreshPatterns();
+    void refreshOutput();
+    void configurePlayback();
+    void refreshPlayback();
+    void refreshPlaybackRange();
+    void togglePlayback();
+    void reviewPlaybackRange();
+    void clearPlaybackRange();
+    auto playbackRoute() const -> audio::PreviewRoute;
+    auto playbackRange() const -> std::optional<clips::BarRange>;
+    void chooseBlock(int index);
+    void changeBlock(int delta);
+    void repeatPattern();
+    void patternForm(int mode);
+    void layoutStudio(juce::Rectangle<int>, bool compact);
+    void paint(juce::Graphics &) override;
+    void resized() override;
+    void layoutHeader(juce::Rectangle<int>, bool compact);
+    void layoutCapture(juce::Rectangle<int>, bool compact);
+    void layoutTools(juce::Rectangle<int>);
+    auto keyPressed(const juce::KeyPress &) -> bool override;
+    auto getNumRows() -> int override;
+    auto getNameForRow(int row) -> juce::String override;
+    auto getTooltipForRow(int row) -> juce::String override;
+    auto getDragSourceDescription(const juce::SparseSet<int> &rows) -> juce::var override;
+    void paintListBoxItem(int row, juce::Graphics &, int width, int height, bool selected) override;
+    void selectedRowsChanged(int row) override;
+    void listBoxItemDoubleClicked(int row, const juce::MouseEvent &) override;
+    void returnKeyPressed(int row) override;
+    void deleteKeyPressed(int row) override;
+    void configureBank();
+    void refreshBank(bool switched);
+    void confirmBankRemoval();
+    auto bankRows(const juce::SparseSet<int> &) const -> std::vector<int>;
+
+    void configureControls();
+    void configureProject();
+    void configureDecks();
+    void configureCapture();
+    void configureEditor();
+    void wire(juce::TextButton &, const juce::String &id, const juce::String &text,
+              std::function<void()>);
+    void caption(juce::Label &, const juce::String &text, bool prominent = false);
+    static constexpr std::array kCaptureBars{1, 2, 4, 8};
+    static constexpr std::array kSnapSteps{16, 4, 2, 1};
+    void refreshProject();
+    void refreshEditor();
+    void refreshCapture();
+    void refreshDecks(const app::ViewState &);
+    void showNotice(const juce::String &, bool error = false);
+    void showDragNotice(const juce::String &, bool error);
+    void refreshNotice();
+    void createProject();
+    void eject(audio::Deck);
+    void sendMix(audio::Deck deck);
+    void refreshDestinations();
+    void trimClip();
+    void help();
+    void addSelected();
+    [[nodiscard]] auto sourceIndex() const -> int;
+    [[nodiscard]] auto captureBars() const -> int;
+
+    app::ClipStudio &studio;
+    app::Session &session;
+    CabinLookAndFeel look;
+    ClipTimeline timeline;
+    class BankList final : public juce::ListBox
+    {
+      public:
+        using juce::ListBox::ListBox;
+
+      private:
+        void paintOverChildren(juce::Graphics &graphics) override
+        {
+            if (hasKeyboardFocus(true))
+                style::drawFocus(graphics, getLocalBounds().toFloat());
+        }
+        void focusGained(FocusChangeType) override { repaint(); }
+        void focusLost(FocusChangeType) override { repaint(); }
+        void focusOfChildComponentChanged(FocusChangeType) override { repaint(); }
+    } bank;
+    FocusedComboBox projects, source, lengths, snap;
+    juce::Label heading, sourceLabel, tempo, captureInfo, next, bankTitle, bankEmpty, snapLabel,
+        cursorValue, summary, hint, notice;
+    CabinButton newProject, helpButton, mark, capture, add, undo, redo, back, forward, split, trim,
+        remove, duplicate, collapse;
+    FocusedComboBox patterns, visibleBar, scope, previewDestination;
+    CabinButton previewRangeButton, samplerSend;
+    juce::Label publicNotice;
+    std::optional<clips::BarRange> requestedRange, availableRange;
+    bool playableRange{};
+    std::uint64_t playbackContext{};
+    int playbackPattern{-1};
+    CabinButton makeSound, hearSound, listen, saveWav, newPattern, variation, repeat, shorten,
+        prevBlock, nextBlock, unlink;
+    std::array<CabinButton, 2> take;
+    CabinButton deleteBank;
+    struct PatternBlock final : juce::TextButton
+    {
+        clips::Pattern pattern;
+        bool current{};
+        void paintButton(juce::Graphics &, bool, bool) override;
+    };
+    std::array<PatternBlock, 4> blocks;
+    juce::Label duration, route;
+    int blockIndex{}, bankSize{}, pendingBlock{-1};
+    int pendingBankRow{-1}, pendingBankSize{-1};
+    bool refreshingBank{}, hasAudio{};
+    // Keep JUCE accessibility, but paint the sample position without timer interpolation.
+    class CaptureProgress final : public juce::ProgressBar
+    {
+      public:
+        explicit CaptureProgress(double &fraction) : juce::ProgressBar(fraction), position(fraction)
+        {
+        }
+
+      private:
+        const double &position;
+        void paint(juce::Graphics &g) override
+        {
+            getLookAndFeel().drawProgressBar(g, *this, getWidth(), getHeight(), position, {});
+        }
+    };
+    double progress{};
+    CaptureProgress progressBar;
+    std::array<CabinButton, 2> play, empty, send;
+    std::array<bool, 2> playing{};
+    std::array<bool, 3> liveSource{}, loadedSource{};
+    bool connected{}, localError{}, dragError{};
+    int activeProject{-2};
+    std::uint64_t version{};
+    juce::String monitorName, localNotice, studioNotice, dragNotice, selectionNotice;
+};
+} // namespace dj::ui

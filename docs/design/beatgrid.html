@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>DJ Desktop · Propuesta de rejilla de tempo · Sin audio</title>
+<style>
+:root{
+ color-scheme:dark;--well:#101214;--deck:#181b1e;--panel:#202428;--rule:#373c41;--rail:#6c777e;
+ --text:#f3f5f6;--sub:#b1bbc3;--focus:#fff4a6;--bad:#ff938e;--a:#76d6ff;--b:#ffae70;--ok:#89e0c0;
+ --edge:18px;--gap:12px;--head:56px;--lane:108px;--side:159px;--control:34px;
+ background:var(--well);color:var(--text);font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+ font-variant-numeric:tabular-nums;scrollbar-color:var(--rail) var(--well)
+}
+*{box-sizing:border-box}
+body{margin:0;min-width:890px;height:100vh;height:100dvh;min-height:630px;display:flex;flex-direction:column}
+[hidden]{display:none!important}
+h1,h2,h3,p{margin:0}
+h1{font-size:20px;letter-spacing:-.015em} h2{font-size:18px} h3{font-size:15px}
+small,.muted{font-size:13px;color:var(--sub)}
+.line,header,.heading,.actions,footer,.lensHead,.legend{display:flex;align-items:center;gap:var(--gap)}
+header,footer,.heading,.actions,.lensHead,.legend,.lane{padding:0 var(--edge);flex:none}
+header,.lane,.heading,.controls,.legend{border-bottom:1px solid var(--rule)}
+header{height:var(--head)}
+header .muted{border-left:1px solid var(--rail);padding-left:var(--gap);margin-left:5px}
+.grow{flex:1;min-width:0}
+.clip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.num{font:14px/1.3 ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;flex:none}
+.brand{width:30px;height:28px;stroke-width:2.7;stroke-linecap:butt}
+button,select,input{font:inherit;color:inherit;border:1px solid var(--rail);background:var(--panel);border-radius:5px;padding:0 12px;min-height:var(--control);min-width:0}
+button,select{cursor:pointer}
+button{font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+button:hover:enabled,select:hover{background:#343b42;border-color:var(--sub)}
+button:active:enabled{background:#414951}
+button:disabled{opacity:.48;cursor:default}
+button.icon{padding:0;width:var(--control)}
+button.primary,button[aria-pressed=true]{border-color:transparent;background:var(--ink);color:var(--well)}
+button.primary:hover:enabled,button[aria-pressed=true]:hover{background:var(--ink);filter:brightness(1.1)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+::selection{background:var(--a);color:var(--well)}
+.A{--ink:var(--a)}.B{--ink:var(--b)}
+.lane{height:var(--lane);display:grid;grid-template-columns:var(--side) minmax(0,1fr) var(--side);gap:var(--gap);align-items:center}
+.lane.selected{background:#15191c}
+.meta{min-width:0}
+.meta .line{gap:10px;color:var(--ink);font-weight:700}
+.meta .num{font-size:19px;font-weight:600}
+.meta strong{font-size:21px}
+.meta .clip{margin-top:2px;font-weight:600}
+.meta small{display:block;margin-top:3px}
+.meta.right{text-align:right}
+.meta.right .num{font-size:15px}
+.meta button{min-width:95px;margin-top:5px}
+.plot{height:calc(var(--lane) - 12px);display:grid;grid-template-rows:1fr 21px;gap:5px}
+.detail,.overview,#fine{color:var(--ink);position:relative;min-height:0;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
+.overview{background:var(--panel);border-radius:3px;cursor:ew-resize}
+.detail svg,.overview svg,#fine svg{display:block;width:100%;height:100%;position:absolute;inset:0;overflow:hidden;stroke:none;stroke-linecap:butt}
+.legend{height:38px;background:var(--deck);font-size:13px;color:var(--sub)}
+.legend .line{gap:7px}
+.lineKey{height:16px;width:2px;background:var(--text)}
+.lineKey.beat{width:1px;height:11px;background:var(--sub)}
+.flag{width:12px;height:15px;background:var(--focus);clip-path:polygon(0 0,100% 0,100% 60%,18% 60%,18% 100%,0 100%)}
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+.heading{min-height:50px;gap:14px}
+.heading strong{color:var(--ink)}
+#scope{color:var(--sub)}
+#draft{font-size:13px;color:var(--ok)}
+#draft.changed{color:var(--focus)}
+.controls{display:grid;grid-template-columns:1fr 1fr;flex:none;background:var(--deck)}
+.fields{padding:13px var(--edge) 12px;display:grid;gap:10px}
+.fields+.fields{border-left:1px solid var(--rule)}
+.fields .line{gap:8px}
+.fields .hint{font-size:13px;color:var(--sub);min-height:18px}
+#error{color:var(--bad)}
+#bpm{width:111px;text-align:center;font-weight:700;font-size:19px;height:38px;background:var(--well);caret-color:var(--ink)}
+#bpm[aria-invalid=true]{border-color:var(--bad)}
+#first{font-weight:650;color:var(--focus);font-size:16px}
+#mark{color:var(--ink);border-color:var(--ink)}
+#tempoOrigin{font-size:13px}
+#tap{min-width:93px}
+.lensHead{height:47px}
+.lensHead .num{color:var(--ink);font-weight:600}
+#fine{flex:1;min-height:76px;margin:0 var(--edge);background:#14191c;border-block:1px solid var(--rule)}
+.actions{height:60px;background:var(--deck);border-block:1px solid var(--rule)}
+.actions .scopeHelp{line-height:1.35}
+.actions button{min-height:36px}
+footer{height:33px;justify-content:space-between;font-size:12px;color:var(--sub)}
+footer strong{color:var(--text)}
+#notice{color:var(--focus);text-align:right}
+dialog{width:500px;max-height:88vh;overflow:auto;background:var(--deck);color:var(--text);border:1px solid var(--rail);border-radius:8px;padding:22px;box-shadow:0 16px 42px #0008}
+dialog::backdrop{background:#080a0bc9}
+dialog p{margin:12px 0;color:#c9d2d9;line-height:1.55}
+dialog .line{justify-content:flex-end;margin-top:20px}
+@media(max-width:1130px){
+ :root{--edge:12px;--gap:9px;--head:48px;--lane:90px;--side:131px;--control:32px}
+ .wide{display:none}
+ button,select{padding-inline:9px}
+ .meta .num{font-size:16px}
+ .meta strong{font-size:18px}
+ .meta small{font-size:12px}
+ .fields .line{gap:6px}
+ #bpm{width:92px;font-size:17px}
+ .heading{gap:10px}
+ .fields .hint,.fields button,#tempoOrigin,small,.muted{font-size:12px}
+ .actions button{font-size:13px}
+ #first{font-size:14px}
+ #tap{min-width:75px}
+ .scopeHelp{max-width:46%;margin-right:auto}
+}
+@media(max-height:720px){
+ :root{--lane:85px;--head:46px;--control:32px}
+ .plot{grid-template-rows:1fr 17px;gap:4px}
+ .legend{height:32px}.heading{min-height:45px}
+ .fields{padding-block:8px;gap:7px}
+ .lensHead{height:42px}
+ .actions{height:54px}
+ footer{height:28px}
+}
+@media(min-width:1560px) and (min-height:900px){
+ :root{--edge:24px;--gap:16px;--head:64px;--lane:149px;--side:186px;--control:38px;font-size:15px}
+ .plot{grid-template-rows:1fr 30px;gap:7px}
+ .fields{padding-block:19px;gap:15px}
+ .heading{min-height:64px}
+ .legend{height:46px}
+ .fields small,.fields .hint,.muted,small{font-size:14px}
+ .meta .num{font-size:22px}
+ .lensHead{height:58px}
+ .actions{height:72px}footer{height:38px;font-size:14px}
+}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0">
+ <symbol id="minus" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+ <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+ <symbol id="left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+ <symbol id="right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+ <symbol id="flag" viewBox="0 0 24 24"><path d="M5 21V3h14l-3 5 3 5H5"/></symbol>
+</svg>
+<header>
+ <svg class="brand" viewBox="0 0 30 24" aria-hidden="true"><path d="M2 9v12M8 3v14M14 6v13" stroke="var(--a)"/><path d="M20 1v22M26 8v10" stroke="var(--b)"/></svg>
+ <h1>DJ Desktop</h1><span class="muted grow clip">Propuesta visual · Sin audio · Ondas de ejemplo</span>
+ <label class="line">Onda <select id="zoom"><option value="4">4 s</option><option value="8" selected>8 s</option><option value="16">16 s</option><option value="32">32 s</option></select></label>
+ <button id="help">Ayuda</button>
+</header>
+<section id="waves" aria-label="Dos decks de ejemplo en pausa"></section>
+<div class="legend">
+ <span class="line"><i class="lineKey"></i>Cabezal</span>
+ <span class="line"><i class="flag"></i>Primer tiempo</span>
+ <span class="line"><i class="lineKey beat"></i>Tiempo</span>
+ <span class="grow"></span><span>Compás 4/4</span><span class="wide">·</span><span class="wide">Pitch 0 % en ambos decks</span>
+</div>
+<main id="editor" class="A">
+ <div class="heading">
+  <h2>Rejilla de tempo</h2>
+  <strong id="title" class="clip"></strong><span id="scope"></span>
+  <span class="grow"></span><span id="draft"></span>
+  <button id="reload" title="Simular una nueva carga de la misma pista">Recargar ejemplo…</button>
+ </div>
+ <div class="controls">
+  <section class="fields">
+   <div class="line"><h3 class="grow"><label for="bpm">Tempo de la pista</label></h3><small id="tempoOrigin"></small></div>
+   <div class="line">
+    <button class="icon" id="minusBpm" aria-label="Restar 0,01 BPM" title="Restar 0,01 BPM"><svg aria-hidden="true"><use href="#minus"/></svg></button>
+    <input class="num" id="bpm" inputmode="decimal" autocomplete="off" maxlength="10" aria-describedby="tempoNote error" placeholder="BPM">
+    <button class="icon" id="plusBpm" aria-label="Sumar 0,01 BPM" title="Sumar 0,01 BPM"><svg aria-hidden="true"><use href="#plus"/></svg></button>
+    <button id="half" aria-label="Dividir BPM entre dos">½</button><button id="double" aria-label="Duplicar BPM">×2</button>
+    <button id="tap">Tap · 0/4</button>
+   </div>
+   <div class="hint"><span id="tempoNote">30–300 BPM · Hasta dos decimales</span><span id="error" role="alert" hidden></span></div>
+  </section>
+  <section class="fields">
+   <div class="line"><h3 class="grow">Primer tiempo del compás</h3><span id="first" class="num"></span></div>
+   <div class="line">
+    <button id="mark"><svg aria-hidden="true"><use href="#flag"/></svg>Marcar aquí</button>
+    <button id="earlier" aria-label="Adelantar el primer tiempo 10 milisegundos">−10 ms</button>
+    <button id="later" aria-label="Atrasar el primer tiempo 10 milisegundos">+10 ms</button>
+    <button id="clear">Quitar marca</button>
+   </div>
+   <div class="hint clip" id="anchorNote"></div>
+  </section>
+ </div>
+ <div class="lensHead">
+  <h3>Detalle <span id="lensDeck">A</span></h3>
+  <span class="muted grow clip">Arrastra la onda para colocar el cabezal<span class="wide"> · Ventana de 2 s</span></span>
+  <button class="icon" id="back" aria-label="Retroceder 1 milisegundo"><svg aria-hidden="true"><use href="#left"/></svg></button>
+  <span class="num" id="position"></span>
+  <button class="icon" id="forward" aria-label="Avanzar 1 milisegundo"><svg aria-hidden="true"><use href="#right"/></svg></button>
+  <button id="go">Ir a la marca</button>
+ </div>
+ <div id="fine" role="slider" aria-label="Posición de ajuste fino" tabindex="0" aria-valuemin="0"></div>
+ <div class="actions">
+  <small class="grow scopeHelp" id="scopeHelp"></small>
+  <button id="restore">Restaurar análisis</button><button id="discard">Descartar</button><button class="primary" id="apply">Guardar en biblioteca</button>
+ </div>
+</main>
+<footer><span><strong>Sync</strong> iguala el tempo una vez. No alinea los tiempos ni la fase.</span><span id="notice" class="clip grow" role="status">Maqueta sin audio. Al cerrar se pierden los ejemplos.</span></footer>
+<dialog id="modal" aria-labelledby="dialogTitle">
+ <h2 id="dialogTitle"></h2><div id="bodyCopy"></div>
+ <div class="line"><button id="cancel">Cancelar</button><button class="primary" id="confirm">Confirmar</button></div>
+</dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const pad=n=>('0'+n).slice(-2);
+const clock=(ms,precision=3)=>{
+ const n=Math.max(0,Math.round(ms));
+ return pad(Math.floor(n/60000))+':'+pad(Math.floor(n/1000)%60)+(precision?'.'+String(n%1000).padStart(3,'0').slice(0,precision):'');
+};
+const bpmText=n=>n===null?'':n.toFixed(2).replace('.',',');
+const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
+const create=(id,name,end,pos,estimate,stored=null)=>{
+ const original={tempo:estimate,first:null};
+ const applied={...(stored||original)};
+ return {id,name,end,pos,estimate,original,applied,stored,draft:{...applied},raw:bpmText(applied.tempo),invalid:false};
+};
+const decks={
+ A:create('A','Línea de costa',234000,46210,119.82,{tempo:120,first:44125}),
+ B:create('B','Viento norte',186400,28120,null)
+};
+let chosen=decks.A, taps=[], gesture=null;
+const zoom=()=>Number($('zoom').value)*1000;
+const equal=(x,y)=>x.tempo===y.tempo&&x.first===y.first;
+const changed=d=>d.invalid||!equal(d.draft,d.applied);
+const anchor=d=>d.draft.first!==null;
+const tempo=d=>d.invalid?null:d.draft.tempo;
+function notify(text){$('notice').textContent=text;$('notice').title=text}
+function dialog(title,content,caption,commit){
+ $('modal').className=chosen.id;
+ $('dialogTitle').textContent=title;$('bodyCopy').innerHTML=content;
+ $('confirm').textContent=caption||'';$('confirm').hidden=!commit;
+ $('cancel').textContent=commit?'Cancelar':'Cerrar';
+ $('confirm').onclick=()=>{$('modal').close();commit?.()};
+ $('modal').showModal();
+}
+$('cancel').onclick=()=>$('modal').close();
+$('waves').innerHTML=Object.values(decks).map(({id,name})=>
+ '<div id="lane'+id+'" class="lane '+id+'">'+
+ '<div class="meta"><div class="line"><strong>'+id+'</strong><span class="num" id="time'+id+'"></span></div>'+
+ '<div class="clip">'+name+'</div><small id="grid'+id+'"></small></div>'+
+ '<div class="plot"><div class="detail" id="detail'+id+'" role="img"></div>'+
+ '<div class="overview" id="overview'+id+'" role="slider" tabindex="0" aria-label="Posición global del deck '+id+'" aria-valuemin="0"></div></div>'+
+ '<div class="meta right"><div class="num" id="readout'+id+'"></div><small id="left'+id+'"></small><button id="edit'+id+'" aria-controls="editor">Editar '+id+'</button></div>'+
+ '</div>').join('');
+function svg(width,height,shapes){return '<svg aria-hidden="true" viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="none">'+shapes+'</svg>'}
+function label(x,y,text,ink,align='middle'){
+ return '<text x="'+x+'" y="'+y+'" fill="'+ink+'" font-size="11" font-weight="600" font-family="ui-monospace, Menlo, monospace" text-anchor="'+align+'">'+text+'</text>';
+}
+function vertical(x,y0,y1,color,width=1,opacity=1){
+ return '<path stroke="'+color+'" stroke-width="'+width+'" opacity="'+opacity+'" d="M'+x.toFixed(1)+' '+y0+'V'+y1+'"/>';
+}
+// Only geometric illustrations. Positions are derived from the example track's timeline.
+function envelope(d,t){
+ if(t<0||t>=d.end)return 0;
+ const a=d.id==='A', step=a?500:468.75, phase=(t-(a?125:120)+step)%step;
+ const section=(t+(a?1730:3750))%15300;
+ const contour=section<940?.16:section<3320?.53:section<9700?.96:.7;
+ const seed=Math.floor(t/2);
+ const texture=((seed*997+seed*seed*23)%937)/937;
+ return Math.min(.99,contour*(.23+.27*texture+.5*Math.exp(-phase/85)+.24*Math.exp(-Math.abs(phase-step/2)/42)));
+}
+function shape(d,width,top,bottom,first,span,overview=false){
+ const half=(bottom-top)/2,mid=top+half;
+ let path='';
+ for(let x=0;x<width;x++){
+  const t=first+span*x/width;
+  if(t<0||t>=d.end)continue;
+  let value=envelope(d,t);
+  if(overview)value=Math.max(value,envelope(d,t+span*.4/width),envelope(d,t+span*.8/width));
+  const height=Math.max(.7,half*value);
+  path+='M'+x+' '+(mid-height).toFixed(1)+'v'+(2*height).toFixed(1);
+ }
+ return '<path d="'+path+'" stroke="currentColor" stroke-width="1.05" opacity="'+(overview?.78:1)+'"/>';
+}
+function grid(d,first,span,w,h){
+ if(!anchor(d)||!tempo(d))return '';
+ const interval=60000/tempo(d),spacing=interval*w/span;
+ const start=Math.ceil((Math.max(0,first)-d.draft.first)/interval);
+ const end=Math.floor((Math.min(d.end-.001,first+span)-d.draft.first)/interval);
+ let out='';
+ for(let n=start;n<=end;n++){
+  const x=(d.draft.first+n*interval-first)*w/span,beat=(n%4+4)%4;
+  const bar=beat===0,ref=n===0;
+  const ink=bar?'#fff4a6':'#b1bbc3';
+  if(bar){
+   out+=vertical(x,0,h-13,'#101214',3)+vertical(x,0,h-13,ink,ref?2:1);
+   if(spacing>=10||ref){
+    const title=ref?'1 Ancla':'1';
+    const flagWidth=ref&&spacing>=35&&x>28&&x<w-28?54:15;
+    const left=clamp(flagWidth===15?x:x-flagWidth/2,0,w-flagWidth);
+    out+='<rect x="'+left+'" y="0" width="'+flagWidth+'" height="14" fill="'+ink+'"/>';
+    out+=label(left+flagWidth/2,11,flagWidth===15?'1':title,'#101214');
+   }
+  }else{
+   if(spacing>=20)out+=label(x,11,String(beat+1),ink);
+   out+=vertical(x,13,h-14,'#101214',2,.68)+vertical(x,13,19,ink,1);
+  }
+ }
+ return out;
+}
+function drawDetail(d,fine=false){
+ const area=fine?$('fine'):$('detail'+d.id);
+ const w=area.clientWidth,h=area.clientHeight;
+ if(!w||!h)return;
+ const span=fine?2000:zoom(),first=d.pos-span/2;
+ const tick=fine?(w<1000?250:200):Math.max(500,span/8);
+ let marks='';
+ for(let t=Math.ceil(Math.max(0,first)/tick)*tick;t<=Math.min(first+span,d.end);t+=tick){
+  const x=(t-first)*w/span;
+  if(x>31&&x<w-31)marks+=label(x,h-2,clock(t,fine?3:tick<1000?1:0),'#b1bbc3');
+ }
+ const needle=vertical(w/2,14,h-13,'#101214',5)+vertical(w/2,14,h-13,'#f3f5f6',2)+
+  '<path fill="#f3f5f6" stroke="#101214" stroke-width="1" d="M'+(w/2-6)+' 13h12l-6 8z"/>';
+ area.innerHTML=svg(w,h,shape(d,w,15,h-14,first,span)+grid(d,first,span,w,h)+marks+needle);
+ if(!fine)area.setAttribute('aria-label','Onda '+d.id+' de ejemplo, '+(anchor(d)&&tempo(d)?'primer tiempo en '+clock(d.draft.first):'sin rejilla')+'. Cabezal en '+clock(d.pos));
+}
+function slider(area,d){
+ area.setAttribute('aria-valuemax',d.end);
+ area.setAttribute('aria-valuenow',d.pos);
+ area.setAttribute('aria-valuetext',clock(d.pos)+' de '+clock(d.end));
+}
+function drawOverview(d){
+ const area=$('overview'+d.id),w=area.clientWidth,h=area.clientHeight;
+ const pixels=t=>clamp(t/d.end,0,1)*w;
+ const left=pixels(d.pos-zoom()/2),right=pixels(d.pos+zoom()/2);
+ const origin=anchor(d)?vertical(pixels(d.draft.first),0,h,'#fff4a6',2):'';
+ const rect='<rect x="'+left+'" y=".5" width="'+(right-left)+'" height="'+(h-1)+'" fill="#ffffff2a" stroke="#f3f5f6"/>';
+ area.innerHTML=svg(w,h,shape(d,w,1,h-1,0,d.end,true)+origin+rect+vertical(pixels(d.pos),0,h,'#101214',4)+vertical(pixels(d.pos),0,h,'#f3f5f6',2));
+ slider(area,d);
+}
+function drawLane(d){
+ const id=d.id;
+ $('lane'+id).classList.toggle('selected',chosen===d);
+ $('edit'+id).setAttribute('aria-pressed',String(chosen===d));
+ $('edit'+id).textContent=(chosen===d?'Editando ':'Editar ')+id;
+ $('time'+id).textContent=clock(d.pos,1);
+ $('left'+id).textContent='−'+clock(d.end-d.pos,1);
+ $('grid'+id).textContent=d.invalid?'Revisa el tempo':!anchor(d)?'Sin ancla':changed(d)?'Vista previa':'Rejilla activa';
+ $('readout'+id).textContent=(bpmText(tempo(d))||'—')+' BPM';
+ drawDetail(d);drawOverview(d);
+}
+function drawEditor(){
+ const d=chosen, t=tempo(d), known=!!t, marked=anchor(d), library=d.id==='A';
+ $('editor').className=d.id;
+ $('title').textContent=d.id+' · '+d.name;
+ $('scope').textContent=library?'Biblioteca':'Temporal';
+ $('scopeHelp').textContent=library?'La corrección se conserva al volver a cargar esta pista desde la biblioteca.':'El ajuste solo vale para el deck B hasta sustituir o recargar la pista.';
+ $('draft').textContent=changed(d)?'Sin aplicar':library&&d.stored?'Guardado en biblioteca':library?'Análisis original':!equal(d.applied,d.original)?'Aplicado a B':'Sin corrección';
+ $('draft').classList.toggle('changed',changed(d));
+ $('tempoOrigin').textContent=d.estimate?'Estimación · '+bpmText(d.estimate)+' BPM':'Sin estimación fiable';
+ $('bpm').setAttribute('aria-invalid',String(d.invalid));
+ $('error').hidden=!d.invalid;$('tempoNote').hidden=d.invalid;
+ $('error').textContent=d.invalid?'Usa de 30 a 300 BPM y hasta dos decimales.':'';
+ $('first').textContent=marked?clock(d.draft.first):'Sin ancla';
+ $('anchorNote').textContent=!known?'Introduce los BPM o usa Tap antes de marcar el primer tiempo.':!marked?'Coloca el cabezal en el primer tiempo y pulsa «Marcar aquí».':'La rejilla parte de la marca. Ajustarla no desplaza el cabezal.';
+ $('mark').disabled=!known;
+ $('earlier').disabled=!known||!marked||d.draft.first<10;
+ $('later').disabled=!known||!marked||d.draft.first+10>=d.end;
+ $('clear').disabled=!marked;
+ $('go').disabled=!marked;
+ $('minusBpm').disabled=!known||t<=30;
+ $('plusBpm').disabled=!known||t>=300;
+ $('half').disabled=!known||t<60;
+ $('double').disabled=!known||t>150;
+ $('discard').disabled=!changed(d);
+ $('restore').disabled=!d.invalid&&equal(d.draft,d.original);
+ $('apply').disabled=d.invalid||!changed(d);
+ $('apply').textContent=library?'Guardar en biblioteca':'Aplicar solo a B';
+ $('lensDeck').textContent=d.id;
+ $('position').textContent=clock(d.pos);
+ $('back').disabled=d.pos===0;$('forward').disabled=d.pos===d.end;
+ $('fine').setAttribute('aria-label','Posición de ajuste fino del deck '+d.id);
+ slider($('fine'),d);
+ drawDetail(d,true);
+}
+function render(){drawLane(decks.A);drawLane(decks.B);drawEditor()}
+function refresh(){drawLane(chosen);drawEditor()}
+function resetTap(){taps=[];$('tap').textContent='Tap · 0/4'}
+function pick(d){
+ if(chosen===d)return;
+ chosen=d;resetTap();$('bpm').value=d.raw;render();
+ notify(changed(d)?'Se conserva tu borrador de '+d.id+'.':'Editando '+d.id+' · Ambos decks siguen en pausa.');
+}
+function seek(d,value){
+ pick(d);d.pos=clamp(Math.round(value),0,d.end);refresh();
+}
+function changeTempo(value){
+ chosen.draft.tempo=Math.round(value*100)/100;
+ chosen.invalid=false;chosen.raw=bpmText(chosen.draft.tempo);
+ $('bpm').value=chosen.raw;refresh();
+}
+$('bpm').oninput=()=>{
+ resetTap();
+ const d=chosen,raw=$('bpm').value.trim(),n=Number(raw.replace(',','.'));
+ d.raw=raw;
+ d.invalid=!/^\d{2,3}([.,]\d{1,2})?$/.test(raw)||n<30||n>300;
+ if(!d.invalid)d.draft.tempo=n;
+ refresh();
+};
+$('bpm').onblur=()=>{
+ if(!chosen.invalid){chosen.raw=bpmText(chosen.draft.tempo);$('bpm').value=chosen.raw}
+};
+function adjust(action){if(tempo(chosen)){resetTap();changeTempo(action(tempo(chosen)))}}
+$('minusBpm').onclick=()=>adjust(t=>t-.01);
+$('plusBpm').onclick=()=>adjust(t=>t+.01);
+$('double').onclick=()=>adjust(t=>2*t);
+$('half').onclick=()=>adjust(t=>t/2);
+$('tap').onclick=e=>{
+ if(e.shiftKey){
+  setDraft({tempo:chosen.estimate,first:chosen.estimate?chosen.draft.first:null});
+  notify(chosen.estimate?'Estimación original en vista previa.':'Sin estimación fiable. Se retiró la marca en la vista previa.');
+  return;
+ }
+ const now=performance.now(),delta=now-taps.at(-1);
+ if(taps.length&&(delta<200||delta>2000))resetTap();
+ taps.push(now);
+ if(taps.length>=4){
+  if(taps.length>8)taps.shift();
+  changeTempo(60000*(taps.length-1)/(now-taps[0]));
+  $('tap').textContent='Tap · Listo';notify('Tempo de Tap en vista previa.');
+ }else $('tap').textContent='Tap · '+taps.length+'/4';
+};
+$('mark').onclick=()=>{
+ if(chosen.pos>=chosen.end){notify('El cabezal está al final. Retrocede para marcar un tiempo.');return}
+ chosen.draft.first=chosen.pos;refresh();notify('Primer tiempo marcado en '+clock(chosen.pos)+'.');
+};
+$('earlier').onclick=()=>{chosen.draft.first-=10;refresh()};
+$('later').onclick=()=>{chosen.draft.first+=10;refresh()};
+$('clear').onclick=()=>{chosen.draft.first=null;refresh();notify('Rejilla oculta. Se conservan los BPM.')};
+$('go').onclick=()=>seek(chosen,chosen.draft.first);
+$('back').onclick=()=>seek(chosen,chosen.pos-1);
+$('forward').onclick=()=>seek(chosen,chosen.pos+1);
+$('zoom').onchange=()=>render();
+function setDraft(value){
+ chosen.draft={...value};chosen.invalid=false;chosen.raw=bpmText(value.tempo);
+ $('bpm').value=chosen.raw;resetTap();refresh();
+}
+function restore(){
+ setDraft(chosen.original);
+ notify('Análisis original sin marca. Aplica el cambio o descártalo.');
+}
+$('restore').onclick=restore;
+$('discard').onclick=()=>{setDraft(chosen.applied);notify('Borrador descartado. Se mantiene el ajuste aplicado.')};
+$('apply').onclick=()=>{
+ if(chosen.invalid||!changed(chosen))return;
+ chosen.applied={...chosen.draft};
+ if(chosen.id==='A')chosen.stored=equal(chosen.original,chosen.applied)?null:{...chosen.applied};
+ refresh();
+ notify(chosen.id==='A'?(chosen.stored?'Guardado en la biblioteca de ejemplo.':'Corrección eliminada de la biblioteca de ejemplo.'):'Aplicado a B hasta la próxima carga.');
+};
+$('reload').onclick=()=>{
+ const d=chosen;
+ dialog('Recargar ejemplo '+d.id,
+  '<p>'+(d.id==='A'?'Se recuperará el último ajuste guardado en la biblioteca de ejemplo.':'La pista es temporal. Se perderán los BPM y la marca manuales de este deck.')+'</p>'+
+  '<p>El cabezal volverá al inicio en pausa. Se descartará el borrador de '+d.id+' y se conservará el otro deck.</p>',
+  'Recargar en pausa',()=>{
+   d.applied={...(d.stored||d.original)};d.pos=0;setDraft(d.applied);notify('Pista de ejemplo recargada en pausa.');
+  });
+};
+$('help').onclick=()=>dialog('Ajustar la rejilla',
+ '<p>Las ondas son dibujos. Todo lo que cambies se mantiene únicamente mientras esta página siga abierta.</p>'+
+ '<p>Elige A o B. Arrastra el resumen inferior de la pista para buscar una zona. En el detalle ampliado, arrastra la onda para situar el cabezal blanco en el primer tiempo.</p>'+
+ '<p>Escribe los BPM o pulsa Tap cuatro veces a ritmo estable. «Marcar aquí» fija el primer tiempo del compás. Cada bandera amarilla señala el inicio de un compás de cuatro tiempos.</p>'+
+ '<p>Usa las flechas del teclado sobre el resumen para avanzar un segundo, o sobre el detalle para ajustar un milisegundo. Mayús multiplica el paso por diez. Inicio y Fin llevan a los extremos.</p>'+
+ '<p>«Restaurar análisis» prepara la estimación original sin marca. «Descartar» devuelve la última versión aplicada. La marca de esta rejilla es independiente de la captura en Compases.</p>');
+function bindPlot(area,getDeck,kind){
+ const span=()=>kind==='fine'?2000:kind==='detail'?zoom():getDeck().end;
+ function drag(e){
+  if(!gesture||gesture.id!==e.pointerId||gesture.area!==area)return;
+  const r=area.getBoundingClientRect();
+  const target=kind==='overview'?(e.clientX-r.left)*span()/r.width:gesture.pos-(e.clientX-gesture.x)*span()/r.width;
+  seek(gesture.deck,target);
+ }
+ area.onpointerdown=e=>{
+  if(e.button!==0||gesture)return;
+  const deck=getDeck();pick(deck);
+  gesture={id:e.pointerId,deck,area,x:e.clientX,pos:deck.pos};
+  area.setPointerCapture(e.pointerId);
+  if(kind==='overview')drag(e);
+ };
+ area.onpointermove=drag;
+ area.onpointerup=e=>{
+  if(!gesture||gesture.id!==e.pointerId)return;
+  if(kind!=='overview'&&Math.abs(e.clientX-gesture.x)<3){
+   const r=area.getBoundingClientRect();
+   seek(gesture.deck,gesture.pos+((e.clientX-r.left)/r.width-.5)*span());
+  }else drag(e);
+  gesture=null;
+ };
+ area.onlostpointercapture=area.onpointercancel=()=>{gesture=null};
+ area.onkeydown=e=>{
+  const d=getDeck(),step=(kind==='overview'?1000:1)*(e.shiftKey?10:1);
+  const targets={ArrowLeft:d.pos-step,ArrowDown:d.pos-step,ArrowRight:d.pos+step,ArrowUp:d.pos+step,Home:0,End:d.end};
+  if(Object.hasOwn(targets,e.key)){e.preventDefault();seek(d,targets[e.key])}
+ };
+}
+for(const d of Object.values(decks)){
+ $('edit'+d.id).onclick=()=>pick(d);
+ bindPlot($('overview'+d.id),()=>d,'overview');
+ bindPlot($('detail'+d.id),()=>d,'detail');
+}
+bindPlot($('fine'),()=>chosen,'fine');
+window.addEventListener('resize',render);
+$('bpm').value=chosen.raw;render();
+</script>
+</body>
+</html>
