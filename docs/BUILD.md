@@ -74,15 +74,15 @@ Los tests de dominio usan valores numéricos. Para pruebas de reproducción util
 
 El paquete incluye la aplicación y la herramienta de Terminal [dj_catalog_copy](BIBLIOTECA.md). El ZIP genérico contiene archivos de compilación y documentación. Su generación funciona también en la rama remota sin el archivo de GitHub Actions. Ese archivo solo existe en el Mac local hasta que GitHub permita enviar el workflow.
 
-La entrega Vistas usa una carpeta separada para conservar los paquetes anteriores. Después de compilar Release, instala con `cmake --install build/release --prefix build/package/Vistas`. En macOS comprueba la firma ad hoc con `codesign --verify --deep --strict --verbose=2 "build/package/Vistas/DJ Desktop.app"`. El ZIP de fuentes de esta entrega se genera en la misma carpeta con el comando indicado abajo. No abras la aplicación si hay una sesión abierta. La ejecución en Windows x64 queda pendiente.
+La entrega RespaldoLocal usa una carpeta separada para conservar los paquetes anteriores. Después de compilar Release, instala con `cmake --install build/release --prefix build/package/RespaldoLocal`. En macOS comprueba la firma ad hoc con `codesign --verify --deep --strict --verbose=2 "build/package/RespaldoLocal/DJ Desktop.app"`. El ZIP de fuentes de esta entrega se genera en la misma carpeta con el comando indicado abajo. No abras la aplicación si hay una sesión abierta. La ejecución en Windows x64 queda pendiente.
 
-Desde la raíz, después de Release, ejecuta los comandos siguientes. El archivo `build/package/Vistas/DJ-Desktop-source.zip` de fuentes sirve para transferir el código a otro equipo autorizado. Incluye un manifiesto SHA-256 interno y excluye dependencias, herramientas, medios, capturas y binarios. La primera preparación en el equipo de destino requiere los archivos de dependencias o acceso a sus fuentes oficiales. La firma local de Mac es ad hoc y no sirve para distribución pública.
+Desde la raíz, después de Release, ejecuta los comandos siguientes. El archivo `build/package/RespaldoLocal/DJ-Desktop-source.zip` de fuentes sirve para transferir el código a otro equipo autorizado. Incluye un manifiesto SHA-256 interno y excluye dependencias, herramientas, medios, capturas y binarios. La primera preparación en el equipo de destino requiere los archivos de dependencias o acceso a sus fuentes oficiales. La firma local de Mac es ad hoc y no sirve para distribución pública.
 
 ```sh
-cmake --install build/release --prefix build/package/Vistas
+cmake --install build/release --prefix build/package/RespaldoLocal
 python3 scripts/source_package.py
-codesign --force --sign - --timestamp=none "build/package/Vistas/DJ Desktop.app"
-codesign --verify --deep --strict --verbose=2 "build/package/Vistas/DJ Desktop.app"
+codesign --force --sign - --timestamp=none "build/package/RespaldoLocal/DJ Desktop.app"
+codesign --verify --deep --strict --verbose=2 "build/package/RespaldoLocal/DJ Desktop.app"
 
 ```
 
@@ -98,9 +98,9 @@ cmake --build --preset release
 ctest --preset release
 cmake --preset coverage
 cmake --build --preset coverage
-cmake --install build/release --prefix build/package/Vistas
-dumpbin /DEPENDENTS "build/package/Vistas/DJ Desktop.exe"
-Get-FileHash -Algorithm SHA256 "build/package/Vistas/DJ Desktop.exe"
+cmake --install build/release --prefix build/package/RespaldoLocal
+dumpbin /DEPENDENTS "build/package/RespaldoLocal/DJ Desktop.exe"
+Get-FileHash -Algorithm SHA256 "build/package/RespaldoLocal/DJ Desktop.exe"
 
 ```
 
@@ -134,9 +134,13 @@ Para una salida específica, añade al modo de prueba el nombre exacto entre com
 
 El recorrido de cabina físico crea y retira WAV temporales de silencio, usa la salida predeterminada y escribe capturas locales en `build/ui-check`. Comprueba por separado en la app instalada el selector nativo, arrastre, teclado y reconexión. Para verificar el enrutamiento audible se necesitan dos pistas autorizadas y acceso al equipo de referencia. Para medir latencia física se necesita además una ruta de retorno verificable.
 
-Para conservar las entregas anteriores, instala esta cabina con `cmake --install build/release --prefix build/package/Vistas`. La app queda en `build/package/Vistas/DJ Desktop.app`. El ZIP de fuentes se genera con `python3 -B scripts/source_package.py`. Conserva una sesión abierta hasta que puedas cerrarla de forma explícita.
+Para conservar las entregas anteriores, instala esta cabina con `cmake --install build/release --prefix build/package/RespaldoLocal`. La app queda en `build/package/RespaldoLocal/DJ Desktop.app`. El ZIP de fuentes se genera con `python3 -B scripts/source_package.py`. Conserva una sesión abierta hasta que puedas cerrarla de forma explícita.
 
 
 ## Medir las listas inteligentes
 
 Con el preset Release configurado con pruebas, ejecuta `cmake --build build/release --target dj_smart_benchmark` y después `build/release/dj_smart_benchmark` en Mac. El ejecutable independiente usa SQLite en memoria y referencias sintéticas. Comprueba cada recuento frente a la consulta individual y el total de la lista abierta. Imprime las medianas de siete lecturas y de siete escrituras con lectura, en milisegundos. No abre el catálogo personal.
+
+## Comprobar la copia de ajustes y marcas
+
+Compila los targets `dj_catalog_copy` y `dj_tests` en el preset Release completo. En Mac, `build/release/dj_tests '[settings-copy]'` valida las operaciones de copia y recuperación en carpetas temporales. La [guía de la herramienta](BIBLIOTECA.md#copiar-ajustes-y-marcas) distingue el modo de catálogo y el de ajustes. Los casos de enlaces y espacio insuficiente tienen cobertura específica de macOS. Queda pendiente ejecutar la versión Windows.

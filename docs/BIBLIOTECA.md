@@ -126,19 +126,19 @@ Un mapa de pulsos dañado queda pendiente de medición al volver a abrir la bibl
 
 ## Copiar la biblioteca o recuperar una copia
 
-En Mac, el paquete Vistas incluye `dj_catalog_copy` al lado de la aplicación. Esta herramienta de Terminal crea un catálogo independiente dentro de **una carpeta que aún no exista**. Elige un destino privado en un disco local compatible con enlaces duros. El respaldo conserva el esquema 9 o 10 del original.
+En Mac, el paquete RespaldoLocal incluye `dj_catalog_copy` al lado de la aplicación. Esta herramienta de Terminal crea un catálogo independiente dentro de **una carpeta que aún no exista**. Elige un destino privado en un disco local compatible con enlaces duros. El respaldo conserva el esquema 9, 10 u 11 del original.
 
 Para guardar el estado de tu biblioteca, ejecuta el siguiente ejemplo desde la raíz del proyecto. Puedes cambiar el nombre de la carpeta de destino en cada ocasión.
 
 ```sh
 base="$HOME/Library/Application Support/DJ Desktop"
-build/package/Vistas/dj_catalog_copy "$base/Library/catalog.sqlite3" "$base/Respaldo 01"
+build/package/RespaldoLocal/dj_catalog_copy "$base/Library/catalog.sqlite3" "$base/Respaldo 01"
 ```
 
 Para recuperar ese respaldo en una carpeta nueva y comprobarlo sin reemplazar la biblioteca activa, usa el mismo programa con el archivo de la copia como origen.
 
 ```sh
-build/package/Vistas/dj_catalog_copy "$base/Respaldo 01/catalog.sqlite3" "$base/Library recuperada"
+build/package/RespaldoLocal/dj_catalog_copy "$base/Respaldo 01/catalog.sqlite3" "$base/Library recuperada"
 ```
 
 Para recuperar el estado anterior a la actualización, puedes usar el archivo `library.sqlite3` de `catalog.sqlite3.before-v11` como origen. El resultado se llama `catalog.sqlite3`. La herramienta comprueba la estructura, las referencias y la integridad de SQLite. No activa la copia por sí sola. Si decides cambiar de biblioteca, cierra DJ Desktop, conserva la carpeta Library actual completa con otro nombre y solo entonces cambia el nombre de la carpeta recuperada a Library. Al abrir, una base antigua se actualizará al esquema actual.
@@ -146,3 +146,24 @@ Para recuperar el estado anterior a la actualización, puedes usar el archivo `l
 Se conservan las referencias, metadatos, análisis, rejillas, listas, favoritas, cola y sesión guardada. No se incluyen archivos de audio, Hot Cues, preferencias, mapas de la consola o proyectos de Compases. Si trasladas la copia a otro Mac, los archivos referenciados deben seguir en las mismas ubicaciones o volver a vincularse. Los títulos y rutas de tu catálogo son privados.
 
 La copia incluye solo cambios confirmados. SQLite puede necesitar acceso a sus auxiliares si el origen externo sigue en modo WAL. No retires ni separes esos archivos del original. Los respaldos generados por la herramienta son autónomos. Si no hay permisos, falta espacio o el catálogo no es válido, conserva el origen intacto y revisa el mensaje antes de reintentar.
+
+## Copiar ajustes y marcas
+
+La misma herramienta admite una segunda operación independiente de la biblioteca. Copia la vista de los decks, el modo de EQ, la curva del crossfader y las marcas disponibles en `Settings`. Se conservan los ocho Hot Cues, el último loop y los cuatro loops con nombre de cada pista. Solo se incluyen las preferencias presentes. Necesitas un archivo de marcas de la versión 3 o al menos una de las tres preferencias compatibles.
+
+Para que todos los archivos correspondan al mismo momento, termina tu sesión y cierra DJ Desktop antes de hacer la copia. Usa rutas locales sin enlaces y una carpeta de destino nueva, fuera del origen. En Mac, desde la raíz del repositorio, puedes hacer la copia con estos comandos.
+
+```sh
+base="$HOME/Library/Application Support/DJ Desktop"
+build/package/RespaldoLocal/dj_catalog_copy --settings "$base/Settings" "$base/Ajustes 01"
+```
+
+Para comprobar y recuperar el respaldo en otra carpeta sin tocar el perfil actual, usa la copia como origen.
+
+```sh
+build/package/RespaldoLocal/dj_catalog_copy --settings "$base/Ajustes 01" "$base/Ajustes recuperados"
+```
+
+La carpeta recuperada queda separada. Para usarla en un perfil nuevo que aún no tenga una carpeta `Settings`, elige esa ruta como destino. Si ya existe, la herramienta se detiene y la conserva. Nunca fusiona perfiles ni reemplaza ajustes existentes. Si detecta preferencias dañadas o una base incompatible, la operación falla en conjunto.
+
+La copia puede contener identificadores privados y nombres de loops. Guárdala en un lugar privado. Las marcas se aplican a la misma identidad de pista, tamaño y fecha. Trasladar los medios a otra unidad puede requerir volver a vincularlos. La salida de audio, el mapeo MIDI, los montajes de Compases, los pads, las grabaciones y los archivos de música se quedan fuera. El catálogo se copia con la operación anterior.

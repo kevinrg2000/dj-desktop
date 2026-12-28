@@ -41,4 +41,4 @@ Guarda localmente bajo `build` el SHA de base y de paquete, las versiones de Win
 
 ## Preparación local del kit de fuentes
 
-Desde la raíz original, prepara los archivos de dependencias verificados en `.tools/archives` como indica [BUILD](BUILD.md) y ejecuta `python3 -B scripts/windows_kit.py`. El constructor vuelve a validar las tres dependencias y reúne las mismas fuentes que el ZIP genérico. El archivo resultante queda en `build/package/Vistas/DJ-Desktop-Windows-x64-sources.zip`. Se conservan aparte los kits anteriores. El empaquetado y la verificación de archivos en Mac dejan pendiente la compilación y ejecución en Windows.
+Desde la raíz original, prepara los archivos de dependencias verificados en `.tools/archives` como indica [BUILD](BUILD.md) y ejecuta `python3 -B scripts/windows_kit.py`. El constructor vuelve a validar las tres dependencias y reúne las mismas fuentes que el ZIP genérico. El archivo resultante queda en `build/package/RespaldoLocal/DJ-Desktop-Windows-x64-sources.zip`. Se conservan aparte los kits anteriores. El empaquetado y la verificación de archivos en Mac dejan pendiente la compilación y ejecución en Windows.

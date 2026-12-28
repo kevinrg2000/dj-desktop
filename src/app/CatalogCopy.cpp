@@ -1,3 +1,4 @@
+#include "infrastructure/SettingsCopy.h"
 #include "infrastructure/catalog/Sqlite.h"
 
 #include <filesystem>
@@ -9,13 +10,22 @@ namespace
 {
 template <typename Char> auto run(std::span<Char *> args) -> int
 {
-    if (args.size() != 3)
+    const bool settings = args.size() > 1 && std::filesystem::path{args[1]} == "--settings";
+    if (args.size() != (settings ? 4U : 3U))
     {
-        std::cerr << "Uso: dj_catalog_copy <catalogo.sqlite3> <carpeta-nueva>\n";
+        std::cerr << "Uso: dj_catalog_copy <catalogo.sqlite3> <carpeta-nueva>\n"
+                     "     dj_catalog_copy --settings <Settings> <carpeta-nueva>\n";
         return 2;
     }
     try
     {
+        if (settings)
+        {
+            dj::io::copySettings(std::filesystem::path{args[2]}, std::filesystem::path{args[3]});
+            std::cout << "Copia de ajustes y marcas disponibles verificada. "
+                         "No se incluyeron salidas, MIDI ni audio.\n";
+            return 0;
+        }
         dj::library::sql::copyCatalog(std::filesystem::path{args[1]},
                                       std::filesystem::path{args[2]});
         std::cout << "Catálogo verificado en la carpeta nueva. No se copiaron archivos de audio.\n";

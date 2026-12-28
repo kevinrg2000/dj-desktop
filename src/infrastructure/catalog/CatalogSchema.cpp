@@ -1,13 +1,9 @@
+#include "infrastructure/PrivateDirectory.h"
 #include "infrastructure/catalog/CatalogSearch.h"
 #include "infrastructure/catalog/Sqlite.h"
 
 #include <array>
 #include <stdexcept>
-
-#ifndef _WIN32
-#include <cerrno>
-#include <sys/stat.h>
-#endif
 
 namespace dj::library::sql
 {
@@ -205,22 +201,6 @@ void backfillSearch(sqlite3 *db)
     }
 }
 
-auto privateDirectory(const std::filesystem::path &path) -> bool
-{
-#ifdef _WIN32
-    std::error_code error;
-    const auto created = std::filesystem::create_directory(path, error);
-    if (!error || error == std::errc::file_exists)
-        return created;
-#else
-    if (::mkdir(path.c_str(), S_IRWXU) == 0)
-        return true;
-    if (errno == EEXIST)
-        return false;
-#endif
-    throw std::runtime_error("No se pudo crear una carpeta privada para el respaldo.");
-}
-
 auto reserveArchive(const std::filesystem::path &path, std::int64_t previous)
     -> std::filesystem::path
 {
@@ -232,7 +212,7 @@ auto reserveArchive(const std::filesystem::path &path, std::int64_t previous)
         auto candidate = prefix;
         if (number != 0)
             candidate += "." + std::to_string(number);
-        if (privateDirectory(candidate))
+        if (io::privateDirectory(candidate))
             return candidate;
     }
     throw std::runtime_error(
@@ -288,7 +268,7 @@ auto backup(sqlite3 *db, const std::filesystem::path &path, std::int64_t retaine
     auto backupDir = path;
     backupDir += ".before-migration";
     std::error_code error;
-    const auto created = retainedVersion > 0 ? privateDirectory(backupDir)
+    const auto created = retainedVersion > 0 ? io::privateDirectory(backupDir)
                                              : std::filesystem::create_directory(backupDir, error);
     if (!created)
         throw std::runtime_error("No se pudo reservar una copia previa a la migración.");
@@ -370,7 +350,7 @@ void copyCatalog(const std::filesystem::path &source, const std::filesystem::pat
     verifyCatalogShape(input.get(), schema);
     const auto temporary = newDirectory / "catalog.partial";
     const auto finalPath = newDirectory / "catalog.sqlite3";
-    if (!privateDirectory(newDirectory))
+    if (!io::privateDirectory(newDirectory))
         throw std::runtime_error("Elige una carpeta de destino que todavía no exista.");
     std::error_code error;
     try
