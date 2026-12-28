@@ -86,7 +86,8 @@ void TrackBrowser::trackMenu(juce::Component *anchor, juce::Rectangle<int> area)
                                       (record && record->status != library::Status::available)
                                   ? tr("Archivo no disponible")
                                   : tr("Espera a que termine la preparación"));
-    if (source.kind != Origin::temporary && source.kind != Origin::upNext)
+    if (source.kind != Origin::temporary && source.kind != Origin::upNext &&
+        source.kind != Origin::smart && source.kind != Origin::history)
     {
         menu.addSeparator();
         menu.addItem(kDrop, tr("Quitar de esta lista…"), target->item != 0);

@@ -1,6 +1,6 @@
 # Primera mezcla con DJ Desktop
 
-Abre [DJ Desktop para Mac](../build/package/Seleccion/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás su nombre, el par del máster, la frecuencia y el tamaño de búfer en la cabecera.
+Abre [DJ Desktop para Mac](../build/package/MezclaLocal/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás su nombre, el par del máster, la frecuencia y el tamaño de búfer en la cabecera.
 
 Al abrir, la cabina muestra las dos ondas encima de los decks, el mezclador y los efectos en el centro y la biblioteca debajo. Usa **Cabina** para volver a los decks o el botón de ampliación de la biblioteca para ver más filas. Arrastra una fila a un deck en pausa para cargarla. **Compases** abre el montaje y conserva la biblioteca debajo.
 
@@ -8,7 +8,7 @@ Para ajustar el tempo y señalar el primer tiempo de una pista, consulta [Rejill
 
 Para guardar una mezcla continua, consulta [Grabación del máster](GRABACION_MASTER.md). Selecciona una carpeta local y comienza y detén la grabación explícitamente.
 
-Para guardar un fragmento y pasarlo a un deck, abre **Compases** en la cabecera. La [guía de grabación y edición](COMPASES.md) explica la marca del primer tiempo, los dos carriles y la carga en pausa. **Volver a cabina** devuelve la cabina y mantiene la captura en curso.
+Para guardar un fragmento y pasarlo a un deck, abre **Compases** en la cabecera. La [guía de grabación y edición](COMPASES.md) explica la marca del primer tiempo, los cuatro carriles y la carga en pausa. **Volver a cabina** devuelve la cabina y mantiene la captura en curso.
 
 ## Archivos protegidos
 
@@ -169,3 +169,15 @@ Por ejemplo, a 120 BPM, **1/2** repite un cuarto de segundo. Si lo sostienes dos
 ## Comprobación física pendiente
 
 La respuesta de las luces, los platos y los botones requiere validación física. Antes de probar en directo, con el volumen bajo, comprueba orientación y recorrido de faders, posición central, liberación de Cue y palancas, ambos jogs, modos de pads, selección Browse/Load y correspondencia real de RCA y auriculares con 1–2 y 3–4. Tras desconectar, la salida requiere selección y arranque manuales.
+
+## Curva del crossfader
+
+Haz clic derecho sobre el crossfader o dale el foco y pulsa **Mayús + F10**. La curva se guarda en el equipo. Al cambiarla se conserva la posición del deslizador. **Lineal** deja pasar la mitad de la amplitud de cada deck en el centro. **Potencia constante** deja pasar cerca del 71 % de cada uno. **Corte** abre el canal en el primer 5 % del recorrido y en el centro deja pasar ambos al completo. Vigila el medidor del máster si suenan las dos pistas. La preescucha PFL pura sigue antes del crossfader.
+
+## Mis loops
+
+Con una canción cargada, activa un loop y abre **Atajos → Mis loops…** en ese deck. Guarda el intervalo en una de las cuatro posiciones y dale nombre. En una posición ocupada, **…** permite renombrar, reemplazar o borrar. Borrar una memoria conserva el loop que esté sonando. **Activar** recupera la posición y respeta la pausa. Roll es momentáneo y no se guarda aquí. Sigues teniendo **Mayús + Loop** para el último loop y ocho Hot Cues separados.
+
+Las marcas se guardan en el equipo por archivo y revisión. La migración a la versión 3 conserva una copia previa junto a `marks.sqlite3`, en una carpeta con sufijo `.before-v3`. Si necesitas volver a la versión anterior, conserva los respaldos privados del catálogo y de las marcas.
+
+Consulta también [Historial](BIBLIOTECA.md#historial-de-sesión) y [Listas inteligentes](BIBLIOTECA.md#listas-inteligentes).

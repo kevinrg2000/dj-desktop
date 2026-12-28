@@ -77,7 +77,12 @@ TrackBrowser::TrackBrowser(app::Session &target, std::filesystem::path database,
     setExpanded(false);
 }
 
-TrackBrowser::~TrackBrowser() { setLookAndFeel(nullptr); }
+TrackBrowser::~TrackBrowser()
+{
+    if (smartDialog)
+        smartDialog->exitModalState(0);
+    setLookAndFeel(nullptr);
+}
 
 void TrackBrowser::setExpanded(bool opened)
 {
@@ -107,12 +112,20 @@ void TrackBrowser::rebuildSources()
         insert({Origin::upNext, catalog.upNext.id, {}}, tr("A continuación"),
                juce::String{catalog.upNext.count});
     insert({Origin::issues, 0, {}}, tr("Por revisar"), juce::String{catalog.issues});
+    const auto history =
+        std::ranges::find(catalog.history, historySelection, &library::HistorySession::id);
+    insert({Origin::history, 0, {}}, tr("Historial"),
+           juce::String(history == catalog.history.end() ? 0 : history->count));
     if (multiple || activeFolder != juce::File{})
         insert({Origin::temporary, 0, activeFolder.getFullPathName().toStdString()},
                batchRoot() ? tr("Lote temporal") : tr("Temporal · ") + activeFolder.getFileName());
     insert({Origin::heading, 0, {}}, tr("Listas"));
     for (const auto &list : catalog.lists)
         insert({Origin::playlist, list.id, {}}, fromUtf8(list.name), juce::String{list.count});
+    if (!catalog.smartLists.empty())
+        insert({Origin::heading, 0, {}}, tr("Listas inteligentes"));
+    for (const auto &list : catalog.smartLists)
+        insert({Origin::smart, list.id, {}}, fromUtf8(list.name), juce::String(list.count));
     insert({Origin::heading, 0, {}}, tr("Carpetas"));
     std::map<juce::String, int> names;
     for (const auto &path : catalog.folders)
@@ -133,6 +146,7 @@ void TrackBrowser::rebuildSources()
 void TrackBrowser::searchPage(bool reset)
 {
     clearSuggestion();
+    table.setHistory(source.kind == Origin::history);
     table.setSort(query.sort, query.descending, query.playlist != 0 && !query.playlistSort);
     if (reset)
     {
@@ -144,7 +158,7 @@ void TrackBrowser::searchPage(bool reset)
     }
     if (source.kind == Origin::temporary)
         rebuildList(false);
-    else if (libraryModel.ready)
+    else if (libraryModel.ready && (source.kind != Origin::history || query.history > 0))
     {
         auto request = query;
         if (ordering)
@@ -168,6 +182,12 @@ void TrackBrowser::rebuildList(bool preserve)
         const juce::File file{fromUtf8(track.path)};
         auto row = makeRow(file, &track, track.item ? track.item : track.id);
         row.status = statusText(track.status);
+        if (source.kind == Origin::history)
+        {
+            row.decks = juce::String(libraryModel.page.offset + static_cast<int>(rows.size()) + 1);
+            row.when = juce::Time(track.playedAt).formatted("%H:%M:%S");
+            row.playedDeck = track.playedDeck == 0 ? "A" : "B";
+        }
         rows.push_back(std::move(row));
     }
     const auto preserveOnly = std::exchange(ordering, false);
@@ -183,7 +203,8 @@ void TrackBrowser::rebuildList(bool preserve)
 auto TrackBrowser::selectedTrack() const -> const library::Track *
 {
     const auto row = table.selected();
-    if (sourceCursor || source.kind == Origin::temporary || libraryModel.searching ||
+    if (sourceCursor || source.kind == Origin::temporary ||
+        (source.kind == Origin::history && !query.history) || libraryModel.searching ||
         pendingRow >= 0 || movingItem != 0 || query.text != search.getText().trim().toRawUTF8() ||
         !juce::isPositiveAndBelow(row, static_cast<int>(libraryModel.page.rows.size())))
         return nullptr;

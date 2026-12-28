@@ -48,6 +48,8 @@ struct Track
     std::optional<grid::BeatGrid> grid{};
     std::optional<Analysis> analysis{};
     int analysisVersion{};
+    Id playedAt{}; // Unix milliseconds, only populated in history.
+    int playedDeck{-1};
     bool damagedGrid{}; // Transient read failure, distinct from an honest partial analysis.
 };
 struct TrackRef
@@ -77,6 +79,25 @@ struct Playlist
     std::string name;
     int count{};
 };
+struct SmartRule
+{
+    std::optional<int> minBpm100, maxBpm100, key;
+    std::string genre;
+    bool favorites{}, available{};
+    auto operator==(const SmartRule &) const -> bool = default;
+};
+struct SmartList
+{
+    Id id{};
+    std::string name;
+    SmartRule rule;
+    int count{};
+};
+struct HistorySession
+{
+    Id id{}, startedAt{}; // Unix milliseconds.
+    int count{};
+};
 struct Query
 {
     std::string text, folder, genre;
@@ -89,6 +110,7 @@ struct Query
     bool folderPreview{};
     Id anchor{};
     std::vector<std::string> previewPaths{};
+    Id smartList{}, history{};
 };
 struct Page
 {
@@ -111,5 +133,7 @@ struct Sources
     Memory saved;
     int total{}, issues{}, favorites{};
     Playlist upNext;
+    std::vector<SmartList> smartLists;
+    std::vector<HistorySession> history;
 };
 } // namespace dj::library

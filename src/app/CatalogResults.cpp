@@ -106,6 +106,28 @@ void CatalogWorker::query(Query value)
     notifyChange();
 }
 
+auto CatalogWorker::submitAction(CatalogAction kind, std::uint64_t ticket,
+                                 std::function<Id(Catalog &)> action) -> bool
+{
+    return submit(
+        [this, kind, ticket, action = std::move(action)](Catalog &db) -> std::string
+        {
+            auto &receipt = cache.actions[static_cast<std::size_t>(kind)];
+            receipt = {.ticket = ticket, .failure = receipt.failure};
+            try
+            {
+                receipt.value = action(db);
+                receipt.saved = true;
+            }
+            catch (const std::runtime_error &)
+            {
+                receipt.failure = ticket;
+                // The consumer handles failure using the same ticket as its draft.
+            }
+            return {};
+        });
+}
+
 auto CatalogWorker::take() -> std::optional<CatalogResult>
 {
     const std::scoped_lock lock(mutex);

@@ -1,8 +1,12 @@
+#include "BrowserMenuFixture.h"
 #include "SilentCabin.h"
 #include "app/LiveControls.h"
 #include "app/OutputPreferences.h"
 #include "audio/devices/StereoOutput.h"
 #include "features/midi/MidiBindings.h"
+#include "ui/DeckPads.h"
+
+#include <algorithm>
 
 #include <chrono>
 #include <cmath>
@@ -312,6 +316,169 @@ void editBeforeRestoredMarks(const MarkFiles &files, const juce::File &first,
           "new cues in both rows are visible while loading saved marks");
     // Close before polling again. The storage worker drains queued edits on shutdown.
 }
+auto waitForNamed(Rig &rig, Deck deck) -> app::ViewState
+{
+    const auto index = static_cast<std::size_t>(deck);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    auto view = rig.tick();
+    while (rig.live.decks[index].namedLoopRequest && std::chrono::steady_clock::now() < deadline)
+    {
+        view = rig.tick();
+        std::this_thread::yield();
+    }
+    check(!rig.live.decks[index].namedLoopRequest && rig.live.decks[index].namedLoopError.isEmpty(),
+          "named loop storage finishes successfully");
+    return view;
+}
+
+void saveNamed(Rig &rig, std::uint64_t generation)
+{
+    const auto &right = rig.live.decks[1];
+    const auto &left = rig.live.decks[0];
+    const io::NamedLoop first{"Entrada", 5., 7.}, second{"Corte", 8., 8.25};
+    const std::array edits{app::NamedLoopEdit{0, {}, first}, app::NamedLoopEdit{1, {}, second},
+                           app::NamedLoopEdit{2, {}, io::NamedLoop{"Inicio", 1., 4.}},
+                           app::NamedLoopEdit{3, {}, io::NamedLoop{"Final", 13., 16.}}};
+    for (const auto &edit : edits)
+    {
+        check(rig.live.editNamedLoop(Deck::a, generation, edit), "save each named loop slot");
+        check(left.namedLoops[edit.slot] == edit.previous &&
+                  !rig.live.editNamedLoop(Deck::b, right.generation, edit),
+              "keep persisted UI and serialize concurrent edits from the other deck");
+        waitForNamed(rig, Deck::a);
+        check(left.namedLoops[edit.slot] == edit.replacement && right.namedLoops == left.namedLoops,
+              "publish saved loop to both decks after successful write");
+    }
+}
+
+void checkNamedRecall(Rig &rig, std::uint64_t generation)
+{
+    const auto &left = rig.live.decks[0];
+    const auto &first = *left.namedLoops[0];
+    const auto &shortLoop = *left.namedLoops[1];
+    check(!rig.live.currentNamedLoop(Deck::a, generation), "loading keeps saved loops inactive");
+    check(rig.live.activateNamedLoop(Deck::a, generation, 0, first).isEmpty() &&
+              !rig.live.currentNamedLoop(Deck::a, generation),
+          "activation waits for confirmation from the audio block");
+    Rig::checkPosition(rig.tick().engine.decks[0], first.start);
+    check(rig.live.currentNamedLoop(Deck::a, generation).has_value(),
+          "confirmed snapshot exposes the real interval");
+    rig.session.play(Deck::a);
+    rig.tick();
+    rig.midiNote(1, 32, 127);
+    rig.live.dispatch("a.bendMinus", 1);
+    rig.tick();
+    check(rig.live.activateNamedLoop(Deck::a, generation, 1, shortLoop).isEmpty(),
+          "activate a fractional loop while reversing");
+    const auto reverse = rig.tick().engine.decks[0];
+    check(reverse.reversing && reverse.playRequested &&
+              reverse.positionSeconds >= shortLoop.start &&
+              reverse.positionSeconds < shortLoop.end &&
+              reverse.positionSeconds > shortLoop.end - .01,
+          "enter the reversed loop from the last source frame without changing playback state");
+    check(left.savedLoop == std::pair{5., 7.}, "recall leaves the automatic loop intact");
+    rig.live.dispatch("a.bendMinus", 0);
+    rig.midiNote(1, 32, 0);
+    rig.press("a.play");
+    rig.tick();
+}
+
+#if JUCE_MAC
+auto namedForm() -> juce::DialogWindow &
+{
+    auto *dialog =
+        dynamic_cast<juce::DialogWindow *>(juce::Component::getCurrentlyModalComponent());
+    check(dialog && dialog->getContentComponent(), "open named loop native dialog");
+    return *dialog;
+}
+
+auto findNamed(juce::Component &parent, const char *id) -> juce::Component *
+{
+    if (parent.getName() == id)
+        return &parent;
+    if (auto *match = parent.findChildWithID(id))
+        return match;
+    for (auto *child : parent.getChildren())
+        if (auto *match = findNamed(*child, id))
+            return match;
+    return nullptr;
+}
+
+void clickNamed(juce::Component &parent, const char *id)
+{
+    auto *button = dynamic_cast<juce::Button *>(findNamed(parent, id));
+    check(button && button->isEnabled() && static_cast<bool>(button->onClick), id);
+    button->onClick();
+}
+
+void checkNamedMenu(Rig &rig, const juce::File &replacement)
+{
+    ui::DeckSurfaceLookAndFeel look{ui::style::kDeckA};
+    juce::TextButton start, play;
+    ui::DeckPads pads{rig.live, Deck::a, start, play, look};
+    pads.setSize(384, 270);
+    pads.setVisible(true);
+    pads.show(true, rig.tick().engine.decks[0], "Pausa");
+    clickNamed(pads, "pad-shortcuts");
+    fixture::useTrackMenu(true, false, 5);
+    auto &panel = *namedForm().getContentComponent();
+    const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile("named-loop-screens");
+    check(folder.createDirectory().wasOk(), "named loop screenshots folder");
+    fixture::capture(panel, folder, "mis-loops", 2);
+    clickNamed(panel, "named-loop-menu-1");
+    fixture::useTrackMenu(true, false, 1);
+    auto &form = *namedForm().getContentComponent();
+    auto *editor = dynamic_cast<juce::TextEditor *>(form.findChildWithID("named-loop-name"));
+    check(editor && editor->getText() == "Entrada", "show the saved name when renaming");
+    const auto load = rig.session.load(Deck::a, replacement);
+    check(load > 0, "start replacing the track with the rename dialog open");
+    editor->setText("Entrada obsoleta");
+    clickNamed(form, "clips-confirm");
+    check(namedForm().getContentComponent() == &form, "reject rename while replacement is pending");
+    clickNamed(form, "clips-cancel");
+    fixture::flushMenuChoice();
+    namedForm().exitModalState(0);
+    fixture::flushMenuChoice();
+    rig.wait(Deck::a, load);
+}
+#endif
+
+void checkNamedStorage(const MarkFiles &files, const juce::File &first, const juce::File &second)
+{
+    {
+        Rig rig(files.preferences());
+        const auto generation = rig.session.load(Deck::a, first);
+        rig.wait(Deck::a, generation);
+        rig.wait(Deck::b, rig.session.load(Deck::b, first));
+        saveNamed(rig, generation);
+    }
+    {
+        Rig rig(files.preferences());
+        const auto generation = rig.session.load(Deck::a, first);
+        rig.wait(Deck::a, generation);
+        const auto &left = rig.live.decks[0];
+        check(
+            std::ranges::all_of(left.namedLoops, [](const auto &slot) { return slot.has_value(); }),
+            "four named loops survive reopen");
+        checkNamedRecall(rig, generation);
+#if JUCE_MAC
+        checkNamedMenu(rig, second);
+#endif
+        const auto reloaded = rig.session.load(Deck::a, first);
+        rig.wait(Deck::a, reloaded);
+        const auto original = left.namedLoops[0];
+        check(original && original->name == "Entrada", "stale form did not change the stored name");
+        rig.shifted("a.shift", "a.loop");
+        rig.tick();
+        check(rig.live.editNamedLoop(Deck::a, reloaded, {0, original, {}}), "delete saved name");
+        waitForNamed(rig, Deck::a);
+        check(!left.namedLoops[0] && left.savedLoop == std::pair{5., 7.} &&
+                  rig.live.currentNamedLoop(Deck::a, reloaded).has_value() && left.marks[1] == 4.,
+              "deletion keeps the active transport loop, last automatic loop and cues");
+    }
+    std::cout
+        << "PASS: four named loops, confirmed activation in reverse, stale edits and reopen\n";
+}
 } // namespace
 
 void checkMarks()
@@ -322,6 +489,7 @@ void checkMarks()
     checkTransportCues(first, second);
     const auto source = saveMarks(files, first.file, second.file);
     recoverMarks(files, first.file, second.file, *source);
+    checkNamedStorage(files, first.file, second.file);
     editBeforeRestoredMarks(files, first.file, *source);
 
     Rig reopened(files.preferences());

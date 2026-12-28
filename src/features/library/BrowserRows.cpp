@@ -168,7 +168,10 @@ void TrackBrowser::updatePage(const app::ViewState &view)
     const auto wasSearching = libraryModel.searching;
     const auto updated = libraryModel.update(view);
     if (updated)
+    {
+        updatePreparation();
         rebuildSources();
+    }
     if (source.kind == Origin::temporary)
     {
         bool found = false;
@@ -192,7 +195,7 @@ void TrackBrowser::updatePage(const app::ViewState &view)
         return;
     if (!wasReady && libraryModel.ready && source.kind != Origin::temporary)
         return searchPage(false);
-    if (libraryModel.searching)
+    if (libraryModel.searching || (source.kind == Origin::history && !query.history))
         return;
     query.offset = libraryModel.page.offset;
     applyQueueReceipt();
@@ -223,6 +226,8 @@ auto TrackBrowser::followSelection() -> bool
 
 void TrackBrowser::sortRows(library::Sort order, bool descending)
 {
+    if (source.kind == Origin::history)
+        return;
     leaveSources();
     drag.token.clear();
     const auto manual = query.playlist != 0 && order == Sort::added;

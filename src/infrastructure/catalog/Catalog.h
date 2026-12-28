@@ -53,12 +53,22 @@ class Catalog
     void move(Id item, int delta);
     void drop(Id item);
     void save(const Memory &);
+    auto saveSmart(Id list, const std::string &name, const SmartRule &) -> Id;
+    auto countSmart(const SmartRule &) -> int;
+    void eraseSmart(Id list);
+    auto startHistory(Id startedAt) -> Id;
+    void appendHistory(Id session, TrackRef track, int deck, Id playedAt);
+    void eraseHistory(Id session);
 
   private:
     auto rankSuggestions(const Query &, const SuggestionReference &,
                          const std::function<bool()> &cancelled,
                          const std::function<bool(const Track &)> &available, std::size_t limit)
         -> std::optional<std::vector<Suggestion>>;
+    auto smartLists() -> std::vector<SmartList>;
+    auto historySessions() -> std::vector<HistorySession>;
+    static constexpr const char *kGridJoin =
+        " LEFT JOIN beat_grid g ON g.track=t.id AND g.revision=t.revision AND g.rate=t.rate";
     static constexpr const char *kTrackColumns =
         "t.id,t.revision,t.path,t.identity,t.title,t.artist,t.album,t.genre,t.size,t.modified,"
         "t.seconds,t.rate,CASE WHEN t.protected_content=1 THEN 6 ELSE t.status END,t.favorite,"

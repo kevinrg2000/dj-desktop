@@ -97,6 +97,7 @@ class DeckPads final : public juce::Component, private juce::KeyListener
 
     void send(const juce::String &id, float value);
     void showShortcuts();
+    void showNamedLoops();
     void showBank(const app::DeckControls &, bool hasTrack, const audio::DeckSnapshot &);
     void showJumpPads(const app::DeckControls &, bool hasTrack);
     void showRollPads(const app::DeckControls &, bool hasTrack, const audio::DeckSnapshot &);

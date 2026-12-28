@@ -1,7 +1,9 @@
 #include "Engine.h"
 #include "ClipPreview.h"
+#include "Crossfader.h"
 #include "Latest.h"
 #include "PhaseSync.h"
+#include "PlayHistory.h"
 #include "TransportQueue.h"
 #include "domain/Vinyl.h"
 
@@ -18,6 +20,7 @@ namespace
 {
 static_assert(std::atomic<bool>::is_always_lock_free);
 static_assert(std::atomic<float>::is_always_lock_free);
+static_assert(std::atomic<CrossfaderCurve>::is_always_lock_free);
 static_assert(std::atomic<unsigned>::is_always_lock_free);
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
 
@@ -63,6 +66,7 @@ struct Engine::Impl
     std::array<Control, kDeckCount> controls{};
     std::array<std::atomic<float>, kDeckCount> levels{1.0F, 1.0F};
     std::atomic<float> crossfader{0.5F};
+    std::atomic<CrossfaderCurve> curve{CrossfaderCurve::linear};
     detail::Latest<Publication> snapshots;
     detail::Latest<detail::Monitor> monitor;
     std::atomic<float> master{1.0F};
@@ -70,13 +74,14 @@ struct Engine::Impl
     detail::OutputMix mix;
     detail::Peaks peaks;
     detail::MasterScope scope;
+    detail::PlayHistory history;
     detail::Capture capture;
     detail::ClipPreview preview;
     MasterRecorder recorder;
     double rate{48000.0};
 
     std::array<detail::Voice, kDeckCount> voices{};
-    detail::Ramp cross{0.5F};
+    detail::Crossfader cross;
     std::uint64_t clock{};
     detail::Progress progress;
     int fadeLength{1};
@@ -213,6 +218,7 @@ struct Engine::Impl
         peaks = {};
         const auto &request = phase.pending();
         progress = transport.consume(voices);
+        history.begin(clock, rate, {voices[0].generation(), voices[1].generation()});
         const bool adapt = adaptive.load(std::memory_order_relaxed);
 
         for (std::size_t i = 0; i < voices.size(); ++i)
@@ -222,7 +228,25 @@ struct Engine::Impl
         }
         phase.consume(request, progress.sequence, voices, connected && !capture.busy());
         mix.set(master.load(std::memory_order_relaxed), monitor.read(), fadeLength);
-        cross.set(crossfader.load(std::memory_order_relaxed), fadeLength);
+        cross.set(crossfader.load(std::memory_order_relaxed), curve.load(std::memory_order_relaxed),
+                  fadeLength);
+    }
+
+    auto mixFrame(const detail::Voice::Frame &a, const detail::Voice::Frame &b, int offset) noexcept
+        -> detail::Stereo
+    {
+        const auto gains = cross.next();
+        const auto levelA = voices[0].level.next(), levelB = voices[1].level.next();
+        const auto volume = mix.master.next();
+        if (history.listening())
+        {
+            const auto frame = clock + static_cast<std::uint64_t>(offset);
+            history.count(Deck::a, frame, a.transport, levelA * gains.a * volume);
+            history.count(Deck::b, frame, b.transport, levelB * gains.b * volume);
+        }
+        const auto x = detail::scaled(detail::scaled(a.output, levelA), gains.a);
+        const auto y = detail::scaled(detail::scaled(b.output, levelB), gains.b);
+        return detail::scaled({x.left + y.left, x.right + y.right}, volume);
     }
 
     // REC has copied the deck mix. Meter the entire public block exactly once,
@@ -249,6 +273,8 @@ struct Engine::Impl
                           peaks.right};
         snapshot.decks[0].peak = peaks.a;
         snapshot.decks[1].peak = peaks.b;
+        snapshot.crossfaderCurve = cross.curve;
+        snapshot.historySession = history.session();
         phase.report(snapshot);
         snapshots.publish({snapshot, progress});
     }
@@ -293,7 +319,7 @@ auto Engine::prepare(double sampleRateHz) noexcept -> bool
     impl->fadeLength = detail::rampFrames(rate);
     for (auto &voice : impl->voices)
         voice.configure(rate, impl->fadeLength);
-    impl->cross = detail::Ramp{impl->cross.target};
+    impl->cross.set(impl->cross.target, impl->cross.curve, 0);
     impl->mix.set(impl->master.load(), impl->monitor.read(), 0);
     impl->publish();
     return impl->connected;
@@ -476,6 +502,24 @@ auto Engine::setCrossfader(float value) noexcept -> bool
     impl->flushIfStopped();
     return true;
 }
+
+auto Engine::setCrossfaderCurve(CrossfaderCurve curve) noexcept -> bool
+{
+    if (!detail::Crossfader::valid(curve))
+        return false;
+    impl->curve.store(curve, std::memory_order_relaxed);
+    impl->flushIfStopped();
+    return true;
+}
+
+void Engine::setHistorySession(std::uint64_t id) noexcept
+{
+    impl->history.request(id);
+    impl->flushIfStopped();
+}
+
+auto Engine::popHistory(HistoryEvent &event) noexcept -> bool { return impl->history.pop(event); }
+auto Engine::historyOverflowed() const noexcept -> bool { return impl->history.overflowed(); }
 
 auto Engine::setPerformance(Deck deck, const Performance &settings) noexcept -> bool
 {
@@ -688,11 +732,9 @@ void Engine::render(float *left, float *right, int frames, float *cueLeft, float
     {
         if (armed && i == capture.checkFrame())
             capture.validate(a.snapshot(), b.snapshot());
-        const auto first = a.next();
-        const auto second = b.next();
-        const auto dry = detail::blend(detail::scaled(first, a.level.next()),
-                                       detail::scaled(second, b.level.next()), impl->cross.next());
-        const auto sample = detail::scaled(dry, impl->mix.master.next());
+        const auto frameA = a.next(), frameB = b.next();
+        const auto sample = impl->mixFrame(frameA, frameB, i);
+        const auto first = frameA.output, second = frameB.output;
         impl->peaks.measure(first, second, publicPreview ? detail::Stereo{} : sample);
         const auto cue = impl->mix.cue(first, second, sample, impl->preview.cue());
         if (cueLeft)

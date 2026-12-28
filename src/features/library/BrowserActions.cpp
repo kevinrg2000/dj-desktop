@@ -69,46 +69,63 @@ void TrackBrowser::filterMenu()
                  !query.genre.empty());
     menu.addSeparator();
     const std::array orders{tr("Título"), tr("Artista"), tr("Duración"), tr("Fecha de alta")};
-    const bool orderable = source.kind != Origin::temporary && query.playlist == 0;
+    const bool orderable =
+        source.kind != Origin::temporary && source.kind != Origin::history && query.playlist == 0;
     for (std::size_t i = 0; i < orders.size(); ++i)
         menu.addItem(static_cast<int>(i) + 2, orders[i], orderable,
                      orderable && static_cast<std::size_t>(query.sort) == i);
     menu.addSeparator();
+    menu.addItem(21, tr("Nueva lista inteligente…"), libraryModel.ready && !smartDialog);
+    if (source.kind == Origin::smart)
+    {
+        menu.addItem(22, tr("Editar esta lista…"), libraryModel.ready && !smartDialog);
+        menu.addItem(23, tr("Borrar esta lista…"), libraryModel.ready && !smartErase);
+    }
     menu.addItem(8, tr("Guardar archivos elegidos…"),
                  libraryModel.ready && !libraryModel.importing);
     menu.addItem(6, tr("Actualizar disponibilidad"), libraryModel.ready);
     menu.addItem(7, tr("Vaciar biblioteca…"),
                  libraryModel.ready &&
-                     (libraryModel.sources.total > 0 || !libraryModel.sources.lists.empty()));
-    menu.showMenuAsync(
-        juce::PopupMenu::Options{}.withTargetComponent(filters),
-        [safe = SafePointer<TrackBrowser>{this}](int choice)
-        {
-            if (!safe || choice == 0)
-                return;
-            if (choice == 8)
-                return safe->chooseFiles();
-            if (choice == 9)
-                return safe->genreMenu();
-            if (choice == 6)
-                return safe->libraryModel.refresh();
-            if (choice == 7)
-                return browserDialog::confirm(
-                    *safe, tr("Vaciar biblioteca"),
-                    tr("Se retirarán las referencias, sus listas y la última sesión guardada. "
-                       "Los archivos y los decks actuales se conservan."),
-                    tr("Vaciar biblioteca"),
-                    [safe]
-                    {
-                        if (safe)
-                            safe->libraryModel.clear();
-                    });
-            if (choice == 1)
-                safe->query.available = !safe->query.available;
-            else
-                return safe->sortRows(static_cast<library::Sort>(choice - 2), false);
-            safe->searchPage();
-        });
+                     (libraryModel.sources.total > 0 || !libraryModel.sources.lists.empty() ||
+                      !libraryModel.sources.smartLists.empty() ||
+                      !libraryModel.sources.history.empty()));
+    menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(filters),
+                       [safe = SafePointer<TrackBrowser>{this}, origin = source](int choice)
+                       {
+                           if (!safe || choice == 0)
+                               return;
+                           if (choice == 21)
+                               return safe->editSmartList(false);
+                           if (safe->source != origin)
+                               return;
+                           if (choice == 22)
+                               return safe->editSmartList(true);
+                           if (choice == 23)
+                               return safe->eraseSmartList();
+                           if (choice == 8)
+                               return safe->chooseFiles();
+                           if (choice == 9)
+                               return safe->genreMenu();
+                           if (choice == 6)
+                               return safe->libraryModel.refresh();
+                           if (choice == 7)
+                               return browserDialog::confirm(
+                                   *safe, tr("Vaciar biblioteca"),
+                                   tr("Se borrarán referencias, listas, reglas, cola, historiales "
+                                      "y última sesión. "
+                                      "Los archivos y los decks actuales se conservan."),
+                                   tr("Vaciar biblioteca"),
+                                   [safe]
+                                   {
+                                       if (safe)
+                                           safe->libraryModel.clear();
+                                   });
+                           if (choice == 1)
+                               safe->query.available = !safe->query.available;
+                           else
+                               return safe->sortRows(static_cast<library::Sort>(choice - 2), false);
+                           safe->searchPage();
+                       });
 }
 
 void TrackBrowser::namePlaylist(bool rename)

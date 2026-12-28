@@ -31,6 +31,10 @@ void TrackBrowser::configureControls()
               style::kWell);
     configure(loadB, "library-load-b", tr("Cargar pista seleccionada en B"), style::kDeckB,
               style::kWell);
+    configure(historySelect, "library-history-session", tr("Elegir sesión de historial"));
+    configure(historyToggle, "library-history-toggle", tr("Activar historial para esta sesión"));
+    historySelect.onClick = [this] { historyMenu(); };
+    historyToggle.onClick = [this] { toggleHistory(); };
     configure(clearSearch, "library-clear-search", tr("Limpiar búsqueda"));
     configure(filters, "library-filters", tr("Filtros y orden"));
     configure(manage, "library-manage", tr("Editar lista o guardar carpeta"));
@@ -143,11 +147,11 @@ void TrackBrowser::configureControls()
             options.grabKeyboardFocus();
     };
 
-    const std::array<juce::Component *, 24> children{
-        &sources, &heading, &count,    &search,       &clearSearch, &filters,
-        &manage,  &table,   &empty,    &notice,       &folder,      &savedSession,
-        &options, &locate,  &favorite, &up,           &down,        &append,
-        &loadA,   &loadB,   &toggle,   &previousPage, &nextPage,    &selection};
+    const std::array<juce::Component *, 26> children{
+        &sources,  &heading, &count,        &search,   &clearSearch,   &filters,       &manage,
+        &table,    &empty,   &notice,       &folder,   &savedSession,  &options,       &locate,
+        &favorite, &up,      &down,         &append,   &historyToggle, &historySelect, &loadA,
+        &loadB,    &toggle,  &previousPage, &nextPage, &selection};
     for (auto *child : children)
         addAndMakeVisible(*child);
     addChildComponent(reanalysisLabel);
@@ -171,9 +175,13 @@ void TrackBrowser::updateFooter()
     const auto *track = selectedTrack();
     const auto temporary = source.kind == Origin::temporary;
     const auto queue = source.kind == Origin::upNext;
+    const auto historyView = source.kind == Origin::history;
     const auto open = docked || expanded();
     const auto direct = expanded();
-    const auto total = temporary ? static_cast<int>(visible.size()) : libraryModel.page.total;
+    const auto unopened = historyView && !historySelection;
+    const auto total = unopened    ? 0
+                       : temporary ? static_cast<int>(visible.size())
+                                   : libraryModel.page.total;
     const auto title = sourceTitle();
     const auto directory = selectedDirectory();
     const auto marked = temporary ? static_cast<int>(table.marks().size()) : 0;
@@ -189,7 +197,8 @@ void TrackBrowser::updateFooter()
     const auto countText = marked ? juce::String(marked) + tr(" marc.")
                                   : juce::String{total} + (limited && temporary ? "+" : "");
     heading.setText(sourceCursor ? tr("Elegir origen")
-                    : docked ? (temporary || queue ? title : tr("Biblioteca")) + " · " + countText
+                    : docked     ? (temporary || queue || historyView ? title : tr("Biblioteca")) +
+                                   " · " + countText
                              : title,
                     juce::dontSendNotification);
     heading.setTooltip(temporary && !batchRoot() ? activeFolder.getFullPathName()
@@ -198,15 +207,19 @@ void TrackBrowser::updateFooter()
                            : title);
     count.setText(marked ? countText : countText + tr(" pistas"), juce::dontSendNotification);
     const auto busy = temporary ? scanning : libraryModel.searching;
-    const auto noRows =
-        temporary ? visible.empty() && visibleFolders.empty() : libraryModel.page.rows.empty();
+    const auto noRows = unopened || (temporary ? visible.empty() && visibleFolders.empty()
+                                               : libraryModel.page.rows.empty());
     const auto emptyText =
-        busy                       ? tr("Buscando pistas…")
+        busy ? (historyView ? tr("Abriendo historial…") : tr("Buscando pistas…"))
         : unavailable && temporary ? tr("Carpeta no disponible")
         : !temporary && !libraryModel.ready
             ? tr("Biblioteca no disponible. Puedes explorar una carpeta.")
         : search.getText().isNotEmpty() || (!temporary && (!query.genre.empty() || query.available))
             ? tr("Sin coincidencias")
+        : historyView
+            ? (libraryModel.activeHistory()
+                   ? tr("Aún no hay pistas con 10 s en el máster")
+                   : tr("Guarda en este Mac las pistas de Biblioteca que suenen en el máster"))
         : temporary ? tr("No hay pistas compatibles")
         : queue     ? tr("Cola vacía. En Biblioteca, elige una pista y pulsa Añadir a continuación")
         : source.kind == Origin::playlist ? tr("Lista vacía")
@@ -260,8 +273,26 @@ void TrackBrowser::updateFooter()
         }
     };
     const bool playlist = source.kind == Origin::playlist;
-    for (auto *component : std::array<juce::Component *, 4>{&sources, &heading, &search, &filters})
+    const auto fullHistoryTitle = historyTitle(true) + " ▾";
+    const auto historyWidth =
+        docked ? std::clamp(getWidth() * 17 / 100, 168, 310) - 34 : (getWidth() < 1130 ? 90 : 125);
+    const auto fitsHistoryTitle = juce::GlyphArrangement::getStringWidthInt(
+                                      style::font(13.F, true), fullHistoryTitle) <= historyWidth;
+    historySelect.setButtonText(fitsHistoryTitle ? fullHistoryTitle : historyTitle(false) + " ▾");
+    historySelect.setTooltip(historyTitle(true));
+    historySelect.setTitle(historyTitle(true));
+    historySelect.setEnabled(libraryModel.ready && !libraryModel.sources.history.empty());
+    const auto historyText = libraryModel.activeHistory()     ? tr("Detener historial")
+                             : libraryModel.startingHistory() ? tr("Abriendo historial…")
+                                                              : tr("Activar para esta sesión");
+    historyToggle.setButtonText(historyText);
+    historyToggle.setTitle(historyText);
+    historyToggle.setEnabled(libraryModel.ready && !libraryModel.startingHistory());
+    for (auto *component : std::array<juce::Component *, 3>{&sources, &search, &filters})
         show(*component, open);
+    show(heading, open && !(historyView && historySelection));
+    show(historySelect, open && historyView && historySelection != 0);
+    show(historyToggle, open && historyView);
     show(count, open && !docked);
     show(notice, open && status.isNotEmpty());
     show(folder, !docked || direct);
@@ -282,7 +313,7 @@ void TrackBrowser::updateFooter()
     show(append, direct && !canLocate);
     show(previousPage, open && !temporary && total > 100);
     show(nextPage, previousPage.isVisible());
-    show(savedSession, open && (!docked || getWidth() >= 1100));
+    show(savedSession, open && !historyView && (!docked || getWidth() >= 1100));
     const auto moveAllowed = !libraryModel.queueEditing() && !query.playlistSort &&
                              !query.descending && query.text.empty() && query.genre.empty() &&
                              !query.available;
@@ -382,6 +413,8 @@ void TrackBrowser::resized()
     lay(toolbar, filters, 74);
     lay(toolbar, clearSearch, 63);
     lay(toolbar, heading, slim ? 110 : 154, false);
+    lay(toolbar, historySelect, slim ? 112 : 148, false);
+    lay(toolbar, historyToggle, 157);
     search.setBounds(toolbar.reduced(4, 3));
     if (previousPage.isVisible())
     {

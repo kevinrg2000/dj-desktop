@@ -215,11 +215,17 @@ void DeckPads::showShortcuts()
     const std::array labels{tr("Stutter"), tr("Anterior"), tr("−5 s"), tr("+5 s")};
     for (std::size_t i = 0; i < labels.size(); ++i)
         menu.addItem(static_cast<int>(i + 1), labels[i], i == 1 || jog.isEnabled());
+    constexpr auto kNamedLoops = 5;
+    menu.addSeparator();
+    menu.addItem(kNamedLoops, tr("Mis loops…"));
     menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(shortcuts),
                        [safe = SafePointer<DeckPads>{this}](int choice)
                        {
-                           if (safe && choice > 0 &&
-                               choice <= static_cast<int>(kShortcutIds.size()))
+                           if (!safe)
+                               return;
+                           if (choice == kNamedLoops)
+                               safe->showNamedLoops();
+                           else if (choice > 0 && choice <= static_cast<int>(kShortcutIds.size()))
                                safe->send(kShortcutIds[static_cast<std::size_t>(choice - 1)], 1.F);
                        });
 }

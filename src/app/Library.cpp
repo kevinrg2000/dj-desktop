@@ -118,9 +118,10 @@ Library::Library(app::Session &session, std::filesystem::path database)
     : impl(std::make_unique<Impl>(session, database))
 {
 }
-Library::~Library() = default;
+Library::~Library() { stopHistory(); }
 
 auto Library::worker() -> CatalogWorker & { return impl->worker; }
+auto Library::sessionForHistory() -> app::Session & { return impl->session; }
 
 auto Library::update(const app::ViewState &view) -> bool
 {
@@ -163,6 +164,7 @@ auto Library::update(const app::ViewState &view) -> bool
         }
         searching = false;
         sources = std::move(result->sources);
+        actions = result->actions;
         page = std::move(result->page);
         impl->matches = std::move(result->matches);
         const bool retried =
@@ -180,6 +182,7 @@ auto Library::update(const app::ViewState &view) -> bool
             receiveQueue(ready ? result->queue : QueueReceipt{.ticket = queueTicket});
         impl->dirty = true;
     }
+    updateHistory(view);
     for (std::size_t i = 0; i < names.size(); ++i)
         impl->sync(*this, view, i);
     return std::exchange(impl->dirty, false);
@@ -223,6 +226,7 @@ void Library::retryIncomplete() { impl->worker.retryIncomplete(); }
 void Library::reanalyzeAll() { impl->worker.reanalyzeAll(); }
 void Library::clear()
 {
+    stopHistory();
     cancel();
     impl->edit(*this,
                [](Catalog &db)

@@ -204,11 +204,11 @@ TEST_CASE("Track memory refuses existing files with another schema", "[track-mem
         TrackMemory memory(file);
         memory.save(source, kDuration, kFirst);
         const auto connection = sql::open(file);
-        sql::execute(connection.get(), "PRAGMA user_version=3");
+        sql::execute(connection.get(), "PRAGMA user_version=4");
         CHECK_THROWS_AS(TrackMemory(file), std::runtime_error);
         sql::Statement row(connection.get(), "PRAGMA user_version");
         REQUIRE(row.step());
-        CHECK(row.integer(0) == 3);
+        CHECK(row.integer(0) == 4);
         CHECK(memory.read(source, kDuration) == kFirst);
     }
     SECTION("damaged or non database bytes")
@@ -261,7 +261,7 @@ TEST_CASE("Track memory upgrades legacy marks once and rolls back an incomplete 
         CHECK(reopened.read(source, kDuration) == kFirst);
         sql::Statement version(connection.get(), "PRAGMA user_version");
         REQUIRE(version.step());
-        CHECK(version.integer(0) == 2);
+        CHECK(version.integer(0) == 3);
     }
     SECTION("a failed schema change leaves the previous schema and data available")
     {
@@ -288,7 +288,7 @@ TEST_CASE("Mark queue reserves result slots and delivers tickets in order", "[tr
     MarkQueue queue(":memory:");
     const auto source = std::make_shared<const library::Track>(track());
     CHECK(queue.submit({}, kDuration) == 0);
-    CHECK(queue.submit(source, kDuration, {}, 512U) == 0);
+    CHECK(queue.submit(source, kDuration, {}, 1U << 13U) == 0);
     for (std::uint64_t ticket = 1; ticket <= kCapacity; ++ticket)
         REQUIRE(queue.submit(source, kDuration) == ticket);
     CHECK(queue.submit(source, kDuration) == 0);
@@ -342,5 +342,123 @@ TEST_CASE("Mark queue merges sparse edits and drains them when closed", "[track-
     expected.cues[7] = kSecond.cues[7];
     expected.loop = kSecond.loop;
     CHECK(reopened.read(*source, kDuration) == expected);
+}
+
+TEST_CASE("Named loops reopen independently of other marks and revisions", "[track-memory]")
+{
+    MemoryFixture files;
+    auto source = track();
+    TrackMarks named;
+    named.named = {NamedLoop{"Entrada", 3., 4.}, NamedLoop{"Ñ", 35., 39.},
+                   NamedLoop{"Final", 88., kDuration}, NamedLoop{"Muestra", 0., 1. / source.rate}};
+    {
+        TrackMemory store(files.path());
+        store.save(source, kDuration, named);
+    }
+    TrackMemory store(files.path());
+    CHECK(store.read(source, kDuration) == named);
+    auto changed = source;
+    ++changed.modified;
+    CHECK(store.read(changed, kDuration) == TrackMarks{});
+    const auto preserved = named;
+    named.named[2].reset();
+    named.named[0]->name = "Inicio";
+    store.save(source, kDuration, named);
+    CHECK(store.read(source, kDuration) == named);
+    store.save(changed, kDuration, preserved);
+    store.save(source, kDuration, {});
+    CHECK(store.read(source, kDuration) == TrackMarks{});
+    CHECK(store.read(changed, kDuration) == preserved);
+}
+
+TEST_CASE("Named loop edits preserve previous marks on invalid or failed batch", "[track-memory]")
+{
+    MemoryFixture files;
+    const auto source = track();
+    TrackMemory store(files.path());
+    auto marks = kFirst;
+    marks.named[0] = NamedLoop{"Inicio", 1., 2.};
+    store.save(source, kDuration, marks);
+    SECTION("boundaries must pass both rounding rules")
+    {
+        for (const auto &value : {NamedLoop{"X", 1., kDuration + .0001},
+                                  NamedLoop{"X", std::numeric_limits<double>::quiet_NaN(), 2.},
+                                  NamedLoop{" ", 1., 2.}, NamedLoop{std::string(121, 'a'), 1., 2.},
+                                  NamedLoop{"X", 1. + .2 / source.rate, 1. + .7 / source.rate},
+                                  NamedLoop{"X", 1. - .1 / source.rate, 1. + .4 / source.rate}})
+        {
+            auto bad = marks;
+            bad.named[0] = value;
+            CHECK_THROWS_AS(store.save(source, kDuration, bad), std::invalid_argument);
+        }
+    }
+    SECTION("failure after named row writes rolls back every change")
+    {
+        const auto db = sql::open(files.path());
+        sql::execute(db.get(), "CREATE TRIGGER refuse_update BEFORE UPDATE ON track_marks "
+                               "BEGIN SELECT RAISE(ABORT,'fixture'); END");
+        auto changed = marks;
+        changed.named[0]->name = "Cambiado";
+        changed.cues[0] = 15.;
+        CHECK_THROWS_AS(store.save(source, kDuration, changed), std::runtime_error);
+    }
+    CHECK(store.read(source, kDuration) == marks);
+}
+
+TEST_CASE("Mark worker edits named slots without overwriting cues or last loop", "[track-memory]")
+{
+    MemoryFixture files;
+    const auto source = std::make_shared<const library::Track>(track());
+    {
+        TrackMemory store(files.path());
+        store.save(*source, kDuration, kFirst);
+    }
+    auto submitted = kSecond;
+    submitted.named[0] = NamedLoop{"Primero", 8., 12.};
+    submitted.named[3] = NamedLoop{"Último", 35., 37.};
+    {
+        MarkQueue queue(files.path());
+        REQUIRE(queue.submit(source, kDuration, submitted, TrackMarks::namedLoopBit(3)) == 1);
+        REQUIRE(queue.submit(source, kDuration, submitted, TrackMarks::namedLoopBit(0)) == 2);
+        REQUIRE(queue.submit(source, kDuration, {}, TrackMarks::namedLoopBit(3)) == 3);
+        const auto result = waitForResult(queue);
+        CHECK(result.ticket == 1);
+        REQUIRE(result.success);
+        CHECK(result.marks.named[3] == submitted.named[3]);
+        CHECK_FALSE(result.marks.named[0]);
+    }
+    auto expected = kFirst;
+    expected.named[0] = submitted.named[0];
+    TrackMemory store(files.path());
+    CHECK(store.read(*source, kDuration) == expected);
+}
+
+TEST_CASE("Version 2 marks migration keeps a backup with committed WAL data", "[track-memory]")
+{
+    MemoryFixture files;
+    const auto source = track();
+    {
+        TrackMemory store(files.path());
+        store.save(source, kDuration, kFirst);
+    }
+    const auto legacy = sql::open(files.path());
+    sql::execute(legacy.get(), "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; "
+                               "DROP TABLE named_loops; PRAGMA user_version=2; "
+                               "UPDATE track_marks SET cue0=9;");
+    {
+        TrackMemory migrated(files.path());
+        auto expected = kFirst;
+        expected.cues[0] = 9.;
+        CHECK(migrated.read(source, kDuration) == expected);
+    }
+    auto backupDirectory = files.path();
+    backupDirectory += ".before-v3";
+    const auto old = sql::openReadOnly(backupDirectory / files.path().filename());
+    sql::Statement version(old.get(), "PRAGMA user_version");
+    REQUIRE(version.step());
+    CHECK(version.integer(0) == 2);
+    sql::Statement cue(old.get(), "SELECT cue0 FROM track_marks");
+    REQUIRE(cue.step());
+    CHECK(cue.real(0) == 9.);
 }
 } // namespace dj::io

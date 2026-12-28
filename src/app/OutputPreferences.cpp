@@ -204,6 +204,31 @@ auto OutputPreferences::location() -> juce::File
 #endif
 }
 
+auto OutputPreferences::curve() const -> audio::CrossfaderCurve
+{
+    using Curve = audio::CrossfaderCurve;
+    if (file != juce::File{})
+    {
+        const auto input = file.getSiblingFile("crossfader-v1.txt");
+        if (!input.isSymbolicLink() && input.existsAsFile() && input.getSize() <= 6)
+        {
+            const auto text = input.loadFileAsString();
+            if (text == "power")
+                return Curve::power;
+            if (text == "cut")
+                return Curve::cut;
+        }
+    }
+    return Curve::linear;
+}
+
+auto OutputPreferences::saveCurve(audio::CrossfaderCurve value) const -> bool
+{
+    using Curve = audio::CrossfaderCurve;
+    const auto text = value == Curve::power ? "power" : value == Curve::cut ? "cut" : "linear";
+    return file == juce::File{} || store(file.getSiblingFile("crossfader-v1.txt"), text);
+}
+
 auto OutputPreferences::adaptiveEq() const -> bool
 {
     if (file == juce::File{})

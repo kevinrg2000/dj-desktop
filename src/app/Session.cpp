@@ -21,6 +21,7 @@ struct Session::Impl
         : output(engine, std::move(backend)), preferences(file)
     {
         engine.setAdaptiveEq(preferences.adaptiveEq());
+        engine.setCrossfaderCurve(preferences.curve());
         rejected = preferences.restore(output);
         rejectedAt = juce::Time::getMillisecondCounter();
     }
@@ -574,6 +575,23 @@ void Session::returnToLoop(Deck deck)
 void Session::setLevel(Deck deck, float level)
 {
     impl->acknowledge(impl->engine.setLevel(deck, level));
+}
+void Session::setHistorySession(std::uint64_t id) { impl->engine.setHistorySession(id); }
+auto Session::historyOverflowed() const -> bool { return impl->engine.historyOverflowed(); }
+auto Session::popHistory(audio::HistoryEvent &event) -> bool
+{
+    return impl->engine.popHistory(event);
+}
+
+void Session::setCrossfaderCurve(audio::CrossfaderCurve curve)
+{
+    if (!impl->engine.setCrossfaderCurve(curve))
+        return impl->acknowledge(false);
+    if (!impl->preferences.saveCurve(curve))
+    {
+        impl->rejected = tr("Curva aplicada solo en esta sesión.");
+        impl->rejectedAt = juce::Time::getMillisecondCounter();
+    }
 }
 void Session::setCrossfader(float level) { impl->acknowledge(impl->engine.setCrossfader(level)); }
 

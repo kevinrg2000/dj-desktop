@@ -3,6 +3,7 @@
 #include "app/WheelMotion.h"
 #include "domain/BeatGrid.h"
 #include "domain/TempoMatch.h"
+#include "infrastructure/TrackMemory.h"
 
 #include <array>
 #include <functional>
@@ -26,6 +27,12 @@ enum class PadMode
     jump,
     roll
 };
+struct NamedLoopEdit
+{
+    std::size_t slot{};
+    std::optional<io::NamedLoop> previous, replacement;
+};
+
 struct DeckControls
 {
     audio::Performance sound;
@@ -65,6 +72,10 @@ struct DeckControls
     bool unconfirmedLoop{}, phaseSynced{};
     std::uint64_t markRequest{};
     unsigned dirtyMarks{};
+    bool marksReady{};
+    std::uint64_t namedLoopRequest{};
+    juce::String namedLoopError;
+    std::array<std::optional<io::NamedLoop>, io::TrackMarks::kNamedLoopCount> namedLoops{};
     auto hasSavedLoop() const -> bool { return savedLoop.has_value() && !unconfirmedLoop; }
     std::uint64_t phaseTicket{};
     std::optional<double> detectedAnchor, gridAnchor;
@@ -102,6 +113,13 @@ class LiveControls final
         : session(target), tapClock(std::move(clock))
     {
     }
+    auto namedLoopTrack(audio::Deck, std::uint64_t generation) const -> bool;
+    auto currentNamedLoop(audio::Deck, std::uint64_t generation) const
+        -> std::optional<audio::LoopBounds>;
+    auto editNamedLoop(audio::Deck, std::uint64_t generation, const NamedLoopEdit &) -> bool;
+    auto activateNamedLoop(audio::Deck, std::uint64_t generation, std::size_t slot,
+                           const io::NamedLoop &expected) -> juce::String;
+    void setCrossfaderCurve(audio::CrossfaderCurve curve) { session.setCrossfaderCurve(curve); }
     auto adaptiveEq() const -> bool { return session.adaptiveEq(); }
     void setAdaptiveEq(bool enabled) { session.setAdaptiveEq(enabled); }
     void update(const ViewState &view);

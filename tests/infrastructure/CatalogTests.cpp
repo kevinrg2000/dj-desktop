@@ -374,11 +374,14 @@ TEST_CASE("Version 9 gains a separate up next queue", "[catalog][upnext]")
     }
     {
         auto raw = sql::open(local.path());
-        sql::execute(raw.get(), "DELETE FROM playlists WHERE name_key=''; PRAGMA user_version=9");
+        sql::execute(
+            raw.get(),
+            "DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists; "
+            "DELETE FROM playlists WHERE name_key=''; PRAGMA user_version=9");
     }
     Catalog db(local.path());
     const auto sources = db.sources();
-    CHECK(schema(sql::open(local.path()).get()) == 10);
+    CHECK(schema(sql::open(local.path()).get()) == 11);
     REQUIRE(sources.lists.size() == 1);
     CHECK(sources.lists.front().id == list);
     CHECK(sources.upNext.id > 0);
@@ -404,9 +407,11 @@ TEST_CASE("A version 9 migration retains one private copy of the committed WAL",
         db.save(Memory{Saved{track, 4321, track.rate, track.revision}, std::nullopt});
     }
     auto writer = sql::open(local.path());
-    sql::execute(writer.get(), "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;"
-                               "DELETE FROM playlists WHERE name_key=''; PRAGMA user_version=9;"
-                               "UPDATE tracks SET favorite=1;");
+    sql::execute(writer.get(),
+                 "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;"
+                 "DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists; "
+                 "DELETE FROM playlists WHERE name_key=''; PRAGMA user_version=9;"
+                 "UPDATE tracks SET favorite=1;");
     auto wal = local.path();
     wal += "-wal";
     REQUIRE(fs::file_size(wal) > 0);
@@ -430,7 +435,7 @@ TEST_CASE("A version 9 migration retains one private copy of the committed WAL",
         {
             Catalog db(local.path());
             REQUIRE(db.sources().upNext.id > 0);
-            REQUIRE(schema(writer.get()) == 10);
+            REQUIRE(schema(writer.get()) == 11);
         }
         const auto saved = numbered / "library.sqlite3";
         REQUIRE(fs::is_regular_file(saved));
@@ -484,7 +489,7 @@ TEST_CASE("A version 9 migration retains one private copy of the committed WAL",
         REQUIRE(fs::remove(numbered));
         Catalog recovered(local.path());
         CHECK(recovered.sources().upNext.id > 0);
-        CHECK(schema(writer.get()) == 10);
+        CHECK(schema(writer.get()) == 11);
         CHECK(schema(sql::open(numbered / "library.sqlite3").get()) == 9);
         CHECK(bytes(archive) == "keep");
     }
@@ -522,7 +527,7 @@ TEST_CASE("A version 9 migration retains one private copy of the committed WAL",
         CHECK_FALSE(fs::exists(archive));
         Catalog retry(local.path());
         CHECK(retry.sources().upNext.id > 0);
-        CHECK(schema(sql::open(local.path()).get()) == 10);
+        CHECK(schema(sql::open(local.path()).get()) == 11);
         CHECK(schema(sql::open(archive / "library.sqlite3").get()) == 9);
     }
 #endif
@@ -741,14 +746,17 @@ TEST_CASE("Version 5 migrates to track analysis without altering existing sessio
     }
     {
         auto previous = sql::open(local.path());
-        sql::execute(previous.get(), "ALTER TABLE tracks DROP COLUMN protected_content; "
-                                     "DROP TABLE track_analysis; PRAGMA user_version=5");
+        sql::execute(
+            previous.get(),
+            "DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists; "
+            "ALTER TABLE tracks DROP COLUMN protected_content; "
+            "DROP TABLE track_analysis; PRAGMA user_version=5");
     }
     const Analysis measured{4440000, 48000, 12935, 251, 1251,
                             23,      -2.75, 0.78,  0.2, std::array{-2., -.75, 0.}};
     {
         Catalog db(local.path());
-        REQUIRE(schema(sql::open(local.path()).get()) == 10);
+        REQUIRE(schema(sql::open(local.path()).get()) == 11);
         const auto track = db.find(input.path).value();
         CHECK(track.grid == kManual);
         CHECK_FALSE(track.analysis);
@@ -803,6 +811,7 @@ TEST_CASE("Version 6 migration preserves metadata and adds nullable EQ by revisi
     {
         const auto old = sql::open(local.path());
         sql::execute(old.get(), R"SQL(
+            DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists;
             ALTER TABLE tracks DROP COLUMN protected_content;
             ALTER TABLE track_analysis DROP COLUMN beat_frames;
             ALTER TABLE track_analysis DROP COLUMN eq_high;
@@ -816,7 +825,7 @@ TEST_CASE("Version 6 migration preserves metadata and adds nullable EQ by revisi
     enhanced.eqDb = std::array{-2., -.5, 0.};
     {
         Catalog migrated(local.path());
-        CHECK(schema(sql::open(local.path()).get()) == 10);
+        CHECK(schema(sql::open(local.path()).get()) == 11);
         const auto track = migrated.find(input.path).value();
         CHECK(track.analysis == kPrevious);
         CHECK(track.analysisVersion == 3);
@@ -1051,7 +1060,7 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
         query.text = "rio";
         REQUIRE(ids(db.page(query)) == std::vector<Id>{42});
         REQUIRE(db.find("test")->revision == 3);
-        REQUIRE(schema(sql::open(local.path()).get()) == 10);
+        REQUIRE(schema(sql::open(local.path()).get()) == 11);
         auto backup = local.path();
         backup += ".before-migration";
         REQUIRE_FALSE(std::filesystem::exists(backup));
@@ -1071,7 +1080,9 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
             }
             {
                 auto old = sql::open(local.path());
-                sql::execute(old.get(), "ALTER TABLE tracks DROP COLUMN protected_content; "
+                sql::execute(old.get(), "DROP TABLE history_items; DROP TABLE history_sessions; "
+                                        "DROP TABLE smart_lists; "
+                                        "ALTER TABLE tracks DROP COLUMN protected_content; "
                                         "DROP TABLE track_analysis; DROP TABLE beat_grid; DROP "
                                         "TABLE saved_decks; PRAGMA user_version=3");
                 if (previous == 2)
@@ -1103,9 +1114,11 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
         }
         {
             auto old = sql::open(local.path());
-            sql::execute(old.get(),
-                         "ALTER TABLE tracks DROP COLUMN protected_content; "
-                         "DROP TABLE track_analysis; DROP TABLE beat_grid; PRAGMA user_version=4");
+            sql::execute(
+                old.get(),
+                "DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists; "
+                "ALTER TABLE tracks DROP COLUMN protected_content; "
+                "DROP TABLE track_analysis; DROP TABLE beat_grid; PRAGMA user_version=4");
         }
         Catalog db(local.path());
         Query query;
@@ -1117,7 +1130,7 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
         REQUIRE(saved);
         REQUIRE(saved->track.id == id);
         REQUIRE(saved->frame == 55);
-        REQUIRE(schema(sql::open(local.path()).get()) == 10);
+        REQUIRE(schema(sql::open(local.path()).get()) == 11);
     }
     SECTION("Version 4 rolls back the schema when a reader blocks the commit")
     {
@@ -1129,6 +1142,7 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
         auto reader = sql::open(local.path());
         sql::execute(
             reader.get(),
+            "DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists; "
             "ALTER TABLE tracks DROP COLUMN protected_content; "
             "DROP TABLE track_analysis; DROP TABLE beat_grid; PRAGMA user_version=4; BEGIN");
         REQUIRE(schema(reader.get()) == 4);
@@ -1143,7 +1157,7 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
         REQUIRE(std::filesystem::remove(backup / "library.sqlite3"));
         REQUIRE(std::filesystem::remove(backup));
         REQUIRE(Catalog(local.path()).sources().lists.at(0).name == "Retener");
-        REQUIRE(schema(reader.get()) == 10);
+        REQUIRE(schema(reader.get()) == 11);
     }
     SECTION("A failing schema step retains a coherent copy of the previous file")
     {
@@ -1173,6 +1187,7 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
         auto other = sql::open(local.path());
         sql::execute(
             other.get(),
+            "DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists; "
             "ALTER TABLE tracks DROP COLUMN protected_content; "
             "DROP TABLE track_analysis; DROP TABLE beat_grid; DROP TABLE saved_decks; PRAGMA "
             "user_version=3; BEGIN IMMEDIATE");
@@ -1190,9 +1205,12 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
         }
         {
             auto old = sql::open(local.path());
-            sql::execute(old.get(), "ALTER TABLE tracks DROP COLUMN protected_content; "
-                                    "DROP TABLE track_analysis; DROP TABLE beat_grid; DROP TABLE "
-                                    "saved_decks; PRAGMA user_version=3");
+            sql::execute(
+                old.get(),
+                "DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists; "
+                "ALTER TABLE tracks DROP COLUMN protected_content; "
+                "DROP TABLE track_analysis; DROP TABLE beat_grid; DROP TABLE "
+                "saved_decks; PRAGMA user_version=3");
         }
         auto backup = local.path();
         backup += ".before-migration";
@@ -1214,7 +1232,7 @@ TEST_CASE("Catalog leaves corrupt and future data untouched", "[catalog]")
     SECTION("Future")
     {
         auto database = sql::open(local.path());
-        sql::execute(database.get(), "PRAGMA application_id=1145717826; PRAGMA user_version=11");
+        sql::execute(database.get(), "PRAGMA application_id=1145717826; PRAGMA user_version=12");
     }
     SECTION("Unrelated database")
     {
@@ -1423,14 +1441,17 @@ TEST_CASE("Version 8 preserves legacy incompatibility and persists protection se
     }
     {
         const auto old = sql::open(local.path());
-        sql::execute(old.get(), "ALTER TABLE tracks DROP COLUMN protected_content; "
-                                "ALTER TABLE track_analysis DROP COLUMN beat_frames; "
-                                "PRAGMA user_version=7");
+        sql::execute(
+            old.get(),
+            "DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists; "
+            "ALTER TABLE tracks DROP COLUMN protected_content; "
+            "ALTER TABLE track_analysis DROP COLUMN beat_frames; "
+            "PRAGMA user_version=7");
     }
     Id lockedId{};
     {
         Catalog db(local.path());
-        CHECK(schema(sql::open(local.path()).get()) == 10);
+        CHECK(schema(sql::open(local.path()).get()) == 11);
         CHECK(db.find(legacy.path)->status == Status::incompatible);
         CHECK(db.analysisCount() == 2);
         REQUIRE(db.add({locked}) == 1);
@@ -1706,6 +1727,7 @@ TEST_CASE("Version 9 adds positions for variable beats and leaves version 8 grid
     {
         const auto old = sql::open(local.path());
         sql::execute(old.get(), R"SQL(
+            DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists;
             ALTER TABLE track_analysis DROP COLUMN beat_frames;
             UPDATE track_analysis SET version=8;
             PRAGMA user_version=8;
@@ -1715,7 +1737,7 @@ TEST_CASE("Version 9 adds positions for variable beats and leaves version 8 grid
     {
         Catalog migrated(local.path());
         const auto raw = sql::open(local.path());
-        CHECK(schema(raw.get()) == 10);
+        CHECK(schema(raw.get()) == 11);
         sql::Statement added(raw.get(), "SELECT beat_frames FROM track_analysis");
         REQUIRE(added.step());
         CHECK(added.isNull(0));
@@ -1886,12 +1908,20 @@ TEST_CASE("An exported catalog includes committed WAL data and restores independ
     auto writer = sql::open(local.path());
     sql::execute(writer.get(), "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;"
                                "PRAGMA foreign_keys=ON; UPDATE tracks SET favorite=1;");
-    int expected = 10;
-    SECTION("Version 10") {}
+    int expected = 11;
+    SECTION("Version 11") {}
+    SECTION("Version 10")
+    {
+        sql::execute(writer.get(), "DROP TABLE history_items; DROP TABLE history_sessions; "
+                                   "DROP TABLE smart_lists; PRAGMA user_version=10;");
+        expected = 10;
+    }
     SECTION("Version 9")
     {
-        sql::execute(writer.get(),
-                     "DELETE FROM playlists WHERE name_key=''; PRAGMA user_version=9;");
+        sql::execute(
+            writer.get(),
+            "DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists; "
+            "DELETE FROM playlists WHERE name_key=''; PRAGMA user_version=9;");
         expected = 9;
     }
     auto wal = local.path();
@@ -1925,7 +1955,7 @@ TEST_CASE("An exported catalog includes committed WAL data and restores independ
     CHECK(recovered.sources().saved[0]->frame == 1234);
     CHECK(ids(recovered.page(Query{.playlist = list})) == std::vector<Id>{id, id});
     const auto restoredQueue = recovered.sources().upNext;
-    if (expected == 10)
+    if (expected >= 10)
     {
         CHECK(restoredQueue.id == queue);
         CHECK(ids(recovered.page(Query{.playlist = queue})) == std::vector<Id>{id, id});
@@ -2010,5 +2040,133 @@ TEST_CASE("Exporting an invalid catalog leaves source and destination intact",
     CHECK_FALSE(fs::exists(destination));
     CHECK(fs::exists(local.path()) == hadSource);
     CHECK(bytes(local.path()) == original);
+}
+
+TEST_CASE("Smart lists apply effective BPM and temporary filters across pages",
+          "[catalog][smart-list]")
+{
+    LocalCatalog local;
+    Catalog db(local.path());
+    std::vector<Track> inputs;
+    for (int index = 0; index < 104; ++index)
+    {
+        auto input = local.track(std::to_string(index) + ".wav");
+        input.title = index % 2 == 0 ? "Alfa" : "Delta";
+        input.identity = "smart-fixture-" + std::to_string(index);
+        input.genre = "Prueba";
+        inputs.push_back(std::move(input));
+    }
+    REQUIRE(db.add(inputs) == 104);
+    auto analysis = variableAnalysis();
+    for (int index = 0; index < 103; ++index)
+    {
+        const auto track = db.find(inputs[static_cast<std::size_t>(index)].path).value();
+        analysis.bpm100 = index == 0 ? 11800 : index == 102 ? 12401 : 12400;
+        analysis.key = 5;
+        db.saveAnalysis(track, analysis);
+    }
+    const SmartRule rule{11800, 12400, 5, "Prueba", false, true};
+    CHECK(db.countSmart(rule) == 102);
+    const auto list = db.saveSmart(0, "Apertura Ñ", rule);
+    CHECK_THROWS(db.saveSmart(0, "  apertura N\xcc\x83 ", rule));
+    CHECK_THROWS(db.saveSmart(list, "Invalida", SmartRule{12400, 11800, 5, "", false, false}));
+    CHECK_THROWS(db.countSmart({}));
+    CHECK(db.page(Query{.smartList = list}).total == 102);
+    const auto last = db.find(inputs[102].path).value();
+    db.saveGrid(last, grid::BeatGrid{12300, 4321});
+    const auto page = db.page(Query{.offset = 100, .smartList = list});
+    CHECK(page.total == 103);
+    CHECK(page.rows.size() == 3);
+    const auto focused = db.page(Query{.anchor = page.rows.back().id, .smartList = list});
+    CHECK(focused.offset == 100);
+    CHECK(db.page(Query{.text = "alfa", .smartList = list}).total == 52);
+    CHECK(db.page(Query{.genre = "Otro", .smartList = list}).total == 0);
+    REQUIRE(db.sources().smartLists.size() == 1);
+    CHECK(db.sources().smartLists.front().count == 103);
+    CHECK(db.sources().smartLists.front().rule == rule);
+    {
+        Catalog reopened(local.path());
+        CHECK(reopened.sources().smartLists.front().id == list);
+        const auto zero = reopened.saveSmart(list, "Sin resultados", SmartRule{.genre = "Otro"});
+        CHECK(zero == list);
+        CHECK(reopened.page(Query{.smartList = list}).total == 0);
+        reopened.eraseSmart(list);
+    }
+    CHECK(db.sources().smartLists.empty());
+    CHECK(db.find(last.path)->grid->bpm100 == 12300);
+    CHECK(db.sources().total == 104);
+}
+
+TEST_CASE("History reopens repeated deck appearances in first-play order", "[catalog][history]")
+{
+    LocalCatalog local;
+    const auto fixture = local.track("Alfa.wav");
+    Id session{}, newer{};
+    {
+        Catalog db(local.path());
+        CHECK(db.sources().history.empty());
+        REQUIRE(db.add({fixture}) == 1);
+        const auto track = db.find(fixture.path).value();
+        const TrackRef ref{track.id, track.revision};
+        session = db.startHistory(1000);
+        newer = db.startHistory(5000);
+        db.appendHistory(session, ref, 1, 1300);
+        db.appendHistory(session, ref, 0, 1100);
+        db.appendHistory(session, ref, 0, 1300);
+        CHECK_THROWS(db.appendHistory(session, ref, 0, 100));
+        CHECK_THROWS(db.appendHistory(newer, {ref.id, ref.revision + 1}, 0, 5100));
+        db.status(ref.id, ref.revision, Status::missing);
+    }
+    Catalog db(local.path());
+    const auto sessions = db.sources().history;
+    REQUIRE(sessions.size() == 2);
+    CHECK(sessions[0].id == newer);
+    CHECK(sessions[0].count == 0);
+    CHECK(sessions[1].count == 3);
+    const auto page = db.page(Query{.history = session});
+    CHECK(page.total == 3);
+    REQUIRE(page.rows.size() == 3);
+    CHECK(page.rows[0].playedAt == 1100);
+    CHECK(page.rows[1].playedAt == 1300);
+    CHECK(page.rows[1].playedDeck == 1);
+    CHECK(page.rows[2].playedDeck == 0);
+    CHECK(page.rows[0].item != page.rows[1].item);
+    CHECK(page.rows[0].id == page.rows[1].id);
+    CHECK(page.rows[0].status == Status::missing);
+    db.eraseHistory(session);
+    CHECK(db.page(Query{.history = session}).total == 0);
+    REQUIRE(db.sources().history.size() == 1);
+    CHECK(db.sources().history.front().id == newer);
+    CHECK(db.find(fixture.path).has_value());
+}
+
+TEST_CASE("Version 10 keeps a private snapshot on migration to preparation mode",
+          "[catalog][migration-backup]")
+{
+    LocalCatalog local;
+    const auto fixture = local.track("Alfa.wav");
+    {
+        Catalog db(local.path());
+        REQUIRE(db.add({fixture}) == 1);
+        const auto track = db.find(fixture.path).value();
+        db.enqueue(std::array{TrackRef{track.id, track.revision}});
+    }
+    const auto legacy = sql::open(local.path());
+    sql::execute(legacy.get(), "DROP TABLE history_items; DROP TABLE history_sessions; "
+                               "DROP TABLE smart_lists; PRAGMA user_version=10;");
+    {
+        Catalog migrated(local.path());
+        CHECK(migrated.sources().upNext.count == 1);
+        CHECK(migrated.sources().smartLists.empty());
+        CHECK(migrated.sources().history.empty());
+        CHECK(schema(legacy.get()) == 11);
+    }
+    auto archive = local.path();
+    archive += ".before-v11";
+    const auto old = sql::openReadOnly(archive / "library.sqlite3");
+    CHECK(schema(old.get()) == 10);
+    sql::Statement count(old.get(), "SELECT count(*) FROM playlist_items");
+    REQUIRE(count.step());
+    CHECK(count.integer(0) == 1);
 }
 } // namespace dj::library

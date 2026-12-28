@@ -40,7 +40,7 @@ set(DJ_ENGINE_SOURCES
     src/audio/dsp/ClipSound.cpp src/audio/dsp/ClipSound.h
     src/audio/engine/ArrangementRender.cpp src/audio/engine/ArrangementRender.h src/audio/engine/ClipPreview.h
     src/audio/engine/Engine.cpp src/audio/engine/Voice.cpp src/audio/engine/Roll.cpp src/audio/engine/Engine.h src/audio/engine/MasterScope.h
-    src/audio/engine/Mixer.h src/audio/engine/Voice.h src/audio/engine/Roll.h
+    src/audio/engine/Mixer.h src/audio/engine/Crossfader.h src/audio/engine/PlayHistory.h src/audio/engine/Voice.h src/audio/engine/Roll.h
     src/audio/engine/Performance.h src/audio/engine/Sampler.h src/audio/engine/Latest.h src/audio/engine/BeatPhase.h src/audio/engine/PhaseSync.h src/audio/engine/TransportQueue.h
     src/audio/dsp/DeckProcessor.cpp src/audio/dsp/DeckProcessor.h src/audio/dsp/ChannelEq.h src/audio/dsp/RoomReverb.h
     src/audio/dsp/KeyLock.cpp src/audio/dsp/KeyLock.h src/audio/dsp/SpinReader.h)
@@ -64,13 +64,14 @@ else()
     message(FATAL_ERROR "DJ Desktop uses the macOS or Windows native decoder")
 endif()
 set(DJ_CATALOG_CPP src/infrastructure/catalog/CatalogGrid.cpp src/infrastructure/catalog/CatalogAnalysis.cpp
-    src/infrastructure/PadStore.cpp src/infrastructure/TrackMemory.cpp src/infrastructure/FolderImport.cpp src/features/waveform/TrackPreparation.cpp src/features/waveform/BandBalance.cpp src/app/CatalogPreparation.cpp src/app/CatalogResults.cpp src/infrastructure/catalog/CatalogSuggestion.cpp
+    src/infrastructure/PadStore.cpp src/infrastructure/TrackMemory.cpp src/infrastructure/TrackMemorySchema.cpp src/infrastructure/FolderImport.cpp src/features/waveform/TrackPreparation.cpp src/features/waveform/BandBalance.cpp src/app/CatalogPreparation.cpp src/app/CatalogResults.cpp src/infrastructure/catalog/CatalogSuggestion.cpp
     src/infrastructure/MediaInfo.cpp src/app/CatalogWorker.cpp src/app/CatalogImport.cpp
     src/infrastructure/catalog/Catalog.cpp src/infrastructure/catalog/CatalogLists.cpp
+    src/infrastructure/catalog/CatalogSmart.cpp src/infrastructure/catalog/CatalogHistory.cpp
     src/infrastructure/catalog/CatalogSchema.cpp src/infrastructure/catalog/CatalogSearch.cpp
     src/infrastructure/catalog/Sqlite.cpp)
 list(APPEND DJ_IO_SOURCES ${DJ_NATIVE_READER} ${DJ_CATALOG_CPP} src/app/CatalogWorker.h src/domain/Suggestion.h src/features/waveform/Spectrum.h src/infrastructure/PadStore.h src/infrastructure/TrackMemory.h src/infrastructure/FolderImport.h src/features/waveform/TrackPreparation.h src/domain/TrackAnalysis.h
-    src/infrastructure/MediaInfo.h src/infrastructure/catalog/Catalog.h
+    src/infrastructure/MediaInfo.h src/infrastructure/catalog/Catalog.h src/infrastructure/catalog/CatalogQuery.h
     src/infrastructure/catalog/CatalogSearch.h src/infrastructure/catalog/Sqlite.h)
 add_library(dj_engine STATIC ${DJ_ENGINE_SOURCES})
 target_link_libraries(dj_engine PUBLIC dj_domain)
@@ -107,7 +108,7 @@ if(BUILD_TESTING)
         tests/audio/engine/CaptureTests.cpp tests/audio/engine/ClipSoundTests.cpp tests/audio/engine/ClipPreviewTests.cpp tests/audio/engine/StoredPadTests.cpp tests/domain/SequenceTests.cpp tests/domain/GroupEditTests.cpp tests/domain/ArrangementTests.cpp
         tests/infrastructure/ClipStoreTests.cpp tests/infrastructure/CatalogTests.cpp tests/infrastructure/MediaInfoTests.cpp
         tests/integration/RetryTests.cpp tests/integration/CatalogWorkerTests.cpp tests/infrastructure/FolderImportTests.cpp tests/infrastructure/PreparationTests.cpp tests/domain/OutputConfigurationTests.cpp
-        tests/audio/engine/EngineTests.cpp tests/audio/engine/BeatJumpTests.cpp tests/audio/engine/RollTests.cpp tests/audio/engine/PerformanceTests.cpp tests/audio/engine/SamplerTests.cpp tests/audio/engine/SpinTests.cpp tests/audio/engine/EqualizerTests.cpp tests/audio/engine/PhaseSyncTests.cpp tests/audio/engine/ReverbTests.cpp
+        tests/audio/engine/EngineTests.cpp tests/audio/engine/CrossfaderTests.cpp tests/audio/engine/PlayHistoryTests.cpp tests/audio/engine/BeatJumpTests.cpp tests/audio/engine/RollTests.cpp tests/audio/engine/PerformanceTests.cpp tests/audio/engine/SamplerTests.cpp tests/audio/engine/SpinTests.cpp tests/audio/engine/EqualizerTests.cpp tests/audio/engine/PhaseSyncTests.cpp tests/audio/engine/ReverbTests.cpp
         tests/audio/engine/KeyLockTests.cpp tests/audio/engine/KeyLockQualityTests.cpp tests/audio/engine/KeyLoopTests.cpp tests/audio/engine/LoopBoundaryTests.cpp
         tests/infrastructure/PadStoreTests.cpp tests/infrastructure/TrackMemoryTests.cpp tests/infrastructure/SuggestionTests.cpp tests/infrastructure/AdaptiveEqTests.cpp tests/infrastructure/WaveformTests.cpp tests/infrastructure/BarGridTests.cpp tests/infrastructure/PhraseGridTests.cpp tests/infrastructure/SpectralPulseTests.cpp tests/infrastructure/PatternMeterTests.cpp tests/infrastructure/BeatPathTests.cpp
         tests/infrastructure/WavReaderTests.cpp

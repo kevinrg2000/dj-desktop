@@ -5,6 +5,7 @@
 namespace dj::audio
 {
 class StereoOutput;
+enum class CrossfaderCurve;
 struct OutputSettings;
 } // namespace dj::audio
 
@@ -16,6 +17,8 @@ class OutputPreferences final
   public:
     explicit OutputPreferences(const juce::File &target) : file(target) {}
     static auto location() -> juce::File;
+    [[nodiscard]] auto curve() const -> audio::CrossfaderCurve;
+    [[nodiscard]] auto saveCurve(audio::CrossfaderCurve) const -> bool;
     [[nodiscard]] auto adaptiveEq() const -> bool;
     [[nodiscard]] auto saveEq(bool enabled) const -> bool;
     [[nodiscard]] auto restore(audio::StereoOutput &output) const -> juce::String;

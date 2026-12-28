@@ -14,11 +14,23 @@
 
 namespace dj::io
 {
+struct NamedLoop
+{
+    std::string name;
+    double start{}, end{};
+    auto operator==(const NamedLoop &) const -> bool = default;
+};
+
 struct TrackMarks
 {
-    static constexpr std::size_t kCueCount = 8;
+    static constexpr std::size_t kCueCount = 8, kNamedLoopCount = 4;
+    static constexpr auto namedLoopBit(std::size_t slot) noexcept -> unsigned
+    {
+        return slot < kNamedLoopCount ? 1U << (kCueCount + 1 + slot) : 0U;
+    }
     std::array<std::optional<double>, kCueCount> cues{};
     std::optional<std::pair<double, double>> loop{};
+    std::array<std::optional<NamedLoop>, kNamedLoopCount> named{};
     auto operator==(const TrackMarks &) const -> bool = default;
 };
 
@@ -31,11 +43,17 @@ class TrackMemory final
     void save(const library::Track &track, double duration, const TrackMarks &marks);
 
   private:
+    friend class MarkQueue;
+    static auto openMemory(const std::filesystem::path &) -> library::sql::Connection;
+    auto edit(const library::Track &, double duration, const TrackMarks &, unsigned dirty)
+        -> TrackMarks;
+    auto readMarks(const library::Track &, double duration) -> TrackMarks;
+    void writeMarks(const library::Track &, const TrackMarks &);
     library::sql::Connection db;
 };
 // One producer (controls), one consumer (SQLite). Each accepted request
 // reserves a reply slot. Zero dirty bits means read only, bits 0..7 select
-// cue edits and bit 8 selects the interval, including explicit deletions.
+// cue edits, bit 8 selects the last interval, and bits 9..12 select named loops.
 class MarkQueue final
 {
   public:

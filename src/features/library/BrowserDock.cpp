@@ -102,8 +102,10 @@ void TrackBrowser::resizedDocked()
     const auto edge = compact ? 7 : wide ? 16 : 10;
     const auto toolbarHeight = compact ? 38 : wide ? 46 : 41;
     auto toolbar = area.removeFromTop(toolbarHeight).reduced(edge, 4);
-    heading.setBounds(toolbar.removeFromLeft(sidebarWidth - edge));
-    savedSession.setVisible(!compact);
+    const auto sourceBounds = toolbar.removeFromLeft(sidebarWidth - edge);
+    heading.setBounds(sourceBounds);
+    historySelect.setBounds(sourceBounds.reduced(3, 0));
+    savedSession.setVisible(!compact && source.kind != Origin::history);
     dockButton(toolbar, toggle, 36, true);
     dockButton(toolbar, loadB, compact ? 70 : 82, true);
     dockButton(toolbar, loadA, compact ? 70 : 82, true);
@@ -112,6 +114,7 @@ void TrackBrowser::resizedDocked()
     dockButton(toolbar, filters, 82);
     dockButton(toolbar, options, 92);
     dockButton(toolbar, savedSession, 123);
+    dockButton(toolbar, historyToggle, 157);
     dockButton(toolbar, manage, 128);
 
     if (expanded())
@@ -199,6 +202,8 @@ void TrackBrowser::actionsMenu()
                  libraryModel.ready && !libraryModel.importing);
     menu.addItem(3, tr("Nueva lista…"), libraryModel.ready);
     menu.addItem(13, tr("Ganancia automática al cargar"), true, session.automaticGain());
+    if (source.kind == Origin::history)
+        menu.addItem(24, tr("Borrar este historial…"), historySelection != 0 && !historyErase);
     const bool canReanalyze = libraryModel.ready && !libraryModel.importing && !analysisBusy() &&
                               libraryModel.sources.total > 0;
     menu.addItem(14, tr("Reanalizar pistas sin BPM o tono"), canReanalyze);
@@ -252,6 +257,8 @@ void TrackBrowser::actionsMenu()
                                         });
             if (choice == 20 && origin == safe->source && safe->multiple)
                 return safe->confirmBatch(safe->batch, tr("Guardar lote completo"));
+            if (choice == 24 && origin == safe->source)
+                return safe->confirmHistoryRemoval();
             if (choice == 13)
                 return safe->session.setAutomaticGain(!safe->session.automaticGain());
             if (choice == 14)

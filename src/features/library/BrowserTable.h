@@ -31,7 +31,7 @@ struct BrowserRow
     std::int64_t key{};
     juce::String decks, title, artist, album, genre, duration, format, folder, status;
     bool warning{}, favorite{};
-    juce::String bpm{}, keyName{}, gain{};
+    juce::String bpm{}, keyName{}, gain{}, when{}, playedDeck{};
     std::optional<double> sortValue{};
     library::Id trackId{}, trackRevision{};
     RowAnalysis analysisState{};
@@ -56,7 +56,9 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
         status,
         bpm,
         key,
-        gain
+        gain,
+        historyTime,
+        historyDeck
     };
     BrowserTable();
     ~BrowserTable() override;
@@ -65,6 +67,7 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
     void select(int row);
     void focusSelection();
     void setDocked(bool);
+    void setHistory(bool);
     void setReanalysis(const library::ReanalysisProgress *);
     void setSuggestion(library::Id, const juce::String &);
     void setSort(library::Sort sort, bool descending, bool manualPlaylist = false);
@@ -82,6 +85,7 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
     std::function<juce::var(int)> onDrag;
 
   private:
+    bool historyView{};
     class NamedTable final : public juce::TableListBox
     {
       public:

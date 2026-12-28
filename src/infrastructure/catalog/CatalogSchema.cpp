@@ -124,6 +124,36 @@ constexpr std::array kMigrations{
     R"SQL(
         INSERT INTO playlists(name,name_key) VALUES('','') ON CONFLICT(name_key) DO NOTHING;
         PRAGMA user_version=10;
+    )SQL",
+    R"SQL(
+        CREATE TABLE smart_lists(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            name_key TEXT UNIQUE NOT NULL CHECK(length(name_key)>0),
+            min_bpm INTEGER CHECK(min_bpm BETWEEN 3000 AND 30000),
+            max_bpm INTEGER CHECK(max_bpm BETWEEN 3000 AND 30000),
+            tone INTEGER CHECK(tone BETWEEN 0 AND 23),
+            genre TEXT NOT NULL,
+            favorites INTEGER NOT NULL CHECK(favorites IN(0,1)),
+            available INTEGER NOT NULL CHECK(available IN(0,1)),
+            CHECK(min_bpm<=max_bpm),
+            CHECK(min_bpm IS NOT NULL OR max_bpm IS NOT NULL OR tone IS NOT NULL
+                  OR genre<>'' OR favorites=1 OR available=1)
+        ) STRICT;
+        CREATE TABLE history_sessions(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            started_at INTEGER NOT NULL CHECK(started_at>0)
+        ) STRICT;
+        CREATE TABLE history_items(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session INTEGER NOT NULL REFERENCES history_sessions(id) ON DELETE CASCADE,
+            track INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+            deck INTEGER NOT NULL CHECK(deck IN(0,1)),
+            played_at INTEGER NOT NULL CHECK(played_at>0)
+        ) STRICT;
+        CREATE INDEX history_time ON history_items(session,played_at,id);
+        CREATE INDEX history_track ON history_items(track);
+        PRAGMA user_version=11;
     )SQL"};
 constexpr auto kLatestVersion = static_cast<std::int64_t>(kMigrations.size());
 
@@ -191,11 +221,12 @@ auto privateDirectory(const std::filesystem::path &path) -> bool
     throw std::runtime_error("No se pudo crear una carpeta privada para el respaldo.");
 }
 
-auto reserveArchive(const std::filesystem::path &path) -> std::filesystem::path
+auto reserveArchive(const std::filesystem::path &path, std::int64_t previous)
+    -> std::filesystem::path
 {
     constexpr int kMaxNumber = 256;
     auto prefix = path;
-    prefix += ".before-v10";
+    prefix += ".before-v" + std::to_string(previous + 1);
     for (int number = 0; number <= kMaxNumber; ++number)
     {
         auto candidate = prefix;
@@ -251,25 +282,26 @@ void removePartialCopy(const std::filesystem::path &backupFile)
     }
 }
 
-auto backup(sqlite3 *db, const std::filesystem::path &path, bool retain) -> std::filesystem::path
+auto backup(sqlite3 *db, const std::filesystem::path &path, std::int64_t retainedVersion)
+    -> std::filesystem::path
 {
     auto backupDir = path;
     backupDir += ".before-migration";
     std::error_code error;
-    const auto created =
-        retain ? privateDirectory(backupDir) : std::filesystem::create_directory(backupDir, error);
+    const auto created = retainedVersion > 0 ? privateDirectory(backupDir)
+                                             : std::filesystem::create_directory(backupDir, error);
     if (!created)
         throw std::runtime_error("No se pudo reservar una copia previa a la migración.");
     const auto backupFile = backupDir / "library.sqlite3";
     try
     {
-        copyDatabase(db, backupFile, retain ? 9 : 0);
+        copyDatabase(db, backupFile, retainedVersion);
     }
     catch (...)
     {
         // The destination connection has closed and this invocation owns the
         // new private staging directory. A verified copy never enters here.
-        if (retain)
+        if (retainedVersion > 0)
         {
             removePartialCopy(backupFile);
             std::filesystem::remove(backupDir, error);
@@ -293,9 +325,16 @@ void verifyCatalogShape(sqlite3 *db, std::int64_t schema)
         SELECT track,revision,version,rate,frames,bpm100,pulse,first_frame,key_index,
                gain_db,peak,rms,eq_low,eq_mid,eq_high,beat_frames FROM track_analysis LIMIT 0;
     )SQL");
-    if (schema == 10 &&
+    if (schema >= 10 &&
         scalar(db, "SELECT count(*) FROM playlists WHERE name_key='' AND id>0") != 1)
         throw std::runtime_error("El catálogo no contiene una cola de preparación válida.");
+    if (schema >= 11)
+        execute(db, R"SQL(
+            SELECT id,name,name_key,min_bpm,max_bpm,tone,genre,favorites,available
+                FROM smart_lists LIMIT 0;
+            SELECT id,started_at FROM history_sessions LIMIT 0;
+            SELECT id,session,track,deck,played_at FROM history_items LIMIT 0;
+        )SQL");
 }
 
 void applyMigrations(sqlite3 *db, std::int64_t previous)
@@ -307,6 +346,7 @@ void applyMigrations(sqlite3 *db, std::int64_t previous)
             backfillSearch(db);
     }
     verify(db);
+    verifyCatalogShape(db, kLatestVersion);
 }
 } // namespace
 
@@ -365,13 +405,13 @@ void migrate(sqlite3 *db, const std::filesystem::path &path)
     previous = version(db);
     if (previous == kLatestVersion)
         return;
-    const bool retain = previous == 9;
-    const auto archive = retain ? reserveArchive(path) : std::filesystem::path{};
+    const bool retain = previous == 9 || previous == 10;
+    const auto archive = retain ? reserveArchive(path, previous) : std::filesystem::path{};
     std::filesystem::path saved;
     try
     {
         if (previous > 0)
-            saved = backup(open(path).get(), path, retain);
+            saved = backup(open(path).get(), path, retain ? previous : 0);
         applyMigrations(db, previous);
         // The directories are siblings. Linking the closed backup fails if
         // the destination is occupied and leaves the transaction uncommitted.

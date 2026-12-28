@@ -23,6 +23,8 @@ void checkMaster();
 void checkMidi();
 void checkLive();
 void checkMarks();
+void checkCurves();
+void checkPreparation();
 void checkPlatter();
 void checkGestures();
 void checkFolderNavigation();
@@ -311,6 +313,8 @@ auto main(int argc, char **argv) -> int
             checkMaster();
             checkLive();
             checkMarks();
+            checkCurves();
+            checkPreparation();
             checkPlatter();
             checkGestures();
             checkFolderNavigation();

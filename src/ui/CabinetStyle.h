@@ -95,7 +95,7 @@ class CabinLookAndFeel final : public juce::LookAndFeel_V4
                           juce::Slider &) override;
 };
 
-class CabinSlider final : public juce::Slider
+class CabinSlider : public juce::Slider
 {
   public:
     CabinSlider(const juce::String &title, SliderStyle sliderStyle, juce::Colour accent);

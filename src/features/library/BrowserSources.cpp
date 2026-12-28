@@ -172,6 +172,14 @@ auto TrackBrowser::sourceTitle() const -> juce::String
         return batchRoot() ? tr("Lote temporal") : activeFolder.getFileName();
     case Origin::favorites:
         return tr("Favoritas");
+    case Origin::history:
+        return historyTitle(true);
+    case Origin::smart:
+        if (const auto found = std::ranges::find(libraryModel.sources.smartLists, source.id,
+                                                 &library::SmartList::id);
+            found != libraryModel.sources.smartLists.end())
+            return juce::String::fromUTF8(found->name.c_str());
+        break;
     case Origin::upNext:
         return tr("A continuación");
     case Origin::issues:
@@ -212,10 +220,13 @@ void TrackBrowser::changeSource(int index)
     ordering = false;
     query.playlist =
         source.kind == Origin::playlist || source.kind == Origin::upNext ? source.id : 0;
-    if (source.kind == Origin::upNext)
+    if (source.kind == Origin::upNext || source.kind == Origin::smart ||
+        source.kind == Origin::history)
         query.genre.clear();
     query.folder = source.kind == Origin::folder ? source.folder : std::string{};
     query.issues = source.kind == Origin::issues;
+    query.smartList = source.kind == Origin::smart ? source.id : 0;
+    query.history = source.kind == Origin::history ? historySelection : 0;
     query.favorites = source.kind == Origin::favorites;
     query.available = false;
     if (source.kind == Origin::temporary)
@@ -251,6 +262,8 @@ void TrackBrowser::browse(int delta)
             preferred = juce::File{};
         return table.navigate(delta);
     }
+    if (source.kind == Origin::history && !query.history)
+        return;
     if ((libraryModel.searching && pendingRow < 0) || libraryModel.page.total <= 0 || delta == 0)
         return;
     // While switching pages, query.offset belongs to the pending selection, not the visible table.

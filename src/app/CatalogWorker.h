@@ -82,9 +82,28 @@ struct QueueReceipt
     int position{};
     bool saved{};
 };
+enum class CatalogAction : std::size_t
+{
+    smartCount,
+    smartEdit,
+    smartErase,
+    historyStart,
+    historyWrite,
+    historyErase,
+    count
+};
+struct ActionReceipt
+{
+    std::uint64_t ticket{}, failure{};
+    Id value{};
+    bool saved{};
+};
+using ActionReceipts = std::array<ActionReceipt, static_cast<std::size_t>(CatalogAction::count)>;
+
 struct CatalogResult
 {
     QueueReceipt queue;
+    ActionReceipts actions{};
     std::array<GridReceipt, 2> receipts{};
     Page page;
     SuggestionResult suggestion;
@@ -114,6 +133,8 @@ class CatalogWorker final
     auto identify(ActivePaths) -> bool;
     auto saveGrid(std::size_t, const Track &, std::optional<grid::BeatGrid>) -> std::uint64_t;
     auto submit(Change) -> bool;
+    auto submitAction(CatalogAction kind, std::uint64_t ticket, std::function<Id(Catalog &)>)
+        -> bool;
     auto submitQueue(std::uint64_t ticket, std::function<int(Catalog &)>) -> bool;
     auto add(std::vector<std::string>) -> bool;
     auto addFolder(std::string path) -> bool;

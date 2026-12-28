@@ -84,6 +84,8 @@ struct ColumnStyle
 
 constexpr std::array kColumns{
     ColumnStyle{Column::deck, "#", Sort::added, &BrowserRow::decks, 48},
+    ColumnStyle{Column::historyTime, "Hora", Sort::added, &BrowserRow::when, 82},
+    ColumnStyle{Column::historyDeck, "Deck", Sort::added, &BrowserRow::playedDeck, 48},
     ColumnStyle{Column::title, "Título", Sort::title, &BrowserRow::title, 240},
     ColumnStyle{Column::artist, "Artista", Sort::artist, &BrowserRow::artist, 144},
     ColumnStyle{Column::bpm, "BPM", Sort::bpm, &BrowserRow::bpm, 78},
@@ -141,6 +143,8 @@ BrowserTable::BrowserTable() : table(*this)
         juce::TableHeaderComponent::visible | juce::TableHeaderComponent::sortable;
     for (const auto &column : kColumns)
         table.getHeader().addColumn(tr(column.label), column.id, column.width, 22, -1, flags);
+    table.getHeader().setColumnVisible(historyTime, false);
+    table.getHeader().setColumnVisible(historyDeck, false);
     addAndMakeVisible(table);
 }
 
@@ -178,7 +182,7 @@ BrowserTable::~BrowserTable() { table.setModel(nullptr); }
 void BrowserTable::setSort(library::Sort sort, bool descending, bool manualPlaylist)
 {
     const auto found = std::ranges::find(kColumns, sort, &ColumnStyle::sort);
-    sortColumn = manualPlaylist ? deck : found == kColumns.end() ? 0 : found->id;
+    sortColumn = historyView ? 0 : manualPlaylist ? deck : found == kColumns.end() ? 0 : found->id;
     sortForwards = sortColumn == 0 || !descending;
     table.getHeader().setSortColumnId(sortColumn, sortForwards);
 }
@@ -187,6 +191,12 @@ void BrowserTable::sortOrderChanged(int column, bool forwards)
 {
     // JUCE coalesces header notifications. Ignore a callback which echoes a sort
     // already installed for the current origin.
+    if (historyView)
+    {
+        if (column != 0)
+            table.getHeader().setSortColumnId(0, true);
+        return;
+    }
     if (column == sortColumn && forwards == sortForwards)
         return;
     const auto found = std::ranges::find(kColumns, column, &ColumnStyle::id);
@@ -208,13 +218,24 @@ void BrowserTable::resized()
     table.setHeaderHeight(docked ? (compact ? 22 : wide ? 29 : 25) : kHeaderHeight);
     table.setRowHeight(docked ? (compact ? 27 : wide ? 34 : 30) : (compact ? 33 : wide ? 41 : 37));
     for (const auto &column : kColumns)
-        header.setColumnVisible(column.id,
-                                !column.secondary || wide ||
-                                    (!compact && (column.id == album || column.id == format)));
+        header.setColumnVisible(
+            column.id,
+            (column.id == historyTime || column.id == historyDeck) ? historyView
+            : historyView
+                ? (column.id == deck || column.id == title || column.id == bpm || column.id == key)
+                : !column.secondary || wide ||
+                      (!compact && (column.id == album || column.id == format)));
     header.setColumnWidth(artist, std::clamp(width / 6, 92, 230));
     const auto fixed = header.getTotalWidth() - header.getColumnWidth(title);
     header.setColumnWidth(title, std::max(150, width - fixed));
     table.setMinimumContentWidth(header.getTotalWidth());
+}
+
+void BrowserTable::setHistory(bool enabled)
+{
+    if (enabled == std::exchange(historyView, enabled))
+        return;
+    resized();
 }
 
 void BrowserTable::setDocked(bool enabled)
@@ -342,6 +363,15 @@ void BrowserTable::paintCell(juce::Graphics &graphics, int row, int column, int 
         return;
     const auto &item = rows[static_cast<std::size_t>(row)];
     auto area = juce::Rectangle<int>{0, 0, width, height}.reduced(column == deck ? 3 : 8, 0);
+    if (historyView && (column == deck || column == historyDeck))
+    {
+        const auto badge = column == historyDeck;
+        graphics.setColour(badge ? (item.playedDeck == "A" ? style::kDeckA : style::kDeckB)
+                                 : style::kSecondary);
+        graphics.setFont(badge ? style::font(12.F, true) : style::numberFont(12.F));
+        graphics.drawText(badge ? item.playedDeck : item.decks, area, juce::Justification::centred);
+        return;
+    }
     if (column == deck)
     {
         if (item.decks.isEmpty())
@@ -369,7 +399,8 @@ void BrowserTable::paintCell(juce::Graphics &graphics, int row, int column, int 
                        : column == title || selection                        ? style::kText
                                                                              : style::kSecondary);
     const auto fontSize = static_cast<float>(height >= 34 ? 14 : height >= 30 ? 13 : 12);
-    const auto numeric = column == duration || column == bpm || column == gain;
+    const auto numeric =
+        column == duration || column == bpm || column == gain || column == historyTime;
     graphics.setFont(numeric ? style::numberFont(fontSize)
                              : style::font(fontSize, column == title));
     graphics.drawText(column == title ? displayedTitle(item) : cellValue(item, column), area,

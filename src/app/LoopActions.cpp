@@ -1,5 +1,6 @@
 #include "LiveControls.h"
 #include "Text.h"
+#include "infrastructure/MediaInfo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -100,6 +101,34 @@ void LiveControls::manualLoop(Deck id, const String &name, double position)
     }
     else if (s.loopEnd > s.loopStart)
         s.loop = true;
+}
+
+auto LiveControls::activateNamedLoop(Deck id, std::uint64_t generation, std::size_t slot,
+                                     const io::NamedLoop &expected) -> juce::String
+{
+    auto &d = state(id);
+    const auto track = transport(id);
+    if (!namedLoopTrack(id, generation) || !d.markSource || !d.marksReady || d.namedLoopRequest ||
+        slot >= d.namedLoops.size() || d.namedLoops[slot] != expected ||
+        !tempoDeckReady(id, session.snapshot()) || !session.canSave(id))
+        return tr("La pista o el loop cambió, o hay una orden pendiente.");
+    const auto current = library::inspect(d.markSource->path, false);
+    if (current.status != library::Status::available ||
+        !library::sameSource(current, *d.markSource))
+        return tr("El archivo cambió o no está disponible. Vuelve a cargarlo.");
+    if (track.spinning || d.touch || d.audition || track.rollSlot || d.heldRolls)
+        return tr("Suelta Scratch, Cue y Roll antes de activar un loop guardado.");
+    d.fixedLoopFallback = false;
+    d.manualInterval = true;
+    d.clippedPadBeats.reset();
+    d.sound.loopStart = expected.start;
+    d.sound.loopEnd = expected.end;
+    d.sound.loop = true;
+    apply(id);
+    if (!d.sound.loop)
+        return tr("No se pudo activar ese intervalo.");
+    session.returnToLoop(id);
+    return {};
 }
 
 void LiveControls::loop(Deck id, const String &name, std::optional<double> padBeats)

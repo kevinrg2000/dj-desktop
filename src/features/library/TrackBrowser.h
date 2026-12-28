@@ -59,6 +59,8 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
         favorites,
         upNext,
         issues,
+        history,
+        smart,
         playlist,
         folder,
         heading
@@ -165,6 +167,14 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     [[nodiscard]] auto suggestionNotice(bool compact = false) const -> juce::String;
     void runBrowserAction(int);
     void filterMenu();
+    void editSmartList(bool existing);
+    void eraseSmartList();
+    void updatePreparation();
+    void historyMenu();
+    void toggleHistory();
+    void chooseHistory(library::Id);
+    void confirmHistoryRemoval();
+    [[nodiscard]] auto historyTitle(bool includeLabel) const -> juce::String;
     void genreMenu();
     struct TrackMenuTarget
     {
@@ -240,6 +250,10 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     SearchBox search;
     CabinButton folder, toggle, loadA, loadB, clearSearch, filters, manage, options, locate, append,
         favorite, up, down, previousPage, nextPage, savedSession;
+    SafePointer<juce::DialogWindow> smartDialog;
+    std::uint64_t smartErase{}, historyErase{};
+    library::Id historySelection{}, seenHistorySession{};
+    CabinButton historySelect{""}, historyToggle{""};
     bool ordering{}, docked{}, isExpanded{}, scanning{}, limited{}, unavailable{};
     int pendingRow{-1};
     bool updatingRows{}, wideNotice{};

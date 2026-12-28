@@ -12,6 +12,18 @@ En **Orígenes → A continuación**, el contador incluye las repeticiones. Para
 
 Cerrar y abrir la app conserva el orden. Cargar en A o B deja la canción en la cola. La cola nunca inicia una reproducción por sí sola.
 
+## Historial de sesión
+
+En **Orígenes → Historial**, elige **Activar para esta sesión**. Funciona con pistas guardadas en Biblioteca. Cada deck cuenta diez segundos acumulados de señal de esa carga en el máster. La hora corresponde al primer cuadro que contribuyó a la mezcla. Las pausas, el silencio, la escucha solo por PFL, los pads y la escucha de Compases no cuentan. Repetir un loop no duplica la entrada. Cargar de nuevo una canción permite registrarla otra vez.
+
+Usa el selector para volver a otra sesión, **Detener historial** para dejar de registrar y **Acciones → Borrar este historial…** para eliminar una sesión tras confirmarla. El historial guarda referencias locales, sin grabar el sonido. Al reabrir DJ Desktop verás el historial anterior y el registro estará desactivado. **Última sesión** sigue siendo la opción para recuperar los decks en pausa.
+
+## Listas inteligentes
+
+Abre **Filtros → Nueva lista inteligente…**. Escribe un nombre y combina BPM, tono, género, favoritas y disponibilidad. Por ejemplo, entre 118 y 124 BPM entran ambos límites. A 124,01 la pista queda fuera. Si corriges la rejilla a 123 BPM, aparecerá al actualizar los resultados. Una canción sin tono o sin BPM no cumple una condición que exija ese dato.
+
+Al guardar, busca la lista en Orígenes. Puedes aplicar una búsqueda temporal sin cambiar las reglas. **Filtros → Editar esta lista…** modifica las condiciones. **Borrar esta lista…** pide confirmación y conserva los archivos. Para ordenar a mano, usa una lista normal o **A continuación**.
+
 ## Marcar y guardar
 
 En la tabla temporal, **⌘ + clic** en Mac o **Ctrl + clic** en Windows alterna una marca. **Mayús + clic** añade un rango, **⌘/Ctrl + A** incluye las filas visibles y **Esc** limpia las marcas. El check indica qué se va a guardar. Las marcas se conservan aunque cambies el orden, entres en otra carpeta del mismo lote o apliques un filtro. El cursor de Browse elige una sola canción para Load.
@@ -44,7 +56,7 @@ Para revisar únicamente resultados incompletos, abre **Acciones… → Reanaliz
 
 El analizador v5 revisa una vez los resultados anteriores para recuperar pulsos débiles cuando tres tramos coinciden. Solo completa posiciones ausentes compatibles con el tempo y las marcas conocidas. Mantiene el balance de bandas válido de v4 y los BPM, el tono y la fase válidos desde v3. Los análisis v1 y v2 también reciben la actualización de tempo y tono. Conserva la rejilla manual y los niveles compatibles. Cuando hay silencio, ruido o evidencia ambigua pueden quedar campos vacíos. El resultado se guarda para evitar repetir el cálculo en cada arranque. Puedes reintentarlo desde el menú. La estimación de BPM por sí sola no fija el primer tiempo.
 
-El catálogo usa el esquema 10. La versión 10 reserva la cola de preparación y conserva las listas existentes. El analizador sigue en la versión 9. Guarda las posiciones individuales de los golpes de las pistas con tempo variable. Guarda la marca de protección por archivo y conserva los tres campos de EQ de la versión 7. Las pistas que el sistema identifica como protegidas se muestran con DRM y se excluyen de los reanálisis. Las bases anteriores se migran al abrir. Al migrar desde el esquema 9 se conserva el catálogo anterior en una carpeta privada. Las migraciones de versiones previas utilizan una copia temporal. EstudioCompases y los paquetes anteriores no pueden abrir el esquema 10. Las versiones anteriores no reconocen análisis posteriores a su versión. Si necesitas volver a una versión anterior, conserva antes una copia privada de la carpeta Library con la aplicación cerrada.
+El catálogo usa el esquema 11. Añade listas inteligentes e historial y conserva la cola y las listas anteriores. El analizador sigue en la versión 9. Guarda las posiciones individuales de los golpes de las pistas con tempo variable. Guarda la marca de protección por archivo y conserva los tres campos de EQ de la versión 7. Las pistas que el sistema identifica como protegidas se muestran con DRM y se excluyen de los reanálisis. Las bases anteriores se migran al abrir. Al migrar desde el esquema 10 se conserva el catálogo anterior en una carpeta privada. Las migraciones de versiones previas utilizan una copia temporal. EstudioCompases y los paquetes anteriores no pueden abrir el esquema 10. Las versiones anteriores no reconocen análisis posteriores a su versión. Si necesitas volver a una versión anterior, conserva antes una copia privada de la carpeta Library con la aplicación cerrada.
 
 ## Navegar por ubicaciones
 
@@ -94,13 +106,13 @@ La base pertenece a la cuenta del sistema. En macOS su ubicación base es `~/Lib
 
 ## Privacidad y recuperación
 
-**Filtros → Vaciar biblioteca…** requiere confirmación y elimina las referencias, listas y la sesión guardada. No modifica los originales ni vacía los decks en uso. La memoria de Hot Cues y loops se conserva por separado en `Settings/marks.sqlite3`, incluso si vacías la biblioteca. El catálogo local contiene rutas y títulos y no está cifrado por la aplicación. No lo compartas junto con el código.
+**Filtros → Vaciar biblioteca…** requiere confirmación y elimina las referencias, listas, reglas, cola, historiales y la sesión guardada. No modifica los originales ni vacía los decks en uso. La memoria de Hot Cues y loops se conserva por separado en `Settings/marks.sqlite3`, incluso si vacías la biblioteca. El catálogo local contiene rutas y títulos y no está cifrado por la aplicación. No lo compartas junto con el código.
 
 Si la base está ocupada, cierra la otra operación y vuelve a abrir DJ Desktop cuando termines tu sesión. Si no hay espacio, libera espacio antes de reintentar. Si el catálogo no abre, todavía puedes usar **Carpeta…**. Ante un aviso de migración o corrupción, no borres la base ni la carpeta de respaldo `catalog.sqlite3.before-migration`. Con la aplicación cerrada, conserva una copia privada del directorio completo antes de revisar el problema. La aplicación no reemplaza automáticamente una base dañada.
 
-### Copia automática al actualizar desde el esquema 9
+### Copia automática al actualizar desde el esquema 10
 
-Junto a `catalog.sqlite3` queda `catalog.sqlite3.before-v10/library.sqlite3`. Si el nombre está ocupado se utiliza un sufijo numérico. La copia se crea una vez y contiene el catálogo anterior a la actualización. No se actualiza cuando guardas más pistas. **Vaciar biblioteca no borra ese respaldo privado.** Conserva títulos y rutas de las referencias antiguas. No incluye audio.
+Junto a `catalog.sqlite3` queda `catalog.sqlite3.before-v11/library.sqlite3`. Si el nombre está ocupado se utiliza un sufijo numérico. La copia se crea una vez y contiene el catálogo anterior a la actualización. No se actualiza cuando guardas más pistas. **Vaciar biblioteca no borra ese respaldo privado.** Conserva títulos y rutas de las referencias antiguas. No incluye audio.
 
 Se requiere un volumen con enlaces duros. Si se interrumpe la actualización y queda `catalog.sqlite3.before-migration`, cierra la aplicación y conserva esa carpeta por separado antes de reintentar. No sustituyas el catálogo activo con una copia más antigua.
 
@@ -114,22 +126,22 @@ Un mapa de pulsos dañado queda pendiente de medición al volver a abrir la bibl
 
 ## Copiar la biblioteca o recuperar una copia
 
-En Mac, el paquete Seleccion incluye `dj_catalog_copy` al lado de la aplicación. Esta herramienta de Terminal crea un catálogo independiente dentro de **una carpeta que aún no exista**. Elige un destino privado en un disco local compatible con enlaces duros. El respaldo conserva el esquema 9 o 10 del original.
+En Mac, el paquete MezclaLocal incluye `dj_catalog_copy` al lado de la aplicación. Esta herramienta de Terminal crea un catálogo independiente dentro de **una carpeta que aún no exista**. Elige un destino privado en un disco local compatible con enlaces duros. El respaldo conserva el esquema 9 o 10 del original.
 
 Para guardar el estado de tu biblioteca, ejecuta el siguiente ejemplo desde la raíz del proyecto. Puedes cambiar el nombre de la carpeta de destino en cada ocasión.
 
 ```sh
 base="$HOME/Library/Application Support/DJ Desktop"
-build/package/Seleccion/dj_catalog_copy "$base/Library/catalog.sqlite3" "$base/Respaldo 01"
+build/package/MezclaLocal/dj_catalog_copy "$base/Library/catalog.sqlite3" "$base/Respaldo 01"
 ```
 
 Para recuperar ese respaldo en una carpeta nueva y comprobarlo sin reemplazar la biblioteca activa, usa el mismo programa con el archivo de la copia como origen.
 
 ```sh
-build/package/Seleccion/dj_catalog_copy "$base/Respaldo 01/catalog.sqlite3" "$base/Library recuperada"
+build/package/MezclaLocal/dj_catalog_copy "$base/Respaldo 01/catalog.sqlite3" "$base/Library recuperada"
 ```
 
-Para recuperar el estado anterior a la actualización, puedes usar el archivo `library.sqlite3` de `catalog.sqlite3.before-v10` como origen. El resultado se llama `catalog.sqlite3`. La herramienta comprueba la estructura, las referencias y la integridad de SQLite. No activa la copia por sí sola. Si decides cambiar de biblioteca, cierra DJ Desktop, conserva la carpeta Library actual completa con otro nombre y solo entonces cambia el nombre de la carpeta recuperada a Library. Al abrir, una base antigua se actualizará al esquema actual.
+Para recuperar el estado anterior a la actualización, puedes usar el archivo `library.sqlite3` de `catalog.sqlite3.before-v11` como origen. El resultado se llama `catalog.sqlite3`. La herramienta comprueba la estructura, las referencias y la integridad de SQLite. No activa la copia por sí sola. Si decides cambiar de biblioteca, cierra DJ Desktop, conserva la carpeta Library actual completa con otro nombre y solo entonces cambia el nombre de la carpeta recuperada a Library. Al abrir, una base antigua se actualizará al esquema actual.
 
 Se conservan las referencias, metadatos, análisis, rejillas, listas, favoritas, cola y sesión guardada. No se incluyen archivos de audio, Hot Cues, preferencias, mapas de la consola o proyectos de Compases. Si trasladas la copia a otro Mac, los archivos referenciados deben seguir en las mismas ubicaciones o volver a vincularse. Los títulos y rutas de tu catálogo son privados.
 

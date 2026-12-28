@@ -49,6 +49,21 @@ enum class Deck
 };
 inline constexpr auto kDeckCount = static_cast<std::size_t>(Deck::count);
 
+enum class CrossfaderCurve
+{
+    linear,
+    power,
+    cut
+};
+
+struct HistoryEvent
+{
+    std::uint64_t session{}, loadGeneration{}, firstFrame{};
+    Deck deck{};
+    double sampleRateHz{}; // Rate at first contribution, not at confirmation.
+    double firstSeconds{}; // Elapsed audio time in this session, across rate changes.
+};
+
 enum class PreviewRoute
 {
     headphones,
@@ -82,6 +97,11 @@ struct BeatReference
 };
 using PhaseGrid = std::array<BeatReference, kDeckCount>;
 
+struct LoopBounds
+{
+    double start{}, end{};
+};
+
 struct DeckSnapshot
 {
     State state{State::empty};
@@ -95,6 +115,7 @@ struct DeckSnapshot
     bool playRequested{};           // Includes accepted edits awaiting the next audio block.
     std::uint64_t loadGeneration{}; // Last applied load, zero after unload.
     bool spinning{}, reversing{};
+    std::optional<LoopBounds> confirmedLoop{};
     std::optional<unsigned> rollSlot{}; // The transport cursor always tracks the slip position.
 };
 
@@ -107,6 +128,8 @@ struct Snapshot
     float peakLeft{}, peakRight{}; // Last block after master gain, before clipping.
     std::uint64_t phaseTicket{};
     bool aligned{};
+    CrossfaderCurve crossfaderCurve{CrossfaderCurve::linear};
+    std::uint64_t historySession{};
 };
 
 // One serialized control thread owns all methods except render. Never call control
@@ -153,6 +176,12 @@ class Engine final
     auto returnToLoop(Deck deck) noexcept -> bool;
     auto setLevel(Deck deck, float normalized) noexcept -> bool;
     auto setCrossfader(float normalized) noexcept -> bool;
+    auto setCrossfaderCurve(CrossfaderCurve curve) noexcept -> bool;
+    // Use a fresh nonzero id for each opt-in. Zero stops at a block boundary.
+    // Drain even after stop, before releasing the matching load identities.
+    void setHistorySession(std::uint64_t id) noexcept;
+    auto popHistory(HistoryEvent &event) noexcept -> bool;
+    [[nodiscard]] auto historyOverflowed() const noexcept -> bool;
     auto setPerformance(Deck deck, const Performance &settings) noexcept -> bool;
     // Zero length stops the slot. Use repeat on both edges of a held pad so
     // the release remains available even when the ordinary command ring is full.

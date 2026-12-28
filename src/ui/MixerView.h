@@ -41,7 +41,24 @@ class MixerView final : public juce::Component
 
     Channel channelA, channelB;
     juce::Label endpointA, endpointB;
-    CabinSlider crossfader;
+    class Crossfader final : public CabinSlider
+    {
+      public:
+        using CabinSlider::CabinSlider;
+        void mouseDown(const juce::MouseEvent &) override;
+        void mouseUp(const juce::MouseEvent &) override;
+        void mouseDrag(const juce::MouseEvent &) override;
+        void mouseDoubleClick(const juce::MouseEvent &) override;
+        auto keyPressed(const juce::KeyPress &) -> bool override;
+        std::function<void()> onMenu;
+
+      private:
+        bool menuGesture{};
+    };
+    void selectCurve();
+    void describeCurve(audio::CrossfaderCurve);
+    Crossfader crossfader;
+    audio::CrossfaderCurve curve{audio::CrossfaderCurve::linear};
     juce::Rectangle<int> crossBounds;
     int headingBottom{};
     bool draggingCrossfader{};

@@ -118,6 +118,8 @@ MixerView::MixerView(app::LiveControls &controls)
         addAndMakeVisible(button);
     }
     crossfader.setComponentID("crossfader");
+    crossfader.onMenu = [this] { selectCurve(); };
+    describeCurve(curve);
     crossfader.setRange(0.0, 1.0, 0.005);
     crossfader.setValue(0.5, juce::dontSendNotification);
     crossfader.textFromValueFunction = formatCrossfader;
@@ -166,6 +168,8 @@ void MixerView::show(const audio::Snapshot &snapshot)
     repaint(meterArea);
     channelA.show(snapshot.decks[0].level);
     channelB.show(snapshot.decks[1].level);
+    if (snapshot.crossfaderCurve != curve)
+        describeCurve(snapshot.crossfaderCurve);
     if (!draggingCrossfader)
         crossfader.setValue(static_cast<double>(snapshot.crossfader), juce::dontSendNotification);
 }

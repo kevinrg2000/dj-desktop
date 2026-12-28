@@ -10,81 +10,9 @@ namespace
 {
 namespace sql = library::sql;
 
-constexpr std::int64_t kApplicationId = 0x444a544d;
-constexpr std::int64_t kSchemaVersion = 2;
 constexpr auto kLoopBit = 1U << TrackMarks::kCueCount;
-constexpr auto kEditMask = (kLoopBit << 1U) - 1U;
-
-auto integer(sqlite3 *db, const char *query) -> std::int64_t
-{
-    sql::Statement row(db, query);
-    if (!row.step())
-        throw std::runtime_error("No se pudo comprobar el formato de las marcas.");
-    return row.integer(0);
-}
-
-auto schemaVersion(sqlite3 *db) -> std::int64_t
-{
-    sql::Statement row(db, "SELECT application_id,user_version FROM pragma_application_id(),"
-                           "pragma_user_version()");
-    if (!row.step())
-        throw std::runtime_error("No se pudo comprobar el formato de las marcas.");
-    const auto application = row.integer(0);
-    const auto version = row.integer(1);
-    if (application == kApplicationId && (version == 1 || version == kSchemaVersion))
-        return version;
-    if (application != 0 || version != 0)
-        throw std::runtime_error("Formato de marcas incompatible.");
-    return 0;
-}
-
-void createSchema(sqlite3 *db)
-{
-    if (schemaVersion(db) == kSchemaVersion)
-        return;
-    sql::Transaction write(db);
-    const auto version = schemaVersion(db);
-    if (version == 0)
-    {
-        if (integer(db, "SELECT count(*) FROM sqlite_schema") != 0)
-            throw std::runtime_error("El archivo contiene datos de otra aplicación.");
-        sql::execute(db, R"SQL(
-            CREATE TABLE track_marks(
-                identity TEXT NOT NULL CHECK(length(identity)>0),
-                size INTEGER NOT NULL CHECK(size>=0),
-                modified INTEGER NOT NULL,
-                cue0 REAL, cue1 REAL, cue2 REAL, cue3 REAL,
-                cue4 REAL, cue5 REAL, cue6 REAL, cue7 REAL,
-                loop_start REAL, loop_end REAL,
-                PRIMARY KEY(identity,size,modified),
-                CHECK((loop_start IS NULL AND loop_end IS NULL) OR
-                    (loop_start IS NOT NULL AND loop_end IS NOT NULL AND loop_end>loop_start))
-            ) STRICT, WITHOUT ROWID;
-            PRAGMA application_id=0x444a544d;
-            PRAGMA user_version=2;
-        )SQL");
-    }
-    else if (version == 1)
-        sql::execute(db, R"SQL(
-            ALTER TABLE track_marks ADD COLUMN cue4 REAL;
-            ALTER TABLE track_marks ADD COLUMN cue5 REAL;
-            ALTER TABLE track_marks ADD COLUMN cue6 REAL;
-            ALTER TABLE track_marks ADD COLUMN cue7 REAL;
-            PRAGMA user_version=2;
-        )SQL");
-    write.commit();
-}
-
-auto openMemory(const std::filesystem::path &database) -> sql::Connection
-{
-    if (database.empty())
-        throw std::invalid_argument("Falta la ubicación del archivo de marcas.");
-    if (database.has_parent_path())
-        std::filesystem::create_directories(database.parent_path());
-    auto connection = sql::open(database);
-    createSchema(connection.get());
-    return connection;
-}
+constexpr auto kEditMask = (TrackMarks::namedLoopBit(TrackMarks::kNamedLoopCount - 1) << 1U) - 1U;
+static_assert(TrackMarks::kNamedLoopCount == 4);
 
 auto validSource(const library::Track &track, double duration) -> bool
 {
@@ -93,17 +21,36 @@ auto validSource(const library::Track &track, double duration) -> bool
            std::isfinite(duration * track.rate);
 }
 
+auto inRange(double value, double duration) -> bool
+{
+    return std::isfinite(value) && value >= 0. && value <= duration;
+}
+
+auto validNamed(const NamedLoop &loop, double rate, double duration) -> bool
+{
+    const auto start = loop.start * rate;
+    const auto end = loop.end * rate;
+    return !loop.name.empty() && loop.name.size() <= 120 &&
+           loop.name.find_first_not_of(' ') != std::string::npos &&
+           std::ranges::none_of(loop.name, [](unsigned char c) { return c < 32U || c == 127U; }) &&
+           inRange(loop.start, duration) && inRange(loop.end, duration) &&
+           std::ceil(end) > std::ceil(start) && std::round(end) > std::round(start);
+}
+
 auto validMarks(const TrackMarks &marks, double rate, double duration) -> bool
 {
-    const auto inRange = [duration](double value)
-    { return std::isfinite(value) && value >= 0. && value <= duration; };
-    if (!std::ranges::all_of(marks.cues, [&](const auto &cue) { return !cue || inRange(*cue); }))
+    if (!std::ranges::all_of(marks.cues, [duration](const auto &cue)
+                             { return !cue || inRange(*cue, duration); }))
         return false;
-    if (!marks.loop)
-        return true;
-    const auto [start, end] = *marks.loop;
-    // Match the engine's conversion from source seconds to frame indices.
-    return inRange(start) && inRange(end) && std::round(end * rate) > std::round(start * rate);
+    if (marks.loop)
+    {
+        const auto [start, end] = *marks.loop;
+        if (!inRange(start, duration) || !inRange(end, duration) ||
+            std::round(end * rate) <= std::round(start * rate))
+            return false;
+    }
+    return std::ranges::all_of(marks.named, [rate, duration](const auto &loop)
+                               { return !loop || validNamed(*loop, rate, duration); });
 }
 
 void bindSource(sql::Statement &statement, const library::Track &track)
@@ -130,30 +77,92 @@ auto position(const sql::Statement &statement, int index) -> std::optional<doubl
         throw std::runtime_error("Una posición guardada no es numérica.");
     return statement.real(index);
 }
+void readNamed(sqlite3 *db, const library::Track &track, TrackMarks &marks)
+{
+    sql::Statement rows(db, "SELECT slot,name,start,end FROM named_loops "
+                            "WHERE identity=?1 AND size=?2 AND modified=?3");
+    bindSource(rows, track);
+    while (rows.step())
+    {
+        const auto slot = rows.integer(0);
+        if (slot < 0 || slot >= static_cast<std::int64_t>(marks.named.size()))
+            throw std::runtime_error("Una ranura de loop no es válida.");
+        marks.named[static_cast<std::size_t>(slot)] =
+            NamedLoop{rows.text(1), rows.real(2), rows.real(3)};
+    }
+}
+
+void writeNamed(sqlite3 *db, const library::Track &track, const TrackMarks &marks)
+{
+    sql::Statement remove(db,
+                          "DELETE FROM named_loops WHERE identity=?1 AND size=?2 AND modified=?3");
+    bindSource(remove, track);
+    remove.finish();
+    sql::Statement row(db, "INSERT INTO named_loops(identity,size,modified,slot,name,start,end) "
+                           "VALUES(?1,?2,?3,?4,?5,?6,?7)");
+    for (std::size_t slot = 0; slot < marks.named.size(); ++slot)
+    {
+        if (!marks.named[slot])
+            continue;
+        const auto &loop = *marks.named[slot];
+        bindSource(row, track);
+        row.bind(4, static_cast<std::int64_t>(slot));
+        row.bind(5, loop.name);
+        row.bind(6, loop.start);
+        row.bind(7, loop.end);
+        row.finish();
+        row.reset();
+    }
+}
+
+void mergeMarks(TrackMarks &marks, TrackMarks edits, unsigned dirty)
+{
+    for (std::size_t i = 0; i < marks.cues.size(); ++i)
+        // A press before the first read finishes must not overwrite an existing cue.
+        // Explicit Shift deletion still wins.
+        if ((dirty & (1U << i)) && (!marks.cues[i] || !edits.cues[i]))
+            marks.cues[i] = edits.cues[i];
+    if (dirty & kLoopBit)
+        marks.loop = edits.loop;
+    for (std::size_t i = 0; i < marks.named.size(); ++i)
+        if (dirty & TrackMarks::namedLoopBit(i))
+            marks.named[i] = std::move(edits.named[i]);
+}
 } // namespace
 
 TrackMemory::TrackMemory(const std::filesystem::path &database) : db(openMemory(database)) {}
 
 auto TrackMemory::read(const library::Track &track, double duration) -> TrackMarks
 {
+    sql::Transaction snapshot(db.get(), false);
+    auto marks = readMarks(track, duration);
+    snapshot.commit();
+    return marks;
+}
+
+auto TrackMemory::readMarks(const library::Track &track, double duration) -> TrackMarks
+{
     if (!validSource(track, duration))
         return {};
+    TrackMarks marks;
     sql::Statement row(db.get(),
                        "SELECT cue0,cue1,cue2,cue3,cue4,cue5,cue6,cue7,loop_start,loop_end "
                        "FROM track_marks WHERE identity=?1 AND size=?2 AND modified=?3");
     bindSource(row, track);
-    if (!row.step())
-        return {};
-
-    TrackMarks marks;
-    for (std::size_t i = 0; i < marks.cues.size(); ++i)
-        marks.cues[i] = position(row, static_cast<int>(i));
-    constexpr auto kLoopColumn = static_cast<int>(TrackMarks::kCueCount);
-    const auto start = position(row, kLoopColumn);
-    const auto end = position(row, kLoopColumn + 1);
-    if (start && end)
-        marks.loop.emplace(*start, *end);
-    if (start.has_value() != end.has_value() || !validMarks(marks, track.rate, duration))
+    if (row.step())
+    {
+        for (std::size_t i = 0; i < marks.cues.size(); ++i)
+            marks.cues[i] = position(row, static_cast<int>(i));
+        constexpr auto kLoopColumn = static_cast<int>(TrackMarks::kCueCount);
+        const auto start = position(row, kLoopColumn);
+        const auto end = position(row, kLoopColumn + 1);
+        if (start.has_value() != end.has_value())
+            throw std::runtime_error("Las marcas guardadas no coinciden con la pista.");
+        if (start)
+            marks.loop.emplace(*start, *end);
+    }
+    readNamed(db.get(), track, marks);
+    if (!validMarks(marks, track.rate, duration))
         throw std::runtime_error("Las marcas guardadas no coinciden con la pista.");
     return marks;
 }
@@ -162,7 +171,32 @@ void TrackMemory::save(const library::Track &track, double duration, const Track
 {
     if (!validSource(track, duration) || !validMarks(marks, track.rate, duration))
         throw std::invalid_argument("Comprueba la pista y las posiciones de las marcas.");
-    if (marks == TrackMarks{})
+    sql::Transaction write(db.get());
+    writeMarks(track, marks);
+    write.commit();
+}
+
+auto TrackMemory::edit(const library::Track &track, double duration, const TrackMarks &edits,
+                       unsigned dirty) -> TrackMarks
+{
+    sql::Transaction write(db.get(), dirty != 0);
+    auto marks = readMarks(track, duration);
+    if (dirty)
+    {
+        mergeMarks(marks, edits, dirty);
+        if (!validSource(track, duration) || !validMarks(marks, track.rate, duration))
+            throw std::invalid_argument("Comprueba la pista y las posiciones de las marcas.");
+        writeMarks(track, marks);
+    }
+    write.commit();
+    return marks;
+}
+
+void TrackMemory::writeMarks(const library::Track &track, const TrackMarks &marks)
+{
+    writeNamed(db.get(), track, marks);
+    if (!marks.loop &&
+        std::ranges::none_of(marks.cues, [](const auto &cue) { return cue.has_value(); }))
     {
         sql::Statement remove(
             db.get(), "DELETE FROM track_marks WHERE identity=?1 AND size=?2 AND modified=?3");
@@ -212,7 +246,7 @@ auto MarkQueue::submit(std::shared_ptr<const library::Track> source, double dura
     const std::scoped_lock lock(mutex);
     if (!source || (dirty & ~kEditMask) != 0 || sent - taken == jobs.size() || closing)
         return 0;
-    jobs[sent % jobs.size()] = {std::move(source), duration, marks, dirty};
+    jobs[sent % jobs.size()] = {std::move(source), duration, std::move(marks), dirty};
     ready.notify_one();
     return ++sent;
 }
@@ -221,7 +255,7 @@ auto MarkQueue::poll() -> std::optional<Result>
     const std::scoped_lock lock(mutex);
     if (taken == finished)
         return {};
-    return results[taken++ % results.size()];
+    return std::move(results[taken++ % results.size()]);
 }
 
 void MarkQueue::run()
@@ -240,18 +274,8 @@ void MarkQueue::run()
         {
             if (!db)
                 db.emplace(file);
-            const auto &track = *request.source;
-            auto &marks = result.marks;
-            marks = db->read(track, request.duration);
-            for (std::size_t i = 0; i < marks.cues.size(); ++i)
-                // A press before the first read finishes must not overwrite
-                // an existing cue. Explicit Shift deletion still wins.
-                if ((request.dirty & (1U << i)) && (!marks.cues[i] || !request.marks.cues[i]))
-                    marks.cues[i] = request.marks.cues[i];
-            if (request.dirty & kLoopBit)
-                marks.loop = request.marks.loop;
-            if (request.dirty)
-                db->save(track, request.duration, marks);
+            result.marks =
+                db->edit(*request.source, request.duration, request.marks, request.dirty);
             result.success = true;
         }
         catch (const std::exception &)
@@ -259,7 +283,7 @@ void MarkQueue::run()
             result.success = false;
         }
         lock.lock();
-        results[finished++ % results.size()] = result;
+        results[finished++ % results.size()] = std::move(result);
     }
 }
 } // namespace dj::io

@@ -84,6 +84,9 @@ void selectSavedFolder(Rig &rig, juce::ListBox &sources, juce::TableListBox &tab
     rig.browser.browse(1);
     check(selected().startsWith("Por revisar"), "issues follow the queue");
     rig.browser.browse(1);
+    check(selected().startsWith("Historial") && !rig.browser.library().activeHistory(),
+          "history follows issues and browsing never opts in");
+    rig.browser.browse(1);
     check(selected().startsWith(juce::String::fromUTF8("Preparación")),
           "dial skips playlist heading");
     rig.browser.browse(1);
@@ -131,7 +134,7 @@ void checkSavedFolderFlow(Rig &rig, juce::ListBox &sources, juce::TableListBox &
     check(table.getSelectedRow() == 1,
           "saved folder stays in tracks after reversing past row zero");
     rig.browser.pressBrowse(true);
-    rig.browser.browse(-5);
+    rig.browser.browse(-6);
     check(sources.getListBoxModel()->getNameForRow(sources.getSelectedRow()).startsWith("Todas"),
           "explicit source selection reaches catalog without filesystem ascent");
     const auto catalogRow = sources.getSelectedRow();
@@ -249,7 +252,7 @@ void checkSourceDial()
         {
             return rig.browser.library().ready &&
                    table->getTableListBoxModel()->getNumRows() == 1 &&
-                   sources->getListBoxModel()->getNumRows() == 8 &&
+                   sources->getListBoxModel()->getNumRows() == 9 &&
                    sources->getListBoxModel()->getNameForRow(2).startsWith(
                        juce::String::fromUTF8("A continuación"));
         },

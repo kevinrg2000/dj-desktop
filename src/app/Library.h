@@ -53,6 +53,15 @@ class Library final
     [[nodiscard]] auto queueEditing() const -> bool { return queueTicket != 0; }
     QueueReceipt queueReceipt;
     juce::String queueMessage;
+    void startHistory();
+    void stopHistory();
+    auto eraseHistory(Id session) -> std::uint64_t;
+    [[nodiscard]] auto activeHistory() const -> Id { return historyId; }
+    [[nodiscard]] auto startingHistory() const -> bool { return historyOpening != 0; }
+    auto countSmart(SmartRule) -> std::uint64_t;
+    auto saveSmart(Id id, juce::String name, SmartRule) -> std::uint64_t;
+    auto eraseSmart(Id id) -> std::uint64_t;
+    [[nodiscard]] auto receipt(CatalogAction) const -> ActionReceipt;
     void move(Id item, int delta);
     void drop(Id item);
     void beginSessionReview();
@@ -80,6 +89,31 @@ class Library final
     void validateSuggestion();
     auto commitQueue(std::function<int(Catalog &)>) -> std::uint64_t;
     void receiveQueue(const QueueReceipt &);
+    struct HistoryLoad
+    {
+        std::uint64_t generation{};
+        std::shared_ptr<const Track> track;
+    };
+    struct HistoryCandidate
+    {
+        Id playedAt{};
+        int deck{};
+        std::shared_ptr<const Track> track;
+    };
+    Id historyId{}, historyOrigin{};
+    std::uint64_t historyOpening{}, historyWriting{}, historyFailure{};
+    std::array<HistoryLoad, 2> historyLoads;
+    std::array<std::uint64_t, 2> historyLast{};
+    std::vector<HistoryCandidate> historyPending;
+    auto sessionForHistory() -> app::Session &;
+    void updateHistory(const app::ViewState &);
+    void historyError();
+    void clearHistoryState();
+    void drainHistory(const app::ViewState *);
+    void writeHistory(bool flush = false);
+    ActionReceipts actions{};
+    std::uint64_t nextAction{};
+    auto submitAction(CatalogAction, std::function<Id(Catalog &)>) -> std::uint64_t;
     auto worker() -> CatalogWorker &;
     void onImport(bool accepted);
     struct Impl;

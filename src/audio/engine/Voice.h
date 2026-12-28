@@ -135,6 +135,9 @@ class Voice
         result.loadGeneration = loadGeneration;
         result.spinning = spinRemaining > 0;
         result.reversing = reversing;
+        if (track && loopEnd > loopBegin)
+            result.confirmedLoop =
+                LoopBounds{loopBegin / track->sampleRateHz, loopEnd / track->sampleRateHz};
         result.rollSlot = roll.slot;
         return result;
     }
@@ -166,12 +169,23 @@ class Voice
     void releaseSample(unsigned slot) noexcept { sampler.release(slot, fadeFrames); }
     void stopStoredPads() noexcept { sampler.stopStoredPads(); }
 
-    auto next() noexcept -> Stereo
+    struct Frame
     {
-        const auto sample = state == State::playing ? advance() : transition.next({});
+        Stereo output, transport;
+    };
+
+    auto generation() const noexcept -> std::uint64_t { return loadGeneration; }
+
+    auto next() noexcept -> Frame
+    {
+        const auto playing = state == State::playing;
+        const auto sample = playing ? advance() : transition.next({});
         if (roll.slot)
             advanceRoll();
-        return scaled(sampler.addTo(sample, fadeFrames), filterOutput.next());
+        const auto gain = filterOutput.next();
+        // A pad or the tail of a pause must not credit a silent library track.
+        return {scaled(sampler.addTo(sample, fadeFrames), gain),
+                playing ? scaled(sample, gain) : Stereo{}};
     }
 
     Ramp level{1.0F};

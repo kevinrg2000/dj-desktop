@@ -8,7 +8,7 @@ Esta actualización del 27 de diciembre de 2026 contrasta el código y las prueb
 |---|---|---|
 | Ecualización | Clásico y Adaptativo con tres bandas y corrección por pista | Comparar percepción a igual nivel |
 | Sync y fase | Sync puntual con pulsos medidos y ajuste al tempo más cercano a mitad, igual o doble | Seguimiento continuo y control de deriva |
-| Hot Cues y loops | Ocho marcas y un loop guardado por pista. Auto Loop respeta los pulsos medidos y el punto de entrada | Varios loops nombrados |
+| Hot Cues y loops | Ocho marcas, último loop y [cuatro loops con nombre](USO.md#mis-loops) por pista. Auto Loop respeta los pulsos medidos y el punto de entrada | Revisar la recuperación con el controlador físico |
 | Rejilla y primer golpe | Pulsos de tempo variable, rejilla manual y recuperación de mapas dañados | Correcciones por secciones y referencia musical anotada |
 | Próxima canción | [Tres opciones por tempo y tonalidad](BIBLIOTECA.md#sugerir-la-siguiente-pista) en el filtro actual, sin carga automática | Valorar la energía de las pistas |
 | Grabar por compases | Captura con inicio manual en A, B o máster | Capturar a partir del siguiente «1» confirmado |
@@ -18,10 +18,10 @@ Esta actualización del 27 de diciembre de 2026 contrasta el código y las prueb
 | Mezcla armónica | Tonalidad, sugerencias y [bloqueo de tono con protección de golpes aislados](#medición-de-key-lock) | Comprobar la calidad percibida y evaluar la transposición |
 | Sampler | Ocho pads por deck. [Montajes de Compases persistentes](COMPASES.md#guardar-un-montaje-en-sampler) | Varios bancos y nivel por muestra |
 | Efectos | Selección de efecto, duración y Wet/Dry | Encadenamiento y memorias. Escucha de Echo y Reverb |
-| Crossfader | Mezcla y cortes momentáneos por pads | Curvas configurables |
-| Cola e historial | [A continuación](BIBLIOTECA.md#la-cola-a-continuación) permite preparar, repetir, mover y quitar canciones en Biblioteca | Historial de sesión |
+| Crossfader | [Lineal, Potencia constante y Corte](USO.md#curva-del-crossfader), además de cortes por pads | Probar con la consola física |
+| Cola e historial | [A continuación](BIBLIOTECA.md#la-cola-a-continuación) y [registro opcional tras diez segundos en máster](BIBLIOTECA.md#historial-de-sesión) | Verificar con dos salidas físicas |
 | Automix | Pendiente | Transición manualmente interrumpible y sin arranque involuntario |
-| Listas inteligentes | Listas manuales, favoritas, orden y búsqueda | Guardar condiciones dinámicas |
+| Listas inteligentes | [Reglas persistentes](BIBLIOTECA.md#listas-inteligentes) por BPM, tono, género, favoritas y disponibilidad | Medir en catálogos grandes |
 | Stems | Pendiente | Evaluar calidad, coste y licencia sin descargar modelos |
 | Copias y traslado | Copia previa a la actualización y [copia y recuperación del catálogo](BIBLIOTECA.md) en una carpeta nueva | Preferencias, marcas y proyectos por separado |
 | Audio y preescucha | Rutas de máster y PFL separadas, memoria del dispositivo y par | Verificar con salidas físicas y desconexión |

@@ -145,6 +145,10 @@ class Session final
     auto stopRoll(audio::Deck deck) -> bool;
     void returnToLoop(audio::Deck deck);
     void setLevel(audio::Deck deck, float level);
+    void setCrossfaderCurve(audio::CrossfaderCurve);
+    void setHistorySession(std::uint64_t id);
+    auto popHistory(audio::HistoryEvent &) -> bool;
+    [[nodiscard]] auto historyOverflowed() const -> bool;
     void setCrossfader(float position);
     auto performance(audio::Deck, const audio::Performance &) -> bool;
     auto snapshot() const -> audio::Snapshot;

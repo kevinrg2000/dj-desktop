@@ -1,4 +1,5 @@
 #include "infrastructure/catalog/Catalog.h"
+#include "infrastructure/catalog/CatalogQuery.h"
 #include "infrastructure/catalog/CatalogSearch.h"
 
 #include <algorithm>
@@ -65,6 +66,8 @@ void bindTrack(sql::Statement &statement, const Track &track)
 
 auto orderBy(const Query &query) -> std::string
 {
+    if (query.history > 0)
+        return " ORDER BY h.played_at,h.id";
     if (query.playlist > 0 && !query.playlistSort)
         return query.descending ? " ORDER BY i.position DESC" : " ORDER BY i.position";
     if (query.sort == Sort::added)
@@ -75,9 +78,7 @@ auto orderBy(const Query &query) -> std::string
         "nullif(t.artist_key,'')",
         "nullif(t.seconds,0)",
         {}, // Added date has reversed default ordering.
-        "coalesce(CASE WHEN t.status=1 AND (g.first_frame IS NULL OR "
-        "(g.first_frame>=0 AND g.first_frame<round(t.seconds*t.rate))) THEN g.bpm100 END,"
-        "nullif(a.bpm100,0))",
+        catalogQuery::kBpm,
         "nullif(a.key_index,-1)",
         "a.gain_db",
         "nullif(t.album,'') COLLATE NOCASE",
@@ -100,7 +101,15 @@ auto filter(const Query &query, bool matchesText) -> std::string
     std::string clause;
     if (query.playlist > 0)
         clause += " JOIN playlist_items i ON i.track=t.id";
+    if (query.history > 0)
+        clause += " JOIN history_items h ON h.track=t.id";
+    if (query.smartList > 0)
+        clause += " JOIN smart_lists s ON s.id=?";
     clause += " WHERE 1";
+    if (query.smartList > 0)
+        clause += catalogQuery::smartCondition();
+    if (query.history > 0)
+        clause += " AND h.session=?";
     if (query.playlist > 0)
         clause += " AND i.playlist=?";
     if (!query.folder.empty())
@@ -122,6 +131,10 @@ auto bindFilter(sql::Statement &statement, const Query &query,
                 const std::optional<std::string> &matches) -> int
 {
     int parameter = 1;
+    if (query.smartList > 0)
+        statement.bind(parameter++, query.smartList);
+    if (query.history > 0)
+        statement.bind(parameter++, query.history);
     if (query.playlist > 0)
         statement.bind(parameter++, query.playlist);
     if (!query.folder.empty())
@@ -136,7 +149,7 @@ auto bindFilter(sql::Statement &statement, const Query &query,
 auto anchorOffset(sqlite3 *db, const Query &query, const std::string &from,
                   const std::string &order, const std::optional<std::string> &matches) -> int
 {
-    const auto key = query.playlist > 0 ? "i.id" : "t.id";
+    const auto key = query.history > 0 ? "h.id" : query.playlist > 0 ? "i.id" : "t.id";
     sql::Statement position(db, std::string("SELECT page_start FROM (SELECT ") + key +
                                     " AS anchor_id, (row_number() OVER (" + order + ")-1)/" +
                                     std::to_string(kPageSize) + "*" + std::to_string(kPageSize) +
@@ -201,7 +214,7 @@ auto Catalog::readTrack(sql::Statement &row) -> Track
 
 auto Catalog::page(const Query &query) -> Page
 {
-    if (query.folderPreview && query.folder.empty())
+    if (query.folderPreview && query.folder.empty() && query.smartList == 0 && query.history == 0)
     {
         Page selected;
         sql::Transaction snapshot(db.get(), false);
@@ -220,20 +233,21 @@ auto Catalog::page(const Query &query) -> Page
         return result;
     sql::Transaction snapshot(db.get(), false);
     const auto constraints = filter(query, matches.has_value());
-    sql::Statement count(db.get(), "SELECT count(*) FROM tracks t" + constraints);
+    const auto from = std::string(" FROM tracks t") + kGridJoin + analysisJoin() + constraints;
+    const auto countFrom = query.smartList > 0 ? from : " FROM tracks t" + constraints;
+    sql::Statement count(db.get(), "SELECT count(*)" + countFrom);
     bindFilter(count, query, matches);
     if (count.step())
         result.total = static_cast<int>(count.integer(0));
-    const auto item = query.playlist > 0 ? ",i.id" : ",0";
-    const bool preview = query.folderPreview && !query.folder.empty() && query.playlist == 0;
+    const auto item = query.history > 0 ? ",h.id" : query.playlist > 0 ? ",i.id" : ",0";
+    const auto occurrence = query.history > 0 ? ",h.played_at,h.deck" : "";
+    const bool preview = query.folderPreview && !query.folder.empty() && query.playlist == 0 &&
+                         query.smartList == 0 && query.history == 0;
     const auto order = preview ? " ORDER BY t.path" : orderBy(query);
-    const auto from = " FROM tracks t LEFT JOIN beat_grid g "
-                      "ON g.track=t.id AND g.revision=t.revision AND g.rate=t.rate" +
-                      analysisJoin() + constraints;
     if (query.anchor > 0 && result.total > kPageSize && !preview)
         result.offset = anchorOffset(db.get(), query, from, order, matches);
     sql::Statement select(db.get(), std::string("SELECT ") + kTrackColumns + item +
-                                        ",g.bpm100,g.first_frame" + from + order +
+                                        ",g.bpm100,g.first_frame" + occurrence + from + order +
                                         " LIMIT ? OFFSET ?");
     const auto parameter = bindFilter(select, query, matches);
     select.bind(parameter, static_cast<Id>(preview ? 4096 : kPageSize));
@@ -243,6 +257,11 @@ auto Catalog::page(const Query &query) -> Page
         auto track = readTrack(select);
         track.item = select.integer(kTrackColumnCount);
         readGrid(select, track, kTrackColumnCount + 1);
+        if (query.history > 0)
+        {
+            track.playedAt = select.integer(kTrackColumnCount + 3);
+            track.playedDeck = static_cast<int>(select.integer(kTrackColumnCount + 4));
+        }
         result.rows.push_back(std::move(track));
     }
     snapshot.commit();
@@ -272,6 +291,8 @@ auto Catalog::sources() -> Sources
     result.lists = playlists();
     result.upNext = upNext();
     result.saved = memory();
+    result.smartLists = smartLists();
+    result.history = historySessions();
     snapshot.commit();
     return result;
 }
@@ -442,7 +463,8 @@ void Catalog::clear()
 {
     sql::Transaction write(db.get());
     sql::execute(db.get(), "DELETE FROM track_search; DELETE FROM playlists WHERE name_key<>''; "
-                           "DELETE FROM tracks;");
+                           "DELETE FROM tracks; DELETE FROM history_sessions; "
+                           "DELETE FROM smart_lists;");
     write.commit();
 }
 } // namespace dj::library
