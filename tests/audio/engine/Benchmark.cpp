@@ -53,14 +53,18 @@ enum class Mode
 {
     silence,
     keyLock,
+    roll,
     loop
 };
 
 auto prepare(Engine &engine, double rate, Mode mode) -> bool
 {
     const bool keyLock = mode != Mode::silence;
-    if (!engine.load(Deck::a, diagnosticTrack(44100, keyLock)) ||
-        !engine.load(Deck::b, diagnosticTrack(48000, keyLock)) || !engine.prepare(rate))
+    dj::audio::LoadOptions options;
+    if (mode == Mode::roll)
+        options.generation = 1;
+    if (!engine.load(Deck::a, diagnosticTrack(44100, keyLock), options) ||
+        !engine.load(Deck::b, diagnosticTrack(48000, keyLock), options) || !engine.prepare(rate))
         return false;
     if (keyLock)
     {
@@ -104,6 +108,9 @@ auto measure(double rate, int frames, bool recording, Mode mode) -> bool
     std::array<double, kBlocks> times{};
     for (std::size_t block = 0; block < kWarmup; ++block)
         engine.render(left.data(), right.data(), frames);
+    if (mode == Mode::roll && (!engine.startRoll(Deck::a, 1, 0, dj::grid::BeatGrid{12000}) ||
+                               !engine.startRoll(Deck::b, 1, 7, dj::grid::BeatGrid{12000})))
+        return false;
     auto &tap = engine.recorder();
     if (recording && !tap.start(1, rate))
         return false;
@@ -121,6 +128,9 @@ auto measure(double rate, int frames, bool recording, Mode mode) -> bool
         snapshot.decks[0].state != State::playing || snapshot.decks[1].state != State::playing)
         return false;
 
+    if (mode == Mode::roll &&
+        (snapshot.decks[0].rollSlot != 0U || snapshot.decks[1].rollSlot != 7U))
+        return false;
     if (!validPosition(snapshot, rate, mode))
         return false;
     if (recording)
@@ -152,12 +162,16 @@ auto main(int argc, char **argv) -> int
         mode = Mode::keyLock;
     else if (argc == 2 && std::string_view(argv[1]) == "--key-loop")
         mode = Mode::loop;
+    else if (argc == 2 && std::string_view(argv[1]) == "--roll")
+        mode = Mode::roll;
     else if (argc != 1)
         return EXIT_FAILURE;
     std::cout << "ring_bytes=" << sizeof(dj::audio::detail::MasterQueue)
               << " block_bytes=" << sizeof(dj::audio::MasterBlock)
               << " control_bytes=" << sizeof(dj::audio::MasterRecorder) << '\n';
     const bool keyLock = mode != Mode::silence;
+    if (mode == Mode::roll)
+        std::cout << "Roll 1/32 and 4 beats at 120 BPM. ";
     if (mode == Mode::loop)
         std::cout << "Loops 12.5 ms / 100 ms. ";
     std::cout << (keyLock ? "Offline Key Lock render, two decks, diagnostic data, 0.84x / 1.16x.\n"

@@ -55,33 +55,6 @@ void click(juce::Component &parent, const char *id)
     button.onClick();
 }
 
-struct Drag
-{
-    juce::Component &target;
-    const juce::Time time = juce::Time::getCurrentTime();
-    const juce::Point<float> start = target.getLocalBounds().getCentre().toFloat();
-
-    [[nodiscard]] auto event(float dx, bool down) const -> juce::MouseEvent
-    {
-        const auto modifiers = down ? juce::ModifierKeys::leftButtonModifier : 0;
-        return {juce::Desktop::getInstance().getMainMouseSource(),
-                start.translated(dx, 0.0F),
-                juce::ModifierKeys{modifiers},
-                0,
-                0,
-                0,
-                0,
-                0,
-                &target,
-                &target,
-                time,
-                start,
-                time,
-                1,
-                dx != 0.0F};
-    }
-};
-
 struct Rig
 {
     std::unique_ptr<audio::test::TestBackend> backend =

@@ -75,6 +75,10 @@ Si la velocidad cambia, el analizador puede guardar una secuencia de posiciones 
 
 ### Sugerir la siguiente pista
 
+Repite **Acciones → Sugerir siguiente con A** o **con B** para recorrer las tres mejores candidatas de ese deck. Si hay menos, solo verás las disponibles. El prefijo de la fila indica la posición y el total. Si una canción se repite en la cola, cuenta una sola vez. La selección puede saltar de página sin cambiar el orden. Al pasar de la última se vuelve a la primera.
+
+Elegir otra fila manualmente, cambiar la vista, cargar una pista o modificar el tempo o tono de referencia reinicia la selección. Avanzar en la reproducción no reinicia el recorrido. Si ya no se encuentra el archivo, la siguiente petición vuelve a comprobar las alternativas.
+
 La sugerencia se calcula al pedirla, con el tempo efectivo de A o B y todas las páginas de la vista filtrada. Incluye listas y carpetas guardadas. En una ubicación temporal, guarda primero las referencias. Excluye los archivos de ambos decks, las filas que el catálogo marca como no disponibles y las que no tienen BPM. Si hay una rejilla manual, su tempo tiene prioridad.
 
 Con Key se usa el tono de origen. Sin Key se estima el tono transpuesto si está a un cuarto de semitono o menos de una nota. Dentro del 4 % del tempo de referencia se prefieren el mismo tono, su relativo y una cuarta o quinta del mismo modo. Después se busca cercanía de tempo dentro del 4 %, hasta el 8 % y finalmente en el resto. Los empates conservan el orden de la tabla. Si falta una tonalidad fiable, el criterio es solo tempo. El pie indica los BPM de la candidata menos los de la referencia. Vuelve a pedir la sugerencia si has movido el tempo desde entonces.
@@ -110,19 +114,19 @@ Un mapa de pulsos dañado queda pendiente de medición al volver a abrir la bibl
 
 ## Copiar la biblioteca o recuperar una copia
 
-En Mac, el paquete SaltosCola incluye `dj_catalog_copy` al lado de la aplicación. Esta herramienta de Terminal crea un catálogo independiente dentro de **una carpeta que aún no exista**. Elige un destino privado en un disco local compatible con enlaces duros. El respaldo conserva el esquema 9 o 10 del original.
+En Mac, el paquete RollTrio incluye `dj_catalog_copy` al lado de la aplicación. Esta herramienta de Terminal crea un catálogo independiente dentro de **una carpeta que aún no exista**. Elige un destino privado en un disco local compatible con enlaces duros. El respaldo conserva el esquema 9 o 10 del original.
 
 Para guardar el estado de tu biblioteca, ejecuta el siguiente ejemplo desde la raíz del proyecto. Puedes cambiar el nombre de la carpeta de destino en cada ocasión.
 
 ```sh
 base="$HOME/Library/Application Support/DJ Desktop"
-build/package/SaltosCola/dj_catalog_copy "$base/Library/catalog.sqlite3" "$base/Respaldo 01"
+build/package/RollTrio/dj_catalog_copy "$base/Library/catalog.sqlite3" "$base/Respaldo 01"
 ```
 
 Para recuperar ese respaldo en una carpeta nueva y comprobarlo sin reemplazar la biblioteca activa, usa el mismo programa con el archivo de la copia como origen.
 
 ```sh
-build/package/SaltosCola/dj_catalog_copy "$base/Respaldo 01/catalog.sqlite3" "$base/Library recuperada"
+build/package/RollTrio/dj_catalog_copy "$base/Respaldo 01/catalog.sqlite3" "$base/Library recuperada"
 ```
 
 Para recuperar el estado anterior a la actualización, puedes usar el archivo `library.sqlite3` de `catalog.sqlite3.before-v10` como origen. El resultado se llama `catalog.sqlite3`. La herramienta comprueba la estructura, las referencias y la integridad de SQLite. No activa la copia por sí sola. Si decides cambiar de biblioteca, cierra DJ Desktop, conserva la carpeta Library actual completa con otro nombre y solo entonces cambia el nombre de la carpeta recuperada a Library. Al abrir, una base antigua se actualizará al esquema actual.

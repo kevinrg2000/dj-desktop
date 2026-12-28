@@ -162,7 +162,7 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     void suggestNext(audio::Deck);
     void applySuggestion();
     void clearSuggestion();
-    [[nodiscard]] auto suggestionNotice() const -> juce::String;
+    [[nodiscard]] auto suggestionNotice(bool compact = false) const -> juce::String;
     void runBrowserAction(int);
     void filterMenu();
     void genreMenu();

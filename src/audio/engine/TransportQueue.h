@@ -15,6 +15,7 @@ enum class Action
     play,
     seek,
     beatJump,
+    roll,
     loopEntry,
     sample
 };
@@ -30,6 +31,7 @@ struct Stop
     std::uint64_t directionSequence{};
     bool reverse{};
     std::array<std::uint64_t, kSampleSlotCount> sampleReleases{};
+    std::uint64_t rollRelease{};
 };
 
 struct Command
@@ -45,7 +47,7 @@ struct Command
     float launchSpeed{};
     double loopEnd{};
     bool repeat{};
-    BeatJump jump{};
+    BeatEdit beat{};
 };
 
 struct Progress
@@ -71,7 +73,7 @@ class TransportQueue
         {
             auto &command = commands[reclaimed++ % commands.size()];
             command.track.reset();
-            command.jump.timing.beatFrames.reset();
+            command.beat.timing.beatFrames.reset();
         }
     }
 
@@ -113,6 +115,12 @@ class TransportQueue
     auto releaseSample(std::size_t deck, unsigned slot) noexcept -> std::uint64_t
     {
         pending.stops[deck].sampleReleases[slot] = pending.progress.sequence + 1;
+        return publish();
+    }
+
+    auto releaseRoll(std::size_t deck) noexcept -> std::uint64_t
+    {
+        pending.stops[deck].rollRelease = pending.progress.sequence + 1;
         return publish();
     }
 
@@ -162,6 +170,8 @@ class TransportQueue
         for (unsigned i = 0; i < stop.sampleReleases.size(); ++i)
             if (stop.sampleReleases[i] > consumed.sequence)
                 voice.releaseSample(i);
+        if (stop.rollRelease > consumed.sequence)
+            voice.stopRoll();
         // A stop already applied in a previous block may also travel with the
         // next command. Never replay it or apply it to a replacement track.
         if (stop.sequence > consumed.sequence)
@@ -199,7 +209,10 @@ class TransportQueue
             voice.seek(command.seconds, command.loopEnd);
             break;
         case Action::beatJump:
-            voice.beatJump(command.jump);
+            voice.beatJump(command.beat);
+            break;
+        case Action::roll:
+            voice.queueRoll(command.beat);
             break;
         case Action::seek:
             voice.seek(command.seconds);

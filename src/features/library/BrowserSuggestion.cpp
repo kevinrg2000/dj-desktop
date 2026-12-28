@@ -45,7 +45,6 @@ void TrackBrowser::suggestNext(audio::Deck deck)
 {
     if (!canSuggest(deck))
         return;
-    clearSuggestion();
     cancelLoadConfirmation();
     libraryModel.suggest(deck);
     updateFooter();
@@ -70,8 +69,10 @@ void TrackBrowser::applySuggestion()
     const juce::ScopedValueSetter updating{updatingRows, true};
     cancelLoadConfirmation();
     displayedSuggestion = result.ticket;
-    table.setSuggestion(key, tr("Con ") + label(result.deck));
+    const auto fraction = juce::String(result.index + 1) + "/" + juce::String(result.count);
+    table.setSuggestion(key, tr("Con ") + label(result.deck) + tr(" · ") + fraction);
     table.select(static_cast<int>(row - rows.begin()));
+    table.focusSelection();
 }
 
 void TrackBrowser::clearSuggestion()
@@ -82,19 +83,31 @@ void TrackBrowser::clearSuggestion()
     table.setSuggestion(0, {});
 }
 
-auto TrackBrowser::suggestionNotice() const -> juce::String
+auto TrackBrowser::suggestionNotice(bool compact) const -> juce::String
 {
     if (libraryModel.suggesting)
         return tr("Buscando siguiente pista…");
     const auto &result = libraryModel.suggestion;
     if (!result.ticket)
         return {};
+    if (result.failed)
+        return tr("No se pudo buscar. Reintenta en Acciones");
     if (!result.match)
         return tr("Sin sugerencias en esta vista");
     const auto &reason = result.match->reason;
     const auto delta = reason.bpm - result.referenceBpm;
     const auto formatted = gainText(delta);
-    return label(result.deck) + tr(" · ") + formatted + tr(" BPM · ") +
-           relationship(reason.harmony);
+    const auto fraction = juce::String(result.index + 1) + "/" + juce::String(result.count);
+    const auto detail = relationship(reason.harmony);
+    const auto concise = fraction + tr(" · ") + formatted;
+    const auto wide = label(result.deck) + tr(" · ") + concise + tr(" BPM · ") + detail;
+    const auto width = std::clamp(getWidth() * 17 / 100, 168, 310) - 16;
+    if (!compact || !docked ||
+        juce::GlyphArrangement::getStringWidthInt(style::font(12.0F), wide) <= width)
+        return wide;
+    const auto withUnit = concise + tr(" BPM · ") + detail;
+    return juce::GlyphArrangement::getStringWidthInt(style::font(12.0F), withUnit) <= width
+               ? withUnit
+               : concise + tr(" · ") + detail;
 }
 } // namespace dj::ui

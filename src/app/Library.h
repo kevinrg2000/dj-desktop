@@ -73,6 +73,11 @@ class Library final
     const app::LiveControls *live{};
     std::array<std::shared_ptr<const Track>, 2> loaded{};
     std::uint64_t suggestionTicket{}, nextQueueTicket{}, queueTicket{};
+    audio::Deck suggestionDeck{};
+    double suggestionBpm{};
+    int suggestionKey{-1};
+    auto referenceKey(std::size_t deck) const -> int;
+    void validateSuggestion();
     auto commitQueue(std::function<int(Catalog &)>) -> std::uint64_t;
     void receiveQueue(const QueueReceipt &);
     auto worker() -> CatalogWorker &;

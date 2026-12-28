@@ -10,11 +10,11 @@ Esta actualización del 27 de diciembre de 2026 contrasta el código y las prueb
 | Sync y fase | Sync puntual con pulsos medidos y ajuste al tempo más cercano a mitad, igual o doble | Seguimiento continuo y control de deriva |
 | Hot Cues y loops | Ocho marcas y un loop guardado por pista. Auto Loop respeta los pulsos medidos y el punto de entrada | Varios loops nombrados |
 | Rejilla y primer golpe | Pulsos de tempo variable, rejilla manual y recuperación de mapas dañados | Correcciones por secciones y referencia musical anotada |
-| Próxima canción | El botón elige una pista por BPM y tonalidad dentro del filtro. El catálogo ya clasifica tres distintas en pruebas | [Recorrer las alternativas](design/siguiente-cabina.md) y valorar energía |
+| Próxima canción | [Tres opciones por tempo y tonalidad](BIBLIOTECA.md#sugerir-la-siguiente-pista) en el filtro actual, sin carga automática | Valorar la energía de las pistas |
 | Grabar por compases | Captura con inicio manual en A, B o máster | Capturar a partir del siguiente «1» confirmado |
 | Montar y escuchar | Cuatro carriles, edición, PFL, secuencia, WAV y envío en pausa | Verificar desconexión y ausencia de fugas con dispositivos reales |
 | Ondas | Selección de decks y canales, zoom, pulso, compás, cues y loop activo | Color por bandas y loop guardado inactivo |
-| Pads y saltos | Beat Jump en los ocho pads de cada deck, con saltos de ±1, 2, 4 y 8 tiempos | [Roll momentáneo](design/siguiente-cabina.md) |
+| Pads y saltos | Beat Jump de ±1, 2, 4 y 8 tiempos y [Roll momentáneo de 1/32 a 4](USO.md#hacer-un-roll-sin-perder-el-tiempo) | Comprobar pulsaciones simultáneas en la consola |
 | Mezcla armónica | Tonalidad, sugerencias y [bloqueo de tono con protección de golpes aislados](#medición-de-key-lock) | Comprobar la calidad percibida y evaluar la transposición |
 | Sampler | Ocho pads por deck mientras se mantienen pulsados | Bancos persistentes, nivel por muestra y tomas de Compases |
 | Efectos | Selección de efecto, duración y Wet/Dry | Encadenamiento y memorias. Escucha de Echo y Reverb |
@@ -137,4 +137,12 @@ El límite era 4 ms. Pasaron los 119.616 casos sin pérdidas ni duplicaciones. L
 
 ### Uso y comprobación de la biblioteca
 
-[Beat Jump y A continuación](USO.md#preparar-la-cola) se integraron en `b7d1925`. El ensayo de cabina comprueba las ocho distancias firmadas por deck, la restauración de la cola, dos apariciones de una misma pista, el cambio de página y la carga explícita de una pista en pausa. La prueba aislada de la siguiente tarea usa `build/release/dj_tests '[.suggestion-scale]'` para clasificar 10.000 referencias sintéticas y comprobar las tres candidatas. El recorrido entre ellas en la cabina queda pendiente.
+[Beat Jump y A continuación](USO.md#preparar-la-cola) se integraron en `b7d1925`. El ensayo de cabina comprueba las ocho distancias firmadas por deck, la restauración de la cola, dos apariciones de una misma pista, el cambio de página y la carga explícita de una pista en pausa. La prueba aislada de la siguiente tarea usa `build/release/dj_tests '[.suggestion-scale]'` para clasificar 10.000 referencias sintéticas y comprobar las tres candidatas. El recorrido se integró en la siguiente entrega, RollTrio.
+
+## Roll y sugerencias en RollTrio
+
+La [guía de uso de Roll](USO.md#hacer-un-roll-sin-perder-el-tiempo) y la [selección de candidatas](BIBLIOTECA.md#sugerir-la-siguiente-pista) corresponden a la aplicación de Mac. [El siguiente bloque propuesto](design/preparacion-mezcla.md) reúne historial, listas inteligentes, curvas de crossfader y cuatro loops con nombre.
+
+Se verificó el regreso a la posición de mezcla tras una repetición, con cambios de pad, reversa, Key Lock y loops de límites fraccionarios. La primera prueba encontró que al acelerar a 1,16× en 1/32 se podía perder un impulso al cerrar una vuelta de 689,0625 muestras. La versión corregida conserva la duración musical y reparte la fracción entre las lecturas. QA comprobó 16.960 ventanas de impulso, 1.944 duraciones de dos vueltas, 1.152 casos dentro de un loop de igual duración y 144 transiciones. Los datos de prueba son numéricos y las mediciones no certifican calidad percibida ni latencia física.
+
+La biblioteca conserva la primera opción de la clasificación anterior, señala la posición y permite volver al inicio. Se probaron ambos decks, lista de 102 apariciones, filtros, borrado de archivos de prueba, recuperación de error de SQLite, aviso de carga protegida y confirmación de la cola.

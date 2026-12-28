@@ -144,6 +144,31 @@ struct Engine::Impl
         return true;
     }
 
+    auto submitBeat(Deck deck, detail::BeatEdit edit, Action action) noexcept -> bool
+    {
+        const auto index = static_cast<std::size_t>(deck);
+        if (index >= kDeckCount || !edit.generation)
+            return false;
+        const auto view = observe().decks[index];
+        const auto &control = controls[index];
+        if (view.loadGeneration != edit.generation || control.loadPending)
+            return false;
+        if (control.settings.loop)
+        {
+            edit.beginFrame = control.settings.loopStart * control.sourceRate;
+            edit.endFrame = std::min(control.settings.loopEnd * control.sourceRate,
+                                     static_cast<double>(control.source->left.size()));
+        }
+        const auto bpm = edit.timing.bpm100;
+        if (bpm < grid::kMinBpm100 || bpm > grid::kMaxBpm100 ||
+            (action == Action::roll && (!connected || !view.playRequested || view.spinning ||
+                                        !edit.fitsRoll(control.sourceRate))))
+            return false;
+        Command command{action, deck};
+        command.beat = std::move(edit);
+        return submit(std::move(command));
+    }
+
     auto stop(Deck deck, std::optional<double> cue, bool jogging = false) noexcept -> bool
     {
         observe();
@@ -368,23 +393,31 @@ auto Engine::seek(Deck deck, double seconds) noexcept -> bool
 auto Engine::beatJump(Deck deck, std::uint64_t generation, int beats,
                       const grid::BeatGrid &timing) noexcept -> bool
 {
+    if (beats < -8 || beats > 8 || !std::has_single_bit(static_cast<unsigned>(std::abs(beats))))
+        return false;
+    return impl->submitBeat(deck, {generation, beats, timing}, Action::beatJump);
+}
+
+auto Engine::startRoll(Deck deck, std::uint64_t generation, unsigned slot,
+                       const grid::BeatGrid &timing, bool oneShot) noexcept -> bool
+{
+    if (impl->submitBeat(deck, {generation, 0, timing, slot, oneShot}, Action::roll))
+        return true;
     const auto i = static_cast<std::size_t>(deck);
-    if (i >= kDeckCount || !generation || timing.bpm100 < grid::kMinBpm100 ||
-        timing.bpm100 > grid::kMaxBpm100 || beats < -8 || beats > 8 ||
-        !std::has_single_bit(static_cast<unsigned>(std::abs(beats))))
+    if (i < kDeckCount && generation && !impl->controls[i].loadPending &&
+        snapshot().decks[i].loadGeneration == generation)
+        stopRoll(deck);
+    return false;
+}
+
+auto Engine::stopRoll(Deck deck) noexcept -> bool
+{
+    const auto i = static_cast<std::size_t>(deck);
+    if (i >= kDeckCount || !impl->controls[i].loaded)
         return false;
-    const auto &control = impl->controls[i];
-    if (snapshot().decks[i].loadGeneration != generation || control.loadPending)
-        return false;
-    Command command{Action::beatJump, deck};
-    command.jump = {generation, beats, timing};
-    // Parameter mailboxes are consumed after transport and may already hold a later edit.
-    if (control.settings.loop)
-    {
-        command.jump.beginFrame = control.settings.loopStart * control.sourceRate;
-        command.jump.endFrame = control.settings.loopEnd * control.sourceRate;
-    }
-    return impl->submit(std::move(command));
+    impl->controls[i].lastCommand = impl->transport.releaseRoll(i);
+    impl->flushIfStopped();
+    return true;
 }
 
 auto Engine::returnToLoop(Deck deck) noexcept -> bool
@@ -536,6 +569,13 @@ void Engine::render(float *left, float *right, int frames, float *cueLeft, float
         impl->capture.interrupt();
         impl->preview.begin(false);
         impl->preview.publish();
+        if (impl->connected)
+        {
+            impl->beginBlock();
+            for (auto &voice : impl->voices)
+                voice.stopRoll();
+            impl->publish();
+        }
         for (auto *channel : {left, right, cueLeft, cueRight})
             if (channel)
                 std::fill_n(channel, frames, 0.0F);

@@ -2,6 +2,7 @@
 
 #include "Engine.h"
 #include "Mixer.h"
+#include "Roll.h"
 #include "Sampler.h"
 #include "audio/dsp/DeckProcessor.h"
 #include "audio/dsp/KeyLock.h"
@@ -13,20 +14,13 @@
 
 namespace dj::audio::detail
 {
-struct BeatJump
-{
-    std::uint64_t generation{};
-    int beats{};
-    grid::BeatGrid timing{};
-    double beginFrame{}, endFrame{}; // Loop active when the producer accepted the jump.
-};
-
 class Voice
 {
   public:
     void replace(std::unique_ptr<Track> &incoming, LoadOptions options) noexcept
     {
         // The command carries the old buffers back to the control thread.
+        stopRoll();
         track.swap(incoming);
         fresh = !options.replacePlaying;
         state = track ? State::ready : State::empty;
@@ -69,6 +63,7 @@ class Voice
         if (state != State::playing || reversing == enabled)
             return;
         spinRemaining = 0;
+        stopRoll();
         reversing = enabled;
         resetPosition(position);
         keyLock.reset();
@@ -81,6 +76,7 @@ class Voice
             return cancelSpin();
         if (state == State::playing)
         {
+            stopRoll();
             setReverse(false);
             startSpin(velocity, fadeFrames);
         }
@@ -97,6 +93,7 @@ class Voice
 
     void pause() noexcept
     {
+        stopRoll();
         cancelSpin();
         reversing = false;
         if (state == State::playing)
@@ -108,50 +105,12 @@ class Voice
     }
 
     void seek(double seconds, std::optional<double> loopOut = {}) noexcept;
-    void beatJump(const BeatJump &jump) noexcept;
+    void beatJump(const BeatEdit &jump) noexcept;
+    // This borrow ends in set(), before the block can be published to the producer.
+    void queueRoll(const BeatEdit &request) noexcept { pendingRoll = &request; }
+    void stopRoll() noexcept;
 
-    void set(Parameters settings, bool adaptive = false) noexcept
-    {
-        const auto &p = settings.values;
-        const auto immediate = state != State::playing || starting;
-        if (adaptive && track)
-        {
-            settings.eq.low *= track->eqRoots[0];
-            settings.eq.mid *= track->eqRoots[1];
-            settings.eq.high *= track->eqRoots[2];
-        }
-        processor.set(settings, immediate);
-        filterOutput.set(settings.filterOutput, fresh ? 0 : fadeFrames);
-        fresh = false;
-        const bool looping = p.loop && track && p.loopEnd <= duration();
-        const auto begin = looping ? p.loopStart * track->sampleRateHz : 0;
-        const auto end = looping ? std::min(static_cast<double>(track->left.size()),
-                                            p.loopEnd * track->sampleRateHz)
-                                 : 0;
-        const bool loopChanged = begin != loopBegin || end != loopEnd;
-        if (loopChanged)
-            preserveAttack = hasBoundaryAttack(begin, end);
-        if (p.keyLock != locked || (locked && loopChanged))
-        {
-            keyLock.reset();
-            locked = p.keyLock;
-            if (state == State::playing)
-                transition.start(fadeFrames);
-        }
-        speed.set(p.speed, immediate ? 0 : fadeFrames);
-
-        starting = false;
-        loopBegin = begin;
-        loopEnd = std::ceil(begin) < std::ceil(end) ? end : 0.;
-        if (loopEnd > loopBegin && (position < loopBegin || position >= loopEnd))
-        {
-            if (state == State::ended)
-                state = State::paused;
-            resetPosition(loopPosition(position, loopBegin, loopEnd));
-            keyLock.reset();
-            transition.start(fadeFrames);
-        }
-    }
+    void set(Parameters settings, bool adaptive = false) noexcept;
 
     void configure(double rate, int fadeLength) noexcept
     {
@@ -176,6 +135,7 @@ class Voice
         result.loadGeneration = loadGeneration;
         result.spinning = spinRemaining > 0;
         result.reversing = reversing;
+        result.rollSlot = roll.slot;
         return result;
     }
 
@@ -199,6 +159,8 @@ class Voice
     auto next() noexcept -> Stereo
     {
         const auto sample = state == State::playing ? advance() : transition.next({});
+        if (roll.slot)
+            advanceRoll();
         const auto mixed =
             track ? sampler.addTo(sample, *track, track->sampleRateHz / outputRate, fadeFrames)
                   : sample;
@@ -215,6 +177,10 @@ class Voice
     }
 
     void reposition(double frame) noexcept;
+    void resolveRoll() noexcept;
+    void advanceRoll() noexcept;
+    void fadeRoll(double step) noexcept;
+    auto rollBoundaryAttack() const noexcept -> bool;
 
     void resetPosition(double frame) noexcept
     {
@@ -250,9 +216,11 @@ class Voice
         if (reversing && !looping && position <= 0.)
             return transition.next({});
         const auto step = ratio * multiplier;
-        const auto source = locked ? keyLock.next(*track, cursor, ratio, multiplier, first,
-                                                  looping ? past : 0., reversing)
-                                   : blend(frameAt(index), frameAt(nextFrame), fraction);
+        const auto source = roll.slot
+                                ? roll.read(*track, locked ? &keyLock : nullptr, ratio, multiplier)
+                            : locked ? keyLock.next(*track, cursor, ratio, multiplier, first,
+                                                    looping ? past : 0., reversing)
+                                     : blend(frameAt(index), frameAt(nextFrame), fraction);
         if (reversing)
             return reverseFrame(source, step, looping);
         const auto sample = processor.process(source);
@@ -372,6 +340,8 @@ class Voice
 
     static constexpr auto kEndTolerance = 4.0 * std::numeric_limits<double>::epsilon();
     Sampler sampler;
+    Roll roll;
+    const BeatEdit *pendingRoll{};
     KeyLock keyLock;
     bool locked{}, starting{}, reversing{}, fresh{true}, preserveAttack{};
     Ramp speed{1}, filterOutput{1};

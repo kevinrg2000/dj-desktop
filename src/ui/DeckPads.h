@@ -56,6 +56,7 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     {
       public:
         void bind(std::function<void(bool)> callback, bool hold);
+        std::function<bool()> onAccessibleClick;
         void triggerClick() override;
         auto keyPressed(const juce::KeyPress &) -> bool override;
         auto keyStateChanged(bool down) -> bool override;
@@ -98,6 +99,8 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     void showShortcuts();
     void showBank(const app::DeckControls &, bool hasTrack, const audio::DeckSnapshot &);
     void showJumpPads(const app::DeckControls &, bool hasTrack);
+    void showRollPads(const app::DeckControls &, bool hasTrack, const audio::DeckSnapshot &);
+    void showPadHeading(const juce::String &);
     void layoutWheel(juce::Rectangle<int> area);
     void layoutPitch(juce::Rectangle<int> area);
     void layoutPads(juce::Rectangle<int> area);
@@ -122,6 +125,7 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     FinePitchPanel finePitch;
     CabinButton fineDown, fineUp, fineCenter;
     juce::Label fineValue;
+    juce::String padsTitle;
     juce::Rectangle<int> tempoHeading, loopHeading, padsHeading, bankDivider;
     bool pitchDragging{};
 };

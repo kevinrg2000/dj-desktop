@@ -134,6 +134,7 @@ auto Library::update(const app::ViewState &view) -> bool
         if (info.source)
             current[i] = info.source->path;
     }
+    validateSuggestion();
     if (current != impl->current)
     {
         impl->current = current;
@@ -157,6 +158,8 @@ auto Library::update(const app::ViewState &view) -> bool
         {
             suggesting = false;
             suggestion = std::move(result->suggestion);
+            if (suggestion.invalidated)
+                clearSuggestion();
         }
         searching = false;
         sources = std::move(result->sources);

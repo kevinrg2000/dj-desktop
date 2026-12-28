@@ -19,6 +19,11 @@ namespace dj::audio
 inline constexpr std::size_t kMaxTrackFrames = 24'000'000;
 inline constexpr std::size_t kSampleSlotCount = 8;
 
+[[nodiscard]] constexpr auto rollBeats(unsigned slot) noexcept -> double
+{
+    return slot < 8 ? static_cast<double>(1U << slot) / 32. : 0.;
+}
+
 struct Track
 {
     double sampleRateHz{};
@@ -84,6 +89,7 @@ struct DeckSnapshot
     bool playRequested{};           // Includes accepted edits awaiting the next audio block.
     std::uint64_t loadGeneration{}; // Last applied load, zero after unload.
     bool spinning{}, reversing{};
+    std::optional<unsigned> rollSlot{}; // The transport cursor always tracks the slip position.
 };
 
 struct Snapshot
@@ -132,6 +138,11 @@ class Engine final
     // Relative to the audio cursor when consumed, in beats of the source track.
     auto beatJump(Deck deck, std::uint64_t generation, int beats,
                   const grid::BeatGrid &timing) noexcept -> bool;
+    // Zero-based slots span 1/32 through 4 beats. A one-shot plays two cycles.
+    auto startRoll(Deck deck, std::uint64_t generation, unsigned slot, const grid::BeatGrid &timing,
+                   bool oneShot = false) noexcept -> bool;
+    // Priority release remains available even if the command ring is full.
+    auto stopRoll(Deck deck) noexcept -> bool;
     // Enter the selected loop in the direction active when audio consumes the command.
     auto returnToLoop(Deck deck) noexcept -> bool;
     auto setLevel(Deck deck, float normalized) noexcept -> bool;

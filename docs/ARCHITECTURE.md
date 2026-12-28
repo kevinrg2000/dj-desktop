@@ -126,3 +126,9 @@ El ajuste relativo prueba el tempo del otro deck y sus equivalentes a la mitad y
 Para la miniatura, Waveform acumula la energía de ambos canales en un máximo de 8193 sumas prefijas durante la lectura normal de los picos. El RMS de cada columna usa la fracción de bloque en sus límites. Esta aproximación solo interviene en el dibujo de la miniatura. El dibujo se almacena hasta cambiar el archivo, la rejilla o las dimensiones.
 
 Reanalizar una pista guardada usa la cola de escrituras y el decodificador del catálogo. Valida la revisión y procesa una candidata explícita sin consultar otro lote. Una pista exclusivamente temporal pertenece al trabajador de la carpeta y sus resultados se invalidan al cambiar de ubicación. Las acciones de menú vuelven a comprobar la selección antes de operar.
+
+## Roll y recorridos de sugerencias
+
+Roll comparte la cola de Beat Jump. Cada entrada lleva la generación, el mapa y los extremos de loop. El productor retira el mapa después de la confirmación del bloque. La liberación se publica por una vía reservada. La voz mantiene el cursor del transporte y recorre el intervalo audible con un cursor independiente. El estado confirmado alimenta el rótulo, los pads y las luces MIDI. El máster, la grabación y la preescucha reciben el audio del mismo deck.
+
+El trabajador del catálogo vuelve a consultar las tres candidatas al pedir una sugerencia. Compara sus identificadores de aparición con el último resultado y solo avanza cuando siguen vigentes la solicitud, la referencia y las opciones. Seleccionar una candidata cambia el foco de la tabla sin modificar la lista ni iniciar reproducción.

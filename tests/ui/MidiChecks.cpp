@@ -24,6 +24,7 @@ struct MidiProbe
 namespace test
 {
 void connect(MixtrackInput &input) { MidiProbe::connect(input); }
+void disconnect(MixtrackInput &input) { MidiProbe::disconnect(input); }
 void inject(MixtrackInput &input, const juce::MidiMessage &message)
 {
     MidiProbe::send(input, message);

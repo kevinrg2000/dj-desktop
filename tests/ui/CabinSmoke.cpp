@@ -12,6 +12,8 @@
 void checkOutputPanel();
 void checkBrowser();
 void checkQueue();
+void checkSuggestionCycle();
+void checkRoll();
 void checkLibrary();
 void checkClips();
 void checkStudio();
@@ -298,6 +300,8 @@ auto main(int argc, char **argv) -> int
             checkMidi();
             checkBrowser();
             checkQueue();
+            checkRoll();
+            checkSuggestionCycle();
             checkLibrary();
             checkClips();
             checkStudio();

@@ -75,7 +75,9 @@ void MixtrackLights::deckLights(int index, const app::LiveControls &live,
     {
         const bool playingSample =
             p < t.sampleActive.size() && d.mode == PadMode::sampler && t.sampleActive[p];
-        button(20 + static_cast<int>(p), d.activePad(p) || playingSample);
+        const bool rolling = playing && d.mode == PadMode::roll &&
+                             t.loadGeneration == d.generation && t.rollSlot == p;
+        button(20 + static_cast<int>(p), d.activePad(p) || playingSample || rolling);
     }
     const auto peak =
         engine.connected && std::isfinite(t.peak) ? std::clamp(t.peak, 0.F, 1.F) : 0.F;

@@ -26,6 +26,7 @@ class Cabin final : public juce::Component, public juce::DragAndDropContainer, p
                    std::filesystem::path catalog = {});
     ~Cabin() override;
 
+    void releaseRolls() { live.releaseRolls(); }
     void paint(juce::Graphics &) override;
     void resized() override;
     auto keyPressed(const juce::KeyPress &) -> bool override;

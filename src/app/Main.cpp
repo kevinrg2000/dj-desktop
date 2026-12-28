@@ -21,6 +21,13 @@ class MainWindow final : public juce::DocumentWindow
         setVisible(true);
     }
     ~MainWindow() override { clearContentComponent(); }
+    void activeWindowStatusChanged() override
+    {
+        juce::DocumentWindow::activeWindowStatusChanged();
+        if (!isActiveWindow() && getContentComponent() == &cabin)
+            cabin.releaseRolls();
+    }
+
     void closeButtonPressed() override
     {
         juce::JUCEApplication::getInstance()->systemRequestedQuit();

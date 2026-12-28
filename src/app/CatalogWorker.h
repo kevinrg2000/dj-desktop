@@ -72,6 +72,9 @@ struct SuggestionResult
     audio::Deck deck{};
     double referenceBpm{};
     std::optional<Suggestion> match{};
+    std::array<Id, 3> choices{};
+    std::size_t count{}, index{};
+    bool failed{}, invalidated{};
 };
 struct QueueReceipt
 {
@@ -106,7 +109,7 @@ class CatalogWorker final
     auto operator=(const CatalogWorker &) -> CatalogWorker & = delete;
 
     void query(Query);
-    auto suggest(audio::Deck, SuggestionReference) -> std::uint64_t;
+    auto suggest(audio::Deck, SuggestionReference, bool advance = false) -> std::uint64_t;
     void cancelSuggestion(int offset);
     auto identify(ActivePaths) -> bool;
     auto saveGrid(std::size_t, const Track &, std::optional<grid::BeatGrid>) -> std::uint64_t;
@@ -179,7 +182,9 @@ class CatalogWorker final
         std::uint64_t ticket;
         audio::Deck deck;
         SuggestionReference reference;
+        bool advance{};
     };
+    auto suggestPage(Catalog &, Query &, const Selection &) -> bool;
     std::optional<Selection> selection;
     std::atomic<std::uint64_t> selectionVersion{};
 

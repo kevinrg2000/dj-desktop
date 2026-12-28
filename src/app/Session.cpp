@@ -508,6 +508,20 @@ void Session::seek(Deck deck, double seconds)
     if (manualTransport(deck))
         impl->acknowledge(impl->engine.seek(deck, seconds));
 }
+auto Session::startRoll(Deck deck, std::uint64_t generation, unsigned slot,
+                        const grid::BeatGrid &timing, bool oneShot) -> bool
+{
+    if (!generation || generation != loadGeneration(deck) || !manualTransport(deck))
+        return false;
+    return impl->engine.startRoll(deck, generation, slot, timing, oneShot);
+}
+
+auto Session::stopRoll(Deck deck) -> bool
+{
+    // Release must also reach the audio thread during a pending replacement.
+    return impl->engine.stopRoll(deck);
+}
+
 auto Session::beatJump(Deck deck, std::uint64_t generation, int beats, const grid::BeatGrid &timing)
     -> bool
 {

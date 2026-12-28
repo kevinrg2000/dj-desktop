@@ -1,6 +1,6 @@
 # Primera mezcla con DJ Desktop
 
-Abre [DJ Desktop para Mac](../build/package/SaltosCola/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás su nombre, el par del máster, la frecuencia y el tamaño de búfer en la cabecera.
+Abre [DJ Desktop para Mac](../build/package/RollTrio/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás su nombre, el par del máster, la frecuencia y el tamaño de búfer en la cabecera.
 
 Al abrir, la cabina muestra las dos ondas encima de los decks, el mezclador y los efectos en el centro y la biblioteca debajo. Usa **Cabina** para volver a los decks o el botón de ampliación de la biblioteca para ver más filas. Arrastra una fila a un deck en pausa para cargarla. **Compases** abre el montaje y conserva la biblioteca debajo.
 
@@ -108,8 +108,9 @@ En Biblioteca haz clic derecho en una canción guardada y elige **Añadir a cont
 
 ## Elegir la siguiente pista
 
-Con una pista con tempo en un deck, entra en la biblioteca guardada y elige **Acciones → Sugerir siguiente con A** o **con B**. La fila elegida muestra el deck de referencia. El pie indica la diferencia en BPM y la relación entre tonos. Puedes cambiar la selección o usar Load. La sugerencia por sí sola nunca carga ni reproduce una pista.
+Con una pista con tempo en un deck, entra en la biblioteca guardada y elige **Acciones → Sugerir siguiente con A** o **con B**. Repite la misma acción para recorrer hasta tres canciones distintas. **Con A · 2/3** indica que estás viendo la segunda de las tres opciones para A. Después de la última vuelves a la primera.
 
+El pie muestra la diferencia de BPM respecto al deck y la relación entre tonalidades. Puedes usar **Añadir a continuación** o cargar tú mismo la pista. Pedir sugerencias nunca inicia la reproducción ni modifica el orden de la cola. Consulta [cómo se eligen](BIBLIOTECA.md#sugerir-la-siguiente-pista).
 
 La carpeta abierta es temporal. Para guardar referencias, organizar listas y recuperar A/B, consulta [Biblioteca local](BIBLIOTECA.md). Cmd+F enfoca Buscar. En la biblioteca guardada usa **Acciones… → Reanalizar pistas sin BPM o tono** para volver a analizar pistas sin BPM o tonalidad. Las pistas completas conservan sus valores.
 
@@ -154,9 +155,16 @@ Cuando una pista tiene tempo variable, Sync compara los golpes que rodean la pos
 - **Cuts** mantiene el nivel elegido mientras pulsas. Arriba tienes 0, 33, 67 y 100 %. Abajo tienes 10, 25, 50 y 75 %. Al soltar vuelve al último pad que sigas presionando o al ajuste actual del fader. Cambiar de modo también libera el corte.
 - **Sampler** marca el punto de la primera pulsación y repite desde allí un golpe de la propia pista mientras mantienes el pad. Sin BPM toma un segundo. Al soltar se silencia con una rampa de 5 ms. Shift + pad borra el punto. Las muestras duran hasta cambiar de pista.
 - **Beat Jump** mueve la pista en tiempos. Arriba retrocedes 1, 2, 4 u 8 y abajo avanzas las mismas distancias. Cada pulsación salta una vez. Se mantiene la pausa o la reproducción, también en reversa. Dentro de un loop, si cruzas un extremo vuelves por el otro. Por ejemplo, en un loop de cuatro tiempos, un salto de cuatro vuelve al mismo sitio. Si los pads están desactivados por falta de BPM, usa Rejilla o Tap.
+- **Roll** repite un fragmento mientras mantienes un pad. Arriba tienes 1/32, 1/16, 1/8 y 1/4 de tiempo. Abajo tienes 1/2, 1, 2 y 4 tiempos. La onda y los pulsos siguen avanzando. Al soltar vuelves al punto de la mezcla que habrías alcanzado sin la repetición.
 - **Atajos** ofrece Stutter, Anterior y saltos de −5 y +5 segundos. En Auto Loop o Cuts, mantén Shift y usa los pads 5 a 8 para esas mismas acciones.
 - Con un loop activo, el plato, la onda, CUE y los saltos de ±5 s se mantienen entre entrada y salida. Al rebasar un extremo continúan por el opuesto. Desactiva el loop para buscar fuera de él. **½** reduce su duración y **×2** la duplica desde la entrada, hasta el límite de la pista. Para un loop manual sin BPM, mantén Shift y pulsa ½ para marcar la entrada y ×2 para marcar la salida. Para loops automáticos con BPM, el rango es de 1/32 a 64 beats. Pulsa **½** para pasar de ⅛ a 1/16 y a 1/32. **×2** recorre esos pasos al revés. Para estas combinaciones con ratón mantén **Mayús** en el teclado.
 - Los ocho Hot Cues y el último loop de cada archivo identificado se guardan automáticamente. **Loop guardado** indica que hay un intervalo recuperable. Mantén **Mayús** y pulsa **Loop** para activarlo desde el inicio en avance o desde el final en reversa. Cargar la canción no lo activa. Al abrir el almacén de marcas se conservan los cuatro puntos y el loop de la versión anterior. Tras la migración, las versiones antiguas no podrán leer el nuevo formato. Las muestras, las marcas de un montaje sin archivo y el historial de navegación son temporales. La última sesión de biblioteca se guarda solo por acción explícita.
+
+### Hacer un Roll sin perder el tiempo
+
+Con la pista sonando y los BPM disponibles, elige **Roll** en el selector de pads del deck. Mantén un pad con el ratón, con Espacio o Intro cuando tenga el foco, o con el control MIDI asignado. El pad iluminado y el título encima del selector indican la duración que está sonando. Una activación accesible sin pulsación sostenida dura dos vueltas.
+
+Por ejemplo, a 120 BPM, **1/2** repite un cuarto de segundo. Si lo sostienes dos segundos y lo sueltas, la pista vuelve dos segundos más adelante. Si mantienes otro pad cambia la duración. Suéltalo para recuperar el anterior. Con un loop activo, el punto de regreso sigue dentro de ese loop. Los pads más largos que el loop quedan desactivados. Para terminar suelta todos los pads. Pausar, salir de Roll o perder el foco de la ventana también lo interrumpe.
 
 ## Comprobación física pendiente
 

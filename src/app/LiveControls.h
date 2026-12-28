@@ -23,7 +23,8 @@ enum class PadMode
     automatic,
     cuts,
     sampler,
-    jump
+    jump,
+    roll
 };
 struct DeckControls
 {
@@ -81,9 +82,12 @@ struct DeckControls
     std::array<std::optional<double>, audio::kSampleSlotCount> samples{};
     std::array<std::size_t, 8> cutOrder{};
     std::size_t heldCuts{};
+    std::array<unsigned, 8> rollOrder{};
+    std::size_t heldRolls{};
     std::array<bool, 8> pads{};
     std::optional<float> previousLevel;
     [[nodiscard]] auto activePad(std::size_t index) const -> bool;
+    [[nodiscard]] auto rollExceedsLoop(unsigned slot) const -> bool;
     [[nodiscard]] auto effectiveTempo() const -> double;
     [[nodiscard]] auto speed() const -> float;
 };
@@ -102,6 +106,8 @@ class LiveControls final
     void updatePlatters();
     void dispatch(const juce::String &id, float value);
     void release();
+    void releaseRolls();
+    void triggerRoll(audio::Deck, unsigned slot);
     void inform(const juce::String &message);
     auto setTargetBpm(audio::Deck, std::uint64_t generation, int bpm100) -> bool;
     void nudgePitch(audio::Deck, int steps);
@@ -149,6 +155,10 @@ class LiveControls final
     void startReverse(Deck id);
     void releaseReverse(Deck id);
     void releasePads(Deck id);
+    void stopHeldRolls(Deck id);
+    void releaseInterruptedPads(Deck, const audio::DeckSnapshot &, bool connected);
+    auto startRoll(Deck, unsigned slot, bool oneShot = false) -> bool;
+    void rollPad(Deck, unsigned slot, bool down);
     void cut(Deck id, std::size_t index, bool down);
     void shortcut(Deck id, std::size_t index);
     void pad(Deck id, std::size_t index, bool down);

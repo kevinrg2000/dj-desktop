@@ -132,6 +132,9 @@ class Session final
     void seek(audio::Deck deck, double seconds);
     auto beatJump(audio::Deck deck, std::uint64_t generation, int beats,
                   const grid::BeatGrid &timing) -> bool;
+    auto startRoll(audio::Deck deck, std::uint64_t generation, unsigned slot,
+                   const grid::BeatGrid &timing, bool oneShot = false) -> bool;
+    auto stopRoll(audio::Deck deck) -> bool;
     void returnToLoop(audio::Deck deck);
     void setLevel(audio::Deck deck, float level);
     void setCrossfader(float position);

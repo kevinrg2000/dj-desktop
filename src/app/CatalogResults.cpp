@@ -23,16 +23,57 @@ auto stillCurrent(const Track &selected, const Page &page) -> bool
                                           trackTempo(row) == trackTempo(selected);
                                });
 }
+auto occurrence(const Track &track) -> Id { return track.item ? track.item : track.id; }
+
+auto available(const Track &track) -> bool
+{
+    const auto stamp = inspect(track.path, false);
+    return stamp.status == Status::available && sameSource(track, stamp);
+}
 } // namespace
 
-auto CatalogWorker::suggest(audio::Deck deck, SuggestionReference reference) -> std::uint64_t
+auto CatalogWorker::suggestPage(Catalog &db, Query &query, const Selection &search) -> bool
+{
+    SuggestionResult next{
+        .ticket = search.ticket, .deck = search.deck, .referenceBpm = search.reference.bpm};
+    try
+    {
+        auto ranked = db.suggestions(
+            query, search.reference, [&] { return selectionVersion != search.ticket; }, available);
+        if (!ranked || selectionVersion != search.ticket)
+            return false;
+        next.count = ranked->size();
+        std::ranges::transform(*ranked, next.choices.begin(),
+                               [](const Suggestion &item) { return occurrence(item.track); });
+        const auto &previous = cache.suggestion;
+        if (next.count && search.advance && previous.match && previous.choices == next.choices)
+            next.index =
+                (previous.index + (previous.ticket != search.ticket ? 1U : 0U)) % next.count;
+        if (next.count)
+        {
+            next.match = std::move(ranked->at(next.index));
+            query.anchor = occurrence(next.match->track);
+        }
+        cache.page = db.page(query);
+    }
+    catch (const std::runtime_error &)
+    {
+        next.failed = true;
+        next.match.reset();
+    }
+    cache.suggestion = std::move(next);
+    return true;
+}
+
+auto CatalogWorker::suggest(audio::Deck deck, SuggestionReference reference, bool advance)
+    -> std::uint64_t
 {
     const std::scoped_lock lock(mutex);
     if (closing || busy || request.folderPreview || reference.bpm <= 0. ||
         !std::isfinite(reference.bpm))
         return 0;
     const auto ticket = ++selectionVersion;
-    selection = Selection{ticket, deck, std::move(reference)};
+    selection = Selection{ticket, deck, std::move(reference), advance};
     notifyChange();
     return ticket;
 }
@@ -91,25 +132,22 @@ void CatalogWorker::publish(Catalog &db, bool changed)
         cache.sources = db.sources();
     if (search)
     {
-        auto best = db.suggest(
-            queryCopy, search->reference, [&] { return selectionVersion != version; },
-            [](const Track &candidate)
-            {
-                const auto stamp = inspect(candidate.path, false);
-                return stamp.status == Status::available && sameSource(candidate, stamp);
-            });
-        if (selectionVersion != version)
+        if (!suggestPage(db, queryCopy, *search))
             return;
-        if (best)
-            queryCopy.anchor = best->track.item ? best->track.item : best->track.id;
-        cache.suggestion = {search->ticket, search->deck, search->reference.bpm, std::move(best)};
     }
-    else if (cache.suggestion.ticket != version)
-        cache.suggestion = {};
-    cache.page = deferLoose ? Page{} : db.page(queryCopy);
-    auto &match = cache.suggestion.match;
-    if (match && !stillCurrent(match->track, cache.page))
-        match.reset();
+    else
+    {
+        if (cache.suggestion.ticket != version)
+            cache.suggestion = {};
+        cache.page = deferLoose ? Page{} : db.page(queryCopy);
+    }
+    auto &recommendation = cache.suggestion;
+    if (recommendation.match && (!stillCurrent(recommendation.match->track, cache.page) ||
+                                 (changed && !search && !available(recommendation.match->track))))
+    {
+        recommendation.match.reset();
+        recommendation.invalidated = true;
+    }
     projectReanalysis();
     for (std::size_t i = 0; i < lookup.size(); ++i)
         cache.matches[i] = lookup[i].empty() ? std::nullopt : db.find(lookup[i]);

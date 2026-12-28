@@ -1,6 +1,6 @@
 # Roll y tres opciones para la próxima mezcla
 
-Propuesta para Mac sobre `4aac569`. Requiere aprobación visual antes de editar la interfaz. Kevin ya aprobó por separado [Beat Jump y A continuación](saltos-cola.md). Este documento describe la siguiente ampliación de las tareas «Pads y saltos» y «Próxima canción» del [benchmark](../BENCHMARK.md).
+Diseño aprobado por Kevin para integrar en Mac sobre `00db568`. Kevin ya aprobó por separado [Beat Jump y A continuación](saltos-cola.md). Este documento describe la siguiente ampliación de las tareas «Pads y saltos» y «Próxima canción» del [benchmark](../BENCHMARK.md).
 
 ## Repetir un fragmento al mantener el pad
 

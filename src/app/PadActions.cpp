@@ -7,12 +7,17 @@ namespace dj::app
 {
 auto DeckControls::activePad(std::size_t index) const -> bool
 {
-    if (index >= pads.size())
+    if (index >= pads.size() || mode == PadMode::roll)
         return false;
     return pads[index] || (mode == PadMode::hot && marks[index]) ||
            (mode == PadMode::sampler && samples[index]) ||
            (mode == PadMode::automatic && sound.loop && loopPadBeats() == kLoopPads[index]);
 }
+auto DeckControls::rollExceedsLoop(unsigned slot) const -> bool
+{
+    return sound.loop && audio::rollBeats(slot) > loopBeats + 1.e-8;
+}
+
 void LiveControls::releasePads(Deck id)
 {
     auto &d = state(id);
@@ -24,7 +29,126 @@ void LiveControls::releasePads(Deck id)
         for (std::size_t i = 0; i < d.pads.size(); ++i)
             if (d.pads[i])
                 session.sample(id, static_cast<unsigned>(i), 0., 0., true);
+    if (d.mode == PadMode::roll)
+        stopHeldRolls(id);
     d.pads.fill(false);
+}
+
+void LiveControls::stopHeldRolls(Deck id)
+{
+    // Keep the physical contacts until release, including during a pause.
+    state(id).heldRolls = 0;
+    session.stopRoll(id);
+}
+
+void LiveControls::releaseRolls()
+{
+    for (const auto id : {Deck::a, Deck::b})
+        if (state(id).mode == PadMode::roll)
+            stopHeldRolls(id);
+}
+
+void LiveControls::releaseInterruptedPads(Deck id, const audio::DeckSnapshot &track, bool connected)
+{
+    auto &d = state(id);
+    if (d.mode == PadMode::roll)
+    {
+        if (!connected &&
+            (track.rollSlot || std::ranges::any_of(d.pads, [](bool held) { return held; })))
+            releasePads(id);
+        else if ((d.heldRolls || track.rollSlot) &&
+                 (!d.trackReady || track.state != audio::State::playing || !track.playRequested))
+            stopHeldRolls(id);
+    }
+    if (!connected)
+    {
+        d.audition = false;
+        if (d.previousLevel || ((d.mode == PadMode::sampler || d.mode == PadMode::jump) &&
+                                std::ranges::any_of(d.pads, [](bool held) { return held; })))
+            releasePads(id);
+    }
+}
+
+void LiveControls::release()
+{
+    pickups.clear();
+    waitingId.clear();
+    pickupMessage.clear();
+    for (const auto id : {Deck::a, Deck::b})
+    {
+        auto &d = state(id);
+        if (d.audition)
+            gesture(id, "cue", false);
+        releasePads(id);
+        d.held = d.shift = d.paddleUp = d.paddleDown = false;
+        releaseReverse(id);
+        cancelTouch(id);
+        d.jogDrive = 0;
+        d.bend = d.jogBend = 0;
+        d.bendStartedMs = 0.;
+        d.bendButtons = {};
+        apply(id);
+    }
+}
+
+auto LiveControls::startRoll(Deck id, unsigned slot, bool oneShot) -> bool
+{
+    const auto &d = state(id);
+    const auto snapshot = session.snapshot();
+    const auto &track = snapshot.decks[static_cast<std::size_t>(id)];
+    if (!snapshot.connected || !tempoDeckReady(id, snapshot) || d.audition ||
+        track.state != audio::State::playing || !track.playRequested)
+        return false;
+    auto timing = d.performanceGrid();
+    if (!timing.bpm100)
+    {
+        inform(tr("Falta el BPM. Usa Rejilla o Tap."));
+        return false;
+    }
+    if (d.rollExceedsLoop(slot))
+    {
+        inform(tr("Supera el loop activo."));
+        return false;
+    }
+    if (d.sound.loop && d.fixedLoopFallback)
+        timing.beatFrames.reset();
+    if (session.startRoll(id, d.generation, slot, timing, oneShot))
+        return true;
+    inform(tr("No se pudo repetir el fragmento. Vuelve a intentarlo."));
+    return false;
+}
+
+void LiveControls::triggerRoll(Deck id, unsigned slot)
+{
+    const auto &d = state(id);
+    if (d.mode == PadMode::roll && slot < d.pads.size() && !d.heldRolls)
+        startRoll(id, slot, true);
+}
+
+void LiveControls::rollPad(Deck id, unsigned slot, bool down)
+{
+    auto &d = state(id);
+    if (std::exchange(d.pads[slot], down) == down)
+        return;
+
+    if (down)
+    {
+        if (startRoll(id, slot))
+            d.rollOrder[d.heldRolls++] = slot;
+        else
+            stopHeldRolls(id);
+        return;
+    }
+
+    const auto end = d.rollOrder.begin() + static_cast<std::ptrdiff_t>(d.heldRolls);
+    const auto found = std::find(d.rollOrder.begin(), end, slot);
+    if (found == end)
+        return;
+    const bool wasActive = found + 1 == end;
+    std::move(found + 1, end, found);
+    --d.heldRolls;
+    if (wasActive && (!d.heldRolls || !startRoll(id, d.rollOrder[d.heldRolls - 1])))
+        stopHeldRolls(id);
 }
 
 // The most recently held cut wins. Moving the fader during a cut changes
@@ -79,9 +203,11 @@ void LiveControls::pad(Deck id, std::size_t index, bool down)
     auto &d = state(id);
     if (index >= d.pads.size())
         return;
-    const auto wasHeld = std::exchange(d.pads[index], down);
+    const auto wasHeld = d.mode != PadMode::roll && std::exchange(d.pads[index], down);
     if (!down)
     {
+        if (d.mode == PadMode::roll)
+            return rollPad(id, static_cast<unsigned>(index), false);
         if (wasHeld && d.mode == PadMode::sampler)
             session.sample(id, static_cast<unsigned>(index), 0., 0., true);
         if (d.previousLevel)
@@ -95,6 +221,8 @@ void LiveControls::pad(Deck id, std::size_t index, bool down)
         return;
     switch (d.mode)
     {
+    case PadMode::roll:
+        return rollPad(id, static_cast<unsigned>(index), true);
     case PadMode::jump:
     {
         if (wasHeld || !tempoDeckReady(id, session.snapshot()))

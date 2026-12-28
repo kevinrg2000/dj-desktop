@@ -26,11 +26,13 @@ struct KeySource
     const Track &track;
     double begin, end;
     bool loop, reverse, preRoll;
+    const KeyRegion *region;
 
     // Mirror reads and alignment probes in the same half-open source interval.
     auto physical(std::size_t index) const noexcept -> std::size_t
     {
-        return reverse ? static_cast<std::size_t>(begin + end - 1.) - index : index;
+        const auto i = reverse ? static_cast<std::size_t>(begin + end - 1.) - index : index;
+        return region ? region->physical(i) : i;
     }
 
     auto grainStart(double position, double speed, double span) const noexcept -> double
@@ -321,7 +323,8 @@ void KeyLock::retime(double position, double speed, double ratio) noexcept
 }
 
 auto KeyLock::next(const Track &track, double position, double ratio, double speed,
-                   double loopStart, double loopEnd, bool reverse) noexcept -> Stereo
+                   double loopStart, double loopEnd, bool reverse, const KeyRegion *region) noexcept
+    -> Stereo
 {
     const auto length = static_cast<double>(std::min(track.left.size(), track.right.size()));
     const auto validClock = ratio > 0 && ratio <= kMaxSampleRate && speed > 0 && speed <= 2;
@@ -337,9 +340,18 @@ auto KeyLock::next(const Track &track, double position, double ratio, double spe
     // loop end exclusive even before the transport enters the loop.
     const bool bounded = loopStart >= 0 && loopEnd <= length && loopEnd > loopStart &&
                          std::floor(loopStart) == loopStart && std::floor(loopEnd) == loopEnd;
+    if (region && (!bounded || loopStart != 0. || region->anchor < region->begin ||
+                   region->anchor >= region->end || region->end > track.left.size() ||
+                   region->end > track.right.size() ||
+                   loopEnd > static_cast<double>(region->end - region->begin)))
+    {
+        reset();
+        return {};
+    }
     const bool loop = bounded && position >= loopStart;
-    const KeySource source{track,   loop ? loopStart : 0.0, bounded ? loopEnd : length, loop,
-                           reverse, bounded && !loop};
+    const KeySource source{
+        track, loop ? loopStart : 0.0, bounded ? loopEnd : length, loop, reverse, bounded && !loop,
+        region};
     if (reverse)
         position = source.constrain(source.begin + source.end - 1. - position);
     if (speed == 1.0 && (hop == 0 || (phase == hop && unityIncoming)))

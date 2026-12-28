@@ -214,9 +214,16 @@ void TrackBrowser::updateFooter()
     empty.setText(emptyText, juce::dontSendNotification);
     const auto progress = folderProgress();
     const auto libraryPriority = recentLibraryNotice();
-    const auto recommendation = suggestionNotice();
+    const auto recommendation = suggestionNotice(true);
+    const auto loadWarning = loadConfirmation ? loadFeedback() : juce::String{};
+    const auto prioritizeNotice =
+        libraryPriority && (libraryModel.notice == libraryModel.queueMessage ||
+                            libraryModel.notice.startsWith(tr("No se pudo")) ||
+                            libraryModel.notice.startsWith(tr("Biblioteca ocupada")));
     const auto status =
         protectedContent                                          ? protectedFileText()
+        : loadWarning.isNotEmpty()                                ? loadWarning
+        : prioritizeNotice                                        ? libraryModel.notice
         : recommendation.isNotEmpty()                             ? recommendation
         : progress.isNotEmpty() && !libraryPriority               ? progress
         : libraryModel.importing && libraryModel.notice.isEmpty() ? tr("Guardando referencias…")
@@ -226,7 +233,8 @@ void TrackBrowser::updateFooter()
         : docked && !expanded() ? (busy ? tr("Buscando pistas…") : juce::String{})
                                 : tr("⌘ / Ctrl + F para buscar · Flechas para seleccionar");
     const auto queueFeedback =
-        libraryModel.queueMessage.isNotEmpty() && status == libraryModel.queueMessage;
+        (libraryModel.queueMessage.isNotEmpty() && status == libraryModel.queueMessage) ||
+        (libraryModel.suggestion.failed && status == recommendation);
     const auto noticeLayoutChanged = std::exchange(wideNotice, queueFeedback) != queueFeedback;
     notice.setText(status, juce::dontSendNotification);
     const auto summary =
@@ -237,9 +245,11 @@ void TrackBrowser::updateFooter()
             ? tr(" · Reutilizadas ") + juce::String(libraryModel.reused) + tr(" · Errores ") +
                   juce::String(libraryModel.analysisErrors)
             : juce::String{};
-    notice.setTooltip(status + summary);
-    notice.setDescription(status + summary);
-    notice.setTitle(status);
+    const auto accessible =
+        status.isNotEmpty() && status == recommendation ? suggestionNotice() : status;
+    notice.setTooltip(accessible + summary);
+    notice.setDescription(accessible + summary);
+    notice.setTitle(accessible);
     bool layoutChanged = false;
     const auto show = [&layoutChanged](juce::Component &control, bool enabled)
     {

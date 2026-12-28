@@ -16,6 +16,8 @@ void resetTrackControls(Session &session, audio::Deck id, DeckControls &deck,
     if (deck.previousLevel)
         session.setLevel(id, *deck.previousLevel);
     session.protectPlatter(id, false);
+    if (deck.mode == PadMode::roll)
+        session.stopRoll(id);
     const auto sound = deck.sound;
     const auto pfl = deck.pfl;
     const auto scratch = deck.scratch;
@@ -145,37 +147,10 @@ void LiveControls::update(const ViewState &view)
                 d.followingWheel = false;
             d.spinLaunched = false;
         }
-        if (!view.engine.connected)
-        {
-            d.audition = false;
-            if (d.previousLevel || ((d.mode == PadMode::sampler || d.mode == PadMode::jump) &&
-                                    std::ranges::any_of(d.pads, [](bool held) { return held; })))
-                releasePads(id);
-        }
+        releaseInterruptedPads(id, deck, view.engine.connected);
     }
     updatePhase(view.engine);
     updatePlatters();
-}
-void LiveControls::release()
-{
-    pickups.clear();
-    waitingId.clear();
-    pickupMessage.clear();
-    for (const auto id : {Deck::a, Deck::b})
-    {
-        auto &d = state(id);
-        if (d.audition)
-            gesture(id, "cue", false);
-        releasePads(id);
-        d.held = d.shift = d.paddleUp = d.paddleDown = false;
-        releaseReverse(id);
-        cancelTouch(id);
-        d.jogDrive = 0;
-        d.bend = d.jogBend = 0;
-        d.bendStartedMs = 0.;
-        d.bendButtons = {};
-        apply(id);
-    }
 }
 void LiveControls::dispatch(const String &id, float value)
 {
@@ -307,7 +282,11 @@ void LiveControls::gesture(Deck id, const String &name, bool down)
     if (name == "bendPlus" || name == "bendMinus")
         return bendTempo(id, name == "bendPlus", down);
     if (name == "cue")
+    {
+        if (down && !d.shift && d.mode == PadMode::roll && transport(id).playRequested)
+            stopHeldRolls(id);
         return cue(id, down);
+    }
     if (!down)
         return;
     constexpr std::array shortcuts{"stutter", "previous", "back5", "forward5"};
@@ -333,7 +312,11 @@ void LiveControls::press(Deck id, const String &name)
             return;
         }
         if (name == "brake" || transport(id).playRequested)
+        {
+            if (d.mode == PadMode::roll)
+                stopHeldRolls(id);
             session.pause(id);
+        }
         else if (name == "play")
             session.play(id);
         return;
@@ -365,7 +348,7 @@ void LiveControls::press(Deck id, const String &name)
         // A touch can arrive before the mode button in the same MIDI batch.
         return beginVinylHold(id);
     }
-    constexpr std::array modes{"hot", "auto", "cuts", "sampler", "jump"};
+    constexpr std::array modes{"hot", "auto", "cuts", "sampler", "jump", "roll"};
     const auto mode = std::ranges::find_if(modes, [&](const char *key) { return name == key; });
     if (mode != modes.end())
     {
@@ -375,7 +358,8 @@ void LiveControls::press(Deck id, const String &name)
             noteManualTrackControl(session, id, d);
             releasePads(id);
             d.mode = requested;
-            if (requested == PadMode::jump && d.trackReady && !d.performanceGrid().bpm100)
+            if ((requested == PadMode::jump || requested == PadMode::roll) && d.trackReady &&
+                !d.performanceGrid().bpm100)
                 inform(tr("Falta el BPM. Usa Rejilla o Tap."));
         }
         return;

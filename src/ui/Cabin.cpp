@@ -111,6 +111,7 @@ Cabin::Cabin(app::Session &activeSession, bool useHardware, std::filesystem::pat
 Cabin::~Cabin()
 {
     stopTimer();
+    releaseRolls();
     setLookAndFeel(nullptr);
 }
 
@@ -147,6 +148,8 @@ void Cabin::showClips(bool visible)
     recordingPanel.setVisible(false);
     gridPanel.setVisible(false);
     refreshGrid();
+    if (visible)
+        releaseRolls();
     editing = visible;
     browser.restoreDock();
     resized();
