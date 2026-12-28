@@ -143,11 +143,13 @@ void DeckPads::showBank(const app::DeckControls &state, bool hasTrack,
         pads[i].setButtonText(compactFraction ? label.upToFirstOccurrenceOf(" ", false, false)
                                               : label);
         const auto operation = label == number ? mode.getText() : mode.getText() + " · " + label;
-        const auto savedSample =
-            state.mode == app::PadMode::sampler && state.samples[i].has_value();
+        const auto savedSample = state.mode == app::PadMode::sampler &&
+                                 (state.samples[i].has_value() || state.assigned[i].isNotEmpty());
         const auto heldSample = savedSample && state.pads[i] && snapshot.sampleActive[i];
         auto padTitle = tr("Pad") + " " + number + " · " + operation + tr(" · Deck") + " " +
                         style::deckLetter(deck);
+        if (state.mode == app::PadMode::sampler && state.assigned[i].isNotEmpty())
+            padTitle += " · " + state.assigned[i];
         if (savedSample)
             padTitle += heldSample ? tr(" · En reproducción") : tr(" · Punto guardado");
         pads[i].setTitle(padTitle);
@@ -157,7 +159,7 @@ void DeckPads::showBank(const app::DeckControls &state, bool hasTrack,
                                      tr(". Mantén para repetir. Suelta para parar. Mayús borra.")
                                : padTitle);
         selected(pads[i], state.activePad(i), accent, heldSample);
-        pads[i].setEnabled(hasTrack);
+        pads[i].setEnabled(hasTrack || savedSample);
     }
 }
 

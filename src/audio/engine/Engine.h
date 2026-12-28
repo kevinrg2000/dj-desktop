@@ -49,6 +49,12 @@ enum class Deck
 };
 inline constexpr auto kDeckCount = static_cast<std::size_t>(Deck::count);
 
+enum class PreviewRoute
+{
+    headphones,
+    master
+};
+
 enum class State
 {
     empty,
@@ -152,6 +158,11 @@ class Engine final
     // the release remains available even when the ordinary command ring is full.
     auto triggerSample(Deck deck, unsigned slot, double startSeconds, double lengthSeconds,
                        bool repeat = false) noexcept -> bool;
+    // Control thread. A null source removes the pad. Rejection retains the caller's PCM.
+    auto installPad(Deck deck, unsigned slot, std::unique_ptr<Track> &source) noexcept -> bool;
+    [[nodiscard]] auto padPending(Deck deck, unsigned slot) const noexcept -> bool;
+    // Stored pads do not need a deck track. Releases bypass a full transport ring.
+    auto triggerPad(Deck deck, unsigned slot, bool down) noexcept -> bool;
     // Zero rejects a request. A nonzero ticket is confirmed in the next published block.
     auto syncPhase(Deck follower, const PhaseGrid &grid) noexcept -> std::uint64_t;
     void cancelPhase() noexcept;
@@ -160,8 +171,9 @@ class Engine final
     auto setMaster(float gain) noexcept -> bool;
     // Monitor crossfade: zero selects pre-fader decks, one selects the master.
     auto setMonitor(bool a, bool b, float mix, float volume) noexcept -> bool;
-    // Headphones only. Invalidate before changing an independent cue device.
-    auto previewClip(std::unique_ptr<Track>, bool loop, bool replaceAtWrap) noexcept -> bool;
+    // Public preview is output-only, after recording and capture. Invalidate before rerouting.
+    auto previewClip(std::unique_ptr<Track>, bool loop, bool replaceAtWrap,
+                     PreviewRoute route = PreviewRoute::headphones) noexcept -> bool;
     void stopClipPreview() noexcept;
     void invalidateClipPreview() noexcept;
     [[nodiscard]] auto clipPreviewEpoch() const noexcept -> std::uint64_t;

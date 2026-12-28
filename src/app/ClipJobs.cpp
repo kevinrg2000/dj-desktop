@@ -90,6 +90,11 @@ auto perform(const std::filesystem::path &path, ClipRequest request) -> ClipResu
     ClipResult result;
     result.job = request.job;
     clips::ClipStore store(path);
+    if (request.job == ClipJob::sampler)
+    {
+        result.rendered.track = audition(store, request);
+        return result;
+    }
     if (request.job == ClipJob::audition || request.job == ClipJob::exportFile)
     {
         auto track = audition(store, request);

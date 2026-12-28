@@ -80,14 +80,18 @@ void ClipPanel::refreshProject()
     projects.setSelectedId(studio.active() + 1, juce::dontSendNotification);
     const auto switched = activeProject != studio.active();
     activeProject = studio.active();
-    bank.updateContent();
-    bank.repaint();
     if (switched)
+    {
         blockIndex = 0;
-    if ((switched || getNumRows() > bankSize) && getNumRows() > 0)
-        bank.selectRow(switched ? 0 : getNumRows() - 1);
-    bankSize = getNumRows();
-    timeline.setBankClip(bank.getSelectedRow());
+        previewDestination.setSelectedId(1, juce::dontSendNotification);
+        resized();
+    }
+    if (switched || playbackPattern != studio.project().patternId)
+    {
+        playbackPattern = studio.project().patternId;
+        clearPlaybackRange();
+    }
+    refreshBank(switched);
     refreshPatterns();
     const auto bpm = juce::String{static_cast<double>(studio.project().bpm100) / 100.0, 2}
                          .trimCharactersAtEnd("0")
@@ -103,6 +107,16 @@ void ClipPanel::refreshEditor()
     const auto &project = studio.project();
     const auto editable = studio.ready() && !studio.busy();
     const auto picked = timeline.selected();
+    const auto count = timeline.selectionCount();
+    const auto hidden = timeline.hiddenSelectionCount();
+    auto countText = juce::String(count) + (count == 1 ? tr(" clip") : tr(" clips"));
+    if (hidden)
+        countText += tr(" · ") + juce::String(hidden) + tr(" fuera");
+    summary.setText(countText, juce::dontSendNotification);
+    summary.setTitle(countText);
+    const auto gesture = timeline.gestureHint();
+    hint.setText(gesture, juce::dontSendNotification);
+    hint.setTooltip(gesture);
     const auto at = timeline.tick();
     const auto row = tr("carril ") + juce::String{timeline.lane() + 1};
     const auto position = row + tr(" · ") + clipPosition(at);
@@ -117,12 +131,24 @@ void ClipPanel::refreshEditor()
         split.setEnabled(editable && at > part.start && at < part.start + part.length);
     }
     trim.setEnabled(editable && picked >= 0);
-    remove.setEnabled(trim.isEnabled());
+    const auto removeLabel = count > 1 ? tr("Quitar ") + juce::String(count) : tr("Quitar clip");
+    remove.setButtonText(removeLabel);
+    remove.setTitle(count > 1 ? removeLabel + tr(" clips del patrón. Conservar las tomas.")
+                              : tr("Quitar el clip del patrón. Conservar la toma."));
+    remove.setEnabled(editable && count > 0);
+    const auto single = tr("Elige un solo clip.");
+    split.setTooltip(count == 1 ? juce::String{} : single);
+    trim.setTooltip(count == 1 ? juce::String{} : single);
+    split.setDescription(split.getTooltip());
+    trim.setDescription(trim.getTooltip());
     undo.setEnabled(editable && studio.canUndo());
     redo.setEnabled(editable && studio.canRedo());
-    const auto clip = bank.getSelectedRow();
-    add.setEnabled(editable && clip >= 0 && studio.wave(clip) != nullptr);
-    duplicate.setEnabled(trim.isEnabled());
+    const auto rows = bankRows(bank.getSelectedRows());
+    add.setEnabled(
+        editable && !rows.empty() &&
+        std::ranges::all_of(rows, [this](int clip) { return studio.wave(clip) != nullptr; }));
+    deleteBank.setEnabled(editable && !rows.empty());
+    duplicate.setEnabled(editable && count > 0);
     refreshDestinations();
     newProject.setEnabled(editable);
     projects.setEnabled(editable);

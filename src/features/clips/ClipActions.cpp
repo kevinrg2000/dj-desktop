@@ -165,11 +165,11 @@ void ClipPanel::help()
 {
     browserDialog::confirm(
         *this, tr("Ayuda de Compases"),
-        tr("Crea un sonido o toma un recorte en pausa. Elige Pintar para repetirlo en la rejilla. "
-           "Repetir vincula patrones. Duplicar patrón crea una variación. Usa las flechas para "
-           "mover "
-           "el clip y Mayús + flechas para mover el cursor. Deshaz con ⌘ o Ctrl + Z. "
-           "Elige Enviar a A o Enviar a B para revisar el tramo y cargarlo en pausa."),
+        tr("⌘ + clic añade o quita de la selección. Mayús + clic elige un rango. "
+           "Arrastra desde un hueco para seleccionar, con ⌘ para pintar o con Opción para quitar. "
+           "Arrastra un clip elegido para mover el grupo o con ⌘ para copiar. Las flechas mueven "
+           "el grupo y Mayús + flechas mueve el cursor. Intro añade el Banco al cursor. "
+           "Eliminar actúa sobre la colección enfocada. ⌘ + Z deshace."),
         tr("Entendido"), {});
 }
 } // namespace dj::ui

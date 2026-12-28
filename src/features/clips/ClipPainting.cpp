@@ -22,10 +22,19 @@ auto ClipTimeline::brushCell(juce::Point<int> pointer) const -> std::optional<Br
     return BrushCell{tickAt(pointer.x), lane};
 }
 
-void ClipTimeline::beginStroke()
+void ClipTimeline::beginStroke(bool erase)
 {
-    if (studio.ready() && !studio.busy())
-        stroke = Stroke{studio.project(), studio.version(), {}, false};
+    if (!studio.ready() || studio.busy())
+        return;
+    const auto clip = bankSelection.size() == 1 ? bankSelection.front() : -1;
+    if (!erase && !studio.wave(clip))
+    {
+        if (onNotice)
+            onNotice(tr("Elige una toma del Banco para pintar"), true);
+        return;
+    }
+    stroke = Stroke{
+        .draft = studio.project(), .version = studio.version(), .erase = erase, .clip = clip};
 }
 
 void ClipTimeline::applyBrush(BrushCell cell)
@@ -38,7 +47,7 @@ void ClipTimeline::applyBrush(BrushCell cell)
                                                           part.start <= cell.tick &&
                                                           cell.tick < part.start + part.length;
                                                });
-    if (tool == Tool::erase)
+    if (stroke->erase)
     {
         if (occupied != draft.parts.end())
         {
@@ -47,11 +56,11 @@ void ClipTimeline::applyBrush(BrushCell cell)
         }
         return;
     }
-    if (occupied != draft.parts.end() || !studio.wave(bankSelection))
+    if (occupied != draft.parts.end() || !studio.wave(stroke->clip))
         return;
-    const auto length = draft.clips[static_cast<std::size_t>(bankSelection)].ticks();
+    const auto length = draft.clips[static_cast<std::size_t>(stroke->clip)].ticks();
     const auto start = cell.tick / step * step;
-    const auto fixed = clips::place(draft, {bankSelection, cell.lane, start, 0, length});
+    const auto fixed = clips::place(draft, {stroke->clip, cell.lane, start, 0, length});
     stroke->edited = stroke->edited || fixed;
 }
 
@@ -79,7 +88,13 @@ void ClipTimeline::extendStroke(juce::Point<int> pointer)
         }
     }
     applyBrush(*cell);
-    setCursor(cell->tick, cell->lane);
+    if (onPreview && stroke->erase)
+    {
+        const auto count = studio.project().parts.size() - stroke->draft.parts.size();
+        onPreview(tr("Quitar ") + juce::String(count) + (count == 1 ? tr(" clip") : tr(" clips")),
+                  false);
+    }
+    repaint();
 }
 
 void ClipTimeline::finishStroke()
@@ -97,6 +112,8 @@ void ClipTimeline::cancelStroke()
     if (stroke)
     {
         stroke.reset();
+        if (onPreview)
+            onPreview({}, false);
         repaint();
     }
 }
@@ -119,8 +136,14 @@ void ClipTimeline::refreshMixControls()
         mutes[i].setToggleState(project.muted[i], juce::dontSendNotification);
     }
     const auto part = selected();
-    hitLevel.setVisible(part >= 0);
-    hitLevel.setEnabled(enabled);
+    hitLevel.setVisible(selectionCount() > 0);
+    hitLevel.setEnabled(enabled && part >= 0);
+    const auto guide = part >= 0 ? tr("Intensidad del clip seleccionado")
+                                 : tr("Selecciona un solo clip para ajustar el golpe");
+    hitLevel.setTitle(guide);
+    hitLevel.setTooltip(guide);
+    if (part < 0)
+        hitLevel.setButtonText(tr("Golpe"));
     if (part >= 0)
         hitLevel.setButtonText(tr("Golpe ") +
                                percent(project.parts[static_cast<std::size_t>(part)].gain));

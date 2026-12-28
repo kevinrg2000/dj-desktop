@@ -16,6 +16,7 @@ void checkSuggestionCycle();
 void checkRoll();
 void checkLibrary();
 void checkClips();
+void checkBankHistory();
 void checkStudio();
 void checkGrid();
 void checkMaster();
@@ -304,6 +305,7 @@ auto main(int argc, char **argv) -> int
             checkSuggestionCycle();
             checkLibrary();
             checkClips();
+            checkBankHistory();
             checkStudio();
             checkGrid();
             checkMaster();

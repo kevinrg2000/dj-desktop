@@ -24,7 +24,7 @@ endfunction()
 
 include(cmake/SQLite.cmake)
 set(DJ_DOMAIN_SOURCES src/domain/Vinyl.h src/domain/TempoMatch.h src/domain/BeatGrid.cpp src/domain/BeatGrid.h
-    src/domain/Catalog.h src/domain/Arrangement.cpp src/domain/Sequence.cpp src/domain/Sequence.h src/domain/Arrangement.h
+    src/domain/Catalog.h src/domain/Arrangement.cpp src/domain/ArrangementEdits.cpp src/domain/Sequence.cpp src/domain/Sequence.h src/domain/Arrangement.h
     src/domain/OutputConfiguration.cpp
     src/domain/OutputConfiguration.h
 )
@@ -64,12 +64,12 @@ else()
     message(FATAL_ERROR "DJ Desktop uses the macOS or Windows native decoder")
 endif()
 set(DJ_CATALOG_CPP src/infrastructure/catalog/CatalogGrid.cpp src/infrastructure/catalog/CatalogAnalysis.cpp
-    src/infrastructure/TrackMemory.cpp src/infrastructure/FolderImport.cpp src/features/waveform/TrackPreparation.cpp src/features/waveform/BandBalance.cpp src/app/CatalogPreparation.cpp src/app/CatalogResults.cpp src/infrastructure/catalog/CatalogSuggestion.cpp
+    src/infrastructure/PadStore.cpp src/infrastructure/TrackMemory.cpp src/infrastructure/FolderImport.cpp src/features/waveform/TrackPreparation.cpp src/features/waveform/BandBalance.cpp src/app/CatalogPreparation.cpp src/app/CatalogResults.cpp src/infrastructure/catalog/CatalogSuggestion.cpp
     src/infrastructure/MediaInfo.cpp src/app/CatalogWorker.cpp src/app/CatalogImport.cpp
     src/infrastructure/catalog/Catalog.cpp src/infrastructure/catalog/CatalogLists.cpp
     src/infrastructure/catalog/CatalogSchema.cpp src/infrastructure/catalog/CatalogSearch.cpp
     src/infrastructure/catalog/Sqlite.cpp)
-list(APPEND DJ_IO_SOURCES ${DJ_NATIVE_READER} ${DJ_CATALOG_CPP} src/app/CatalogWorker.h src/domain/Suggestion.h src/features/waveform/Spectrum.h src/infrastructure/TrackMemory.h src/infrastructure/FolderImport.h src/features/waveform/TrackPreparation.h src/domain/TrackAnalysis.h
+list(APPEND DJ_IO_SOURCES ${DJ_NATIVE_READER} ${DJ_CATALOG_CPP} src/app/CatalogWorker.h src/domain/Suggestion.h src/features/waveform/Spectrum.h src/infrastructure/PadStore.h src/infrastructure/TrackMemory.h src/infrastructure/FolderImport.h src/features/waveform/TrackPreparation.h src/domain/TrackAnalysis.h
     src/infrastructure/MediaInfo.h src/infrastructure/catalog/Catalog.h
     src/infrastructure/catalog/CatalogSearch.h src/infrastructure/catalog/Sqlite.h)
 add_library(dj_engine STATIC ${DJ_ENGINE_SOURCES})
@@ -104,12 +104,12 @@ if(BUILD_TESTING)
     set(DJ_TEST_SOURCES tests/domain/TempoMatchTests.cpp tests/domain/BeatGridTests.cpp
         tests/audio/engine/MasterTests.cpp tests/audio/engine/MasterConcurrency.cpp
         tests/integration/MasterRunTests.cpp tests/infrastructure/MasterWriterTests.cpp
-        tests/audio/engine/CaptureTests.cpp tests/audio/engine/ClipSoundTests.cpp tests/audio/engine/ClipPreviewTests.cpp tests/domain/SequenceTests.cpp tests/domain/ArrangementTests.cpp
+        tests/audio/engine/CaptureTests.cpp tests/audio/engine/ClipSoundTests.cpp tests/audio/engine/ClipPreviewTests.cpp tests/audio/engine/StoredPadTests.cpp tests/domain/SequenceTests.cpp tests/domain/GroupEditTests.cpp tests/domain/ArrangementTests.cpp
         tests/infrastructure/ClipStoreTests.cpp tests/infrastructure/CatalogTests.cpp tests/infrastructure/MediaInfoTests.cpp
         tests/integration/RetryTests.cpp tests/integration/CatalogWorkerTests.cpp tests/infrastructure/FolderImportTests.cpp tests/infrastructure/PreparationTests.cpp tests/domain/OutputConfigurationTests.cpp
         tests/audio/engine/EngineTests.cpp tests/audio/engine/BeatJumpTests.cpp tests/audio/engine/RollTests.cpp tests/audio/engine/PerformanceTests.cpp tests/audio/engine/SamplerTests.cpp tests/audio/engine/SpinTests.cpp tests/audio/engine/EqualizerTests.cpp tests/audio/engine/PhaseSyncTests.cpp tests/audio/engine/ReverbTests.cpp
         tests/audio/engine/KeyLockTests.cpp tests/audio/engine/KeyLockQualityTests.cpp tests/audio/engine/KeyLoopTests.cpp tests/audio/engine/LoopBoundaryTests.cpp
-        tests/infrastructure/TrackMemoryTests.cpp tests/infrastructure/SuggestionTests.cpp tests/infrastructure/AdaptiveEqTests.cpp tests/infrastructure/WaveformTests.cpp tests/infrastructure/BarGridTests.cpp tests/infrastructure/PhraseGridTests.cpp tests/infrastructure/SpectralPulseTests.cpp tests/infrastructure/PatternMeterTests.cpp tests/infrastructure/BeatPathTests.cpp
+        tests/infrastructure/PadStoreTests.cpp tests/infrastructure/TrackMemoryTests.cpp tests/infrastructure/SuggestionTests.cpp tests/infrastructure/AdaptiveEqTests.cpp tests/infrastructure/WaveformTests.cpp tests/infrastructure/BarGridTests.cpp tests/infrastructure/PhraseGridTests.cpp tests/infrastructure/SpectralPulseTests.cpp tests/infrastructure/PatternMeterTests.cpp tests/infrastructure/BeatPathTests.cpp
         tests/infrastructure/WavReaderTests.cpp
         tests/infrastructure/Mp3BoundaryTests.cpp tests/integration/DeckLoadingTests.cpp
         tests/audio/devices/CallbackTimingTests.cpp tests/audio/devices/CueBridgeTests.cpp)
@@ -136,7 +136,7 @@ if(DJ_BUILD_DESKTOP AND (NOT DJ_ENABLE_COVERAGE OR APPLE)
     set(DJ_APP_HEADERS src/ui/TempoText.h src/app/GridStudio.h src/features/grid/GridPanel.h
         src/app/MasterStudio.h src/features/recording/MasterPanel.h
         src/app/SessionText.h src/app/ClipJobs.h src/app/ClipStudio.h
-        src/features/clips/StudioForms.h src/features/clips/ClipForm.h src/features/clips/ClipTimeline.h src/features/clips/ClipPanel.h src/app/Library.h src/app/LiveControls.h src/app/WheelMotion.h
+        src/features/clips/StudioForms.h src/features/clips/ClipForm.h src/features/clips/ClipTimeline.h src/features/clips/ClipPanel.h src/app/PadShelf.h src/app/Library.h src/app/LiveControls.h src/app/WheelMotion.h
         src/features/library/BrowserTable.h src/features/library/BrowserDialog.h src/features/library/BrowserSources.h src/ui/DeckPads.h src/ui/EffectBar.h src/ui/ConsoleKnob.h
         src/ui/WaveDisplay.h src/ui/WaveOverview.h src/features/midi/MixtrackLights.h src/ui/WaveDrawing.h src/features/library/FolderAnalysis.h src/features/library/FolderScan.h src/features/library/TrackBrowser.h src/features/midi/MidiBindings.h
         src/features/midi/MixtrackInput.h src/ui/MidiPanel.h src/app/PlayingReplacement.h src/app/Session.h src/app/OutputPreferences.h src/app/Text.h src/audio/devices/CallbackTiming.h src/audio/devices/StereoOutput.h src/audio/devices/HeadphoneOutput.h
@@ -152,7 +152,7 @@ endif()
 set(DJ_OWN_SOURCES ${DJ_COPY_SOURCE} ${DJ_DOMAIN_SOURCES} ${DJ_ENGINE_SOURCES} ${DJ_IO_SOURCES} ${DJ_TEST_SOURCES}
     ${DJ_APP_CPP} ${DJ_HARNESS_SOURCES} ${DJ_DEVICE_TESTS} ${DJ_APP_HEADERS} ${DJ_TEST_HEADERS} ${DJ_BENCHMARK})
 set(DJ_CORE_CPP src/audio/devices/CueBridge.cpp src/domain/BeatGrid.cpp ${DJ_RECORDING_CPP} src/audio/engine/MasterRecorder.cpp
-    src/domain/Arrangement.cpp src/domain/Sequence.cpp src/audio/dsp/ClipSound.cpp src/audio/engine/Capture.cpp src/audio/engine/ArrangementRender.cpp
+    src/domain/Arrangement.cpp src/domain/ArrangementEdits.cpp src/domain/Sequence.cpp src/audio/dsp/ClipSound.cpp src/audio/engine/Capture.cpp src/audio/engine/ArrangementRender.cpp
     src/infrastructure/ClipFiles.cpp src/infrastructure/ClipStore.cpp src/infrastructure/ClipSchema.cpp ${DJ_CATALOG_CPP} src/audio/dsp/DeckProcessor.cpp src/audio/dsp/KeyLock.cpp src/features/waveform/Waveform.cpp src/features/waveform/HarmonicGrid.cpp src/features/waveform/PhraseGrid.cpp src/features/waveform/SpectralPulse.cpp src/features/waveform/BeatPath.cpp src/features/waveform/PatternMeter.cpp src/features/waveform/BarGrid.cpp src/features/waveform/TempoConsensus.cpp src/features/waveform/SpectralTempo.cpp src/features/waveform/PercussionTempo.cpp src/features/waveform/PulseGrid.cpp src/domain/OutputConfiguration.cpp src/audio/engine/Engine.cpp src/audio/engine/Voice.cpp src/audio/engine/Roll.cpp
     src/infrastructure/WavReader.cpp src/infrastructure/DeckLoader.cpp
     src/infrastructure/TrackReader.cpp src/infrastructure/Mp3Boundary.cpp ${DJ_NATIVE_READER})

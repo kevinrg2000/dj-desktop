@@ -17,7 +17,9 @@ enum class Action
     beatJump,
     roll,
     loopEntry,
-    sample
+    sample,
+    installPad,
+    playPad
 };
 
 struct Stop
@@ -204,6 +206,12 @@ class TransportQueue
             break;
         case Action::sample:
             voice.trigger({command.slot, command.seconds, command.duration, command.repeat});
+            break;
+        case Action::installPad:
+            voice.installPad(command.slot, command.track);
+            break;
+        case Action::playPad:
+            voice.playPad(command.slot);
             break;
         case Action::loopEntry:
             voice.seek(command.seconds, command.loopEnd);

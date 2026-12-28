@@ -1,6 +1,6 @@
 # Primera mezcla con DJ Desktop
 
-Abre [DJ Desktop para Mac](../build/package/RollTrio/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás su nombre, el par del máster, la frecuencia y el tamaño de búfer en la cabecera.
+Abre [DJ Desktop para Mac](../build/package/Seleccion/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás su nombre, el par del máster, la frecuencia y el tamaño de búfer en la cabecera.
 
 Al abrir, la cabina muestra las dos ondas encima de los decks, el mezclador y los efectos en el centro y la biblioteca debajo. Usa **Cabina** para volver a los decks o el botón de ampliación de la biblioteca para ver más filas. Arrastra una fila a un deck en pausa para cargarla. **Compases** abre el montaje y conserva la biblioteca debajo.
 

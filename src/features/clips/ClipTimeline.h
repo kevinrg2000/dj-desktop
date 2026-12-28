@@ -16,6 +16,7 @@ auto clipPosition(int tick) -> juce::String;
 auto clipColour(int source) -> juce::Colour;
 auto clipFill(int source, bool available) -> juce::Colour;
 auto clipBankDrag(std::uint64_t version, int clip) -> juce::String;
+auto clipBankDrag(std::uint64_t version, std::span<const int> clips) -> juce::String;
 auto clipSource(int source) -> juce::String;
 auto clipText(const std::string &) -> juce::String;
 
@@ -25,8 +26,13 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
     explicit ClipTimeline(app::ClipStudio &);
     void updateProject(bool changedProject);
     void setSnap(int tickStep);
-    void setTool(int mode);
-    void setBankClip(int clip) { bankSelection = clip; }
+    void setBankClips(std::span<const int>);
+    void setBankClip(int clip);
+    void addClips(std::span<const int>);
+    void deleteSelected();
+    [[nodiscard]] auto selectionCount() const -> int;
+    [[nodiscard]] auto hiddenSelectionCount() const -> int;
+    [[nodiscard]] auto gestureHint() const -> juce::String;
     void setBar(int oneBased);
     [[nodiscard]] auto visibleBar() const -> int { return bar; }
     void refreshPlayhead();
@@ -46,12 +52,6 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
     std::function<void(juce::String, bool error)> onNotice, onPreview;
 
   private:
-    enum class Tool
-    {
-        select,
-        paint,
-        erase
-    };
     enum class Placement
     {
         available,
@@ -63,11 +63,21 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
     };
     struct Drag
     {
-        clips::Part source, target;
-        int replace{-1}, grab{};
+        std::vector<int> indices, bank;
+        std::vector<clips::Part> targets;
         std::uint64_t version{};
-        bool previewed{};
+        int reference{-1}, grab{}, tickDelta{}, laneDelta{}, start{}, lane{};
+        bool copy{};
         Placement result{Placement::available};
+        juce::String message;
+    };
+    struct Press
+    {
+        juce::Point<int> origin;
+        juce::ModifierKeys modifiers;
+        std::uint64_t version{};
+        int part{-1};
+        bool started{};
     };
     struct BrushCell
     {
@@ -78,7 +88,8 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
         clips::Project draft;
         std::uint64_t version{};
         std::optional<BrushCell> last;
-        bool edited{};
+        bool edited{}, erase{};
+        int clip{-1};
     };
     void paint(juce::Graphics &) override;
     void paintGrid(juce::Graphics &);
@@ -91,6 +102,8 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
     void focusLost(FocusChangeType) override;
     void visibilityChanged() override;
     auto keyPressed(const juce::KeyPress &) -> bool override;
+    void mouseMove(const juce::MouseEvent &) override;
+    void mouseExit(const juce::MouseEvent &) override;
     void mouseDown(const juce::MouseEvent &) override;
     void mouseDrag(const juce::MouseEvent &) override;
     void mouseUp(const juce::MouseEvent &) override;
@@ -101,12 +114,20 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
 
     void setCursor(int value, int lane);
     void moveSelected(int direction, int laneDelta);
-    void commit(const clips::Part &, int replace);
+    void selectAt(juce::Point<int>, juce::ModifierKeys);
+    void selectRange(int index);
+    void selectArea(juce::Point<int> pointer);
+    void beginGesture();
+    void editGroup(std::span<const int>, int tickDelta, int laneDelta, bool copy);
+    void commitDraft(clips::Project draft, std::vector<clips::Part> selected);
+    [[nodiscard]] auto selectedIndices() const -> std::vector<int>;
+    [[nodiscard]] auto partAt(juce::Point<int>) const -> int;
+    [[nodiscard]] auto selectionStatus() const -> juce::String;
     void refreshSelection();
     void preview(juce::Point<int> pointer);
     void cancelDrag(const juce::String &message = {}, bool error = false);
     void finishDrag();
-    void beginStroke();
+    void beginStroke(bool erase);
     void extendStroke(juce::Point<int>);
     void applyBrush(BrushCell);
     void finishStroke();
@@ -114,8 +135,14 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
     void refreshMixControls();
     void setMuted(int lane);
     void editLevel(int lane, int part = -1);
-    [[nodiscard]] auto bankClip(const SourceDetails &) const -> int;
-    [[nodiscard]] auto placement(clips::Part, int replace) const -> Placement;
+    [[nodiscard]] auto bankClips(const SourceDetails &) const -> std::vector<int>;
+    [[nodiscard]] auto placement(const Drag &) const -> Placement;
+    [[nodiscard]] auto collision(const Drag &) const -> std::optional<clips::Part>;
+    void bankTargets(Drag &) const;
+    void groupTargets(Drag &, juce::Point<int>) const;
+    [[nodiscard]] static auto dragStatus(const Drag &) -> juce::String;
+    void cancelGesture();
+    void setHint(bool overPart);
     [[nodiscard]] static auto issue(Placement) -> juce::String;
     [[nodiscard]] auto laneRect(int lane) const -> juce::Rectangle<int>;
     [[nodiscard]] auto laneAt(int y) const -> int;
@@ -136,10 +163,18 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
     std::array<CabinButton, kLanes> levels, mutes;
     CabinButton hitLevel;
     int cursor{}, currentLane{}, step{2};
-    int bar{}, pattern{-1}, bankSelection{-1}, playhead{-1};
-    Tool tool{Tool::select};
+    int bar{}, pattern{-1}, playhead{-1};
+    // The pair (lane, start) is unique within a pattern even if bank indices change.
+    std::optional<clips::Part> selectionAnchor;
+    std::vector<int> bankSelection;
+    std::vector<clips::Part> chosen;
+    std::vector<std::string> bankIds;
+    void remapSelection();
+    std::optional<std::vector<clips::Part>> pendingSelection;
+    std::optional<Press> press;
+    juce::Rectangle<int> selectionFrame;
+    bool framing{}, overPart{};
     std::optional<Drag> drag;
     std::optional<Stroke> stroke;
-    std::optional<clips::Part> pendingSelection;
 };
 } // namespace dj::ui

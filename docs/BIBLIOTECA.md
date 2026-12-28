@@ -114,19 +114,19 @@ Un mapa de pulsos dañado queda pendiente de medición al volver a abrir la bibl
 
 ## Copiar la biblioteca o recuperar una copia
 
-En Mac, el paquete RollTrio incluye `dj_catalog_copy` al lado de la aplicación. Esta herramienta de Terminal crea un catálogo independiente dentro de **una carpeta que aún no exista**. Elige un destino privado en un disco local compatible con enlaces duros. El respaldo conserva el esquema 9 o 10 del original.
+En Mac, el paquete Seleccion incluye `dj_catalog_copy` al lado de la aplicación. Esta herramienta de Terminal crea un catálogo independiente dentro de **una carpeta que aún no exista**. Elige un destino privado en un disco local compatible con enlaces duros. El respaldo conserva el esquema 9 o 10 del original.
 
 Para guardar el estado de tu biblioteca, ejecuta el siguiente ejemplo desde la raíz del proyecto. Puedes cambiar el nombre de la carpeta de destino en cada ocasión.
 
 ```sh
 base="$HOME/Library/Application Support/DJ Desktop"
-build/package/RollTrio/dj_catalog_copy "$base/Library/catalog.sqlite3" "$base/Respaldo 01"
+build/package/Seleccion/dj_catalog_copy "$base/Library/catalog.sqlite3" "$base/Respaldo 01"
 ```
 
 Para recuperar ese respaldo en una carpeta nueva y comprobarlo sin reemplazar la biblioteca activa, usa el mismo programa con el archivo de la copia como origen.
 
 ```sh
-build/package/RollTrio/dj_catalog_copy "$base/Respaldo 01/catalog.sqlite3" "$base/Library recuperada"
+build/package/Seleccion/dj_catalog_copy "$base/Respaldo 01/catalog.sqlite3" "$base/Library recuperada"
 ```
 
 Para recuperar el estado anterior a la actualización, puedes usar el archivo `library.sqlite3` de `catalog.sqlite3.before-v10` como origen. El resultado se llama `catalog.sqlite3`. La herramienta comprueba la estructura, las referencias y la integridad de SQLite. No activa la copia por sí sola. Si decides cambiar de biblioteca, cierra DJ Desktop, conserva la carpeta Library actual completa con otro nombre y solo entonces cambia el nombre de la carpeta recuperada a Library. Al abrir, una base antigua se actualizará al esquema actual.

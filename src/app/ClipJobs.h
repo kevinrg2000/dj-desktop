@@ -18,7 +18,8 @@ enum class ClipJob
     redo,
     render,
     audition,
-    exportFile
+    exportFile,
+    sampler
 };
 struct ClipResult
 {
@@ -60,7 +61,12 @@ struct ClipStudio::Impl
     std::vector<clips::Project> all;
     int index{-1}, requested{};
     ClipWaves waves;
-    std::vector<clips::Project> past, future;
+    struct EditSnapshot
+    {
+        clips::Project project;
+        ClipWaves waves;
+    };
+    std::vector<EditSnapshot> past, future;
     std::array<std::optional<Anchor>, 3> anchors;
     std::optional<Recording> recording;
     std::future<ClipResult> worker;
@@ -69,23 +75,29 @@ struct ClipStudio::Impl
     audio::Deck destination{};
     bool cancelling{};
     std::optional<std::stop_source> exporting;
+    SamplerResult samplerResult;
     struct Listen
     {
         int first{}, last{};
         bool sequence{}, pending{}, replacing{};
         std::uint64_t epoch{};
+        audio::PreviewRoute route{audio::PreviewRoute::headphones};
     };
     std::optional<Listen> listening;
     void stopListening();
     void refreshLoop();
     void acceptPreview(std::unique_ptr<audio::Track>);
     auto prepareSound(ClipRequest &, int steps, const SoundSource &) -> juce::String;
-    auto audition(ClipRequest request, bool replacing = false) -> bool;
+    auto audition(ClipRequest request, audio::PreviewRoute route = audio::PreviewRoute::headphones,
+                  bool replacing = false) -> bool;
 
     auto say(const juce::String &text) -> bool;
     auto start(ClipRequest request, const char *progress) -> bool;
     void accept(ClipResult result);
     void applyEdit(ClipJob job, clips::Project next);
+    void acceptCapture(ClipResult);
+    void restore(ClipJob job);
+    static void remember(std::vector<EditSnapshot> &history, EditSnapshot entry);
     void deliver(RenderedMix mix);
     void acknowledge(const ViewState &view);
     void finishCapture();

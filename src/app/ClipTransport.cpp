@@ -140,7 +140,7 @@ auto ClipStudio::saveSound(juce::String name, int steps, const SoundSource &sour
 auto ClipStudio::Impl::prepareSound(ClipRequest &request, int steps, const SoundSource &source)
     -> juce::String
 {
-    if (steps < 1 || steps > clips::kBar || (steps & (steps - 1)))
+    if (!clips::validSteps(steps, source.deck.has_value()))
         return tr("Elige la duración en pasos.");
 
     auto &next = request.project;

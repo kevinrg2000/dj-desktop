@@ -74,15 +74,15 @@ Los tests de dominio usan valores numéricos. Para pruebas de reproducción util
 
 El paquete incluye la aplicación y la herramienta de Terminal [dj_catalog_copy](BIBLIOTECA.md). El ZIP genérico contiene archivos de compilación y documentación. Su generación funciona también en la rama remota sin el archivo de GitHub Actions. Ese archivo solo existe en el Mac local hasta que GitHub permita enviar el workflow.
 
-La entrega RollTrio usa una carpeta separada para conservar los paquetes anteriores. Después de compilar Release, instala con `cmake --install build/release --prefix build/package/RollTrio`. En macOS comprueba la firma ad hoc con `codesign --verify --deep --strict --verbose=2 "build/package/RollTrio/DJ Desktop.app"`. El ZIP de fuentes de esta entrega se genera en la misma carpeta con el comando indicado abajo. No abras la aplicación si hay una sesión abierta. La ejecución en Windows x64 queda pendiente.
+La entrega Seleccion usa una carpeta separada para conservar los paquetes anteriores. Después de compilar Release, instala con `cmake --install build/release --prefix build/package/Seleccion`. En macOS comprueba la firma ad hoc con `codesign --verify --deep --strict --verbose=2 "build/package/Seleccion/DJ Desktop.app"`. El ZIP de fuentes de esta entrega se genera en la misma carpeta con el comando indicado abajo. No abras la aplicación si hay una sesión abierta. La ejecución en Windows x64 queda pendiente.
 
-Desde la raíz, después de Release, ejecuta los comandos siguientes. El archivo `build/package/RollTrio/DJ-Desktop-source.zip` de fuentes sirve para transferir el código a otro equipo autorizado. Incluye un manifiesto SHA-256 interno y excluye dependencias, herramientas, medios, capturas y binarios. La primera preparación en el equipo de destino requiere los archivos de dependencias o acceso a sus fuentes oficiales. La firma local de Mac es ad hoc y no sirve para distribución pública.
+Desde la raíz, después de Release, ejecuta los comandos siguientes. El archivo `build/package/Seleccion/DJ-Desktop-source.zip` de fuentes sirve para transferir el código a otro equipo autorizado. Incluye un manifiesto SHA-256 interno y excluye dependencias, herramientas, medios, capturas y binarios. La primera preparación en el equipo de destino requiere los archivos de dependencias o acceso a sus fuentes oficiales. La firma local de Mac es ad hoc y no sirve para distribución pública.
 
 ```sh
-cmake --install build/release --prefix build/package/RollTrio
+cmake --install build/release --prefix build/package/Seleccion
 python3 scripts/source_package.py
-codesign --force --sign - --timestamp=none "build/package/RollTrio/DJ Desktop.app"
-codesign --verify --deep --strict --verbose=2 "build/package/RollTrio/DJ Desktop.app"
+codesign --force --sign - --timestamp=none "build/package/Seleccion/DJ Desktop.app"
+codesign --verify --deep --strict --verbose=2 "build/package/Seleccion/DJ Desktop.app"
 
 ```
 
@@ -98,9 +98,9 @@ cmake --build --preset release
 ctest --preset release
 cmake --preset coverage
 cmake --build --preset coverage
-cmake --install build/release --prefix build/package/RollTrio
-dumpbin /DEPENDENTS "build/package/RollTrio/DJ Desktop.exe"
-Get-FileHash -Algorithm SHA256 "build/package/RollTrio/DJ Desktop.exe"
+cmake --install build/release --prefix build/package/Seleccion
+dumpbin /DEPENDENTS "build/package/Seleccion/DJ Desktop.exe"
+Get-FileHash -Algorithm SHA256 "build/package/Seleccion/DJ Desktop.exe"
 
 ```
 
@@ -134,4 +134,4 @@ Para una salida específica, añade al modo de prueba el nombre exacto entre com
 
 El recorrido de cabina físico crea y retira WAV temporales de silencio, usa la salida predeterminada y escribe capturas locales en `build/ui-check`. Comprueba por separado en la app instalada el selector nativo, arrastre, teclado y reconexión. Para verificar el enrutamiento audible se necesitan dos pistas autorizadas y acceso al equipo de referencia. Para medir latencia física se necesita además una ruta de retorno verificable.
 
-Para conservar las entregas anteriores, instala esta cabina con `cmake --install build/release --prefix build/package/RollTrio`. La app queda en `build/package/RollTrio/DJ Desktop.app`. El ZIP de fuentes se genera con `python3 -B scripts/source_package.py`. Conserva una sesión abierta hasta que puedas cerrarla de forma explícita.
+Para conservar las entregas anteriores, instala esta cabina con `cmake --install build/release --prefix build/package/Seleccion`. La app queda en `build/package/Seleccion/DJ Desktop.app`. El ZIP de fuentes se genera con `python3 -B scripts/source_package.py`. Conserva una sesión abierta hasta que puedas cerrarla de forma explícita.

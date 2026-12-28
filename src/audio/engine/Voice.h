@@ -21,6 +21,7 @@ class Voice
     {
         // The command carries the old buffers back to the control thread.
         stopRoll();
+        sampler.reset();
         track.swap(incoming);
         fresh = !options.replacePlaying;
         state = track ? State::ready : State::empty;
@@ -28,7 +29,6 @@ class Voice
         if (options.pausedFrame || options.replacePlaying)
             state = State::paused;
         processor.reset();
-        sampler = {};
         keyLock.reset();
         loopBegin = loopEnd = 0;
         reversing = false;
@@ -122,7 +122,7 @@ class Voice
         level = Ramp{level.target};
         speed = Ramp{speed.target};
         processor.reset();
-        sampler = {};
+        sampler.reset();
         keyLock.reset();
         transition.silence();
     }
@@ -152,19 +152,26 @@ class Voice
     }
     auto multiplier() const noexcept -> double { return speed.target; }
 
-    void trigger(Sampler::Trigger sample) noexcept { sampler.trigger(sample, *track, fadeFrames); }
+    void trigger(Sampler::Trigger sample) noexcept
+    {
+        sampler.trigger(sample, *track, outputRate, fadeFrames);
+    }
+
+    void installPad(unsigned slot, std::unique_ptr<Track> &incoming) noexcept
+    {
+        sampler.install(slot, incoming);
+    }
+    void playPad(unsigned slot) noexcept { sampler.playPad(slot, outputRate, fadeFrames); }
 
     void releaseSample(unsigned slot) noexcept { sampler.release(slot, fadeFrames); }
+    void stopStoredPads() noexcept { sampler.stopStoredPads(); }
 
     auto next() noexcept -> Stereo
     {
         const auto sample = state == State::playing ? advance() : transition.next({});
         if (roll.slot)
             advanceRoll();
-        const auto mixed =
-            track ? sampler.addTo(sample, *track, track->sampleRateHz / outputRate, fadeFrames)
-                  : sample;
-        return scaled(mixed, filterOutput.next());
+        return scaled(sampler.addTo(sample, fadeFrames), filterOutput.next());
     }
 
     Ramp level{1.0F};

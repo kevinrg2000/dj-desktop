@@ -19,7 +19,8 @@ class ClipPreview
     {
         std::unique_ptr<Track> track;
         std::uint64_t serial{}, epoch{};
-        bool loop{}, atWrap{};
+        PreviewRoute destination{};
+        bool loop{};
         std::atomic<bool> borrowed{};
     };
     struct Status
@@ -31,15 +32,17 @@ class ClipPreview
     static constexpr unsigned kSlots = 5, kNone = kSlots, kStop = kSlots + 1;
     std::array<Slot, kSlots> slots{};
     std::atomic<unsigned> inbox{kNone};
-    std::atomic<std::uint64_t> route{};
+    std::atomic<std::uint64_t> routeEpoch{};
     Latest<Status> progress;
 
     // Control.
     std::uint64_t requested{}, serial{};
+    PreviewRoute requestedRoute{};
 
     // Audio.
     unsigned current{kNone}, pending{kNone};
-    std::uint64_t accepted{}, activeRoute{};
+    std::uint64_t accepted{}, activeEpoch{};
+    PreviewRoute destination{}; // Retained through the stop fade after releasing the PCM.
     // Count source frames multiplied by the output rate. Integer clock rates
     // stay exact across repeated 44.1/48 kHz wraps without fractional drift.
     double position{}, outputHz{48000};
@@ -107,10 +110,13 @@ class ClipPreview
     // transition tail, even if a new start overtakes the stop in the mailbox.
     void invalidate() noexcept
     {
-        route.fetch_add(1, std::memory_order_release);
+        routeEpoch.fetch_add(1, std::memory_order_release);
         stop();
     }
-    auto epoch() const noexcept -> std::uint64_t { return route.load(std::memory_order_acquire); }
+    auto epoch() const noexcept -> std::uint64_t
+    {
+        return routeEpoch.load(std::memory_order_acquire);
+    }
     void stop() noexcept
     {
         requested = 0;
@@ -122,11 +128,14 @@ class ClipPreview
             if (!slot.borrowed.load(std::memory_order_acquire))
                 slot.track.reset();
     }
-    auto start(std::unique_ptr<Track> track, bool loop, bool atWrap) noexcept -> bool
+    auto start(std::unique_ptr<Track> track, bool loop, bool atWrap, PreviewRoute route) noexcept
+        -> bool
     {
         if (!track || (track->sampleRateHz != 44100 && track->sampleRateHz != 48000) ||
             track->left.empty() || track->left.size() > 128 * 48000 ||
-            track->right.size() != track->left.size() || (atWrap && !active()))
+            track->right.size() != track->left.size() ||
+            (route != PreviewRoute::headphones && route != PreviewRoute::master) ||
+            (atWrap && (requestedRoute != route || !active())))
             return false;
         reclaim();
         for (unsigned i = 0; i < kSlots; ++i)
@@ -135,10 +144,13 @@ class ClipPreview
             if (slot.borrowed.load(std::memory_order_acquire))
                 continue;
             slot.track = std::move(track);
-            slot.serial = requested = ++serial;
+            // Edits belong to the same Play, even if they supersede it in the mailbox.
+            if (!atWrap)
+                requested = ++serial;
+            slot.serial = requested;
+            slot.destination = requestedRoute = route;
             slot.epoch = epoch();
             slot.loop = loop;
-            slot.atWrap = atWrap;
             slot.borrowed.store(true, std::memory_order_relaxed);
             release(inbox.exchange(i, std::memory_order_acq_rel));
             return true;
@@ -153,7 +165,7 @@ class ClipPreview
     auto seconds() noexcept -> double
     {
         const auto &now = progress.read();
-        return requested && now.active ? now.seconds : 0.;
+        return requested == now.serial && now.active ? now.seconds : 0.;
     }
 
     // Called with the audio thread quiescent.
@@ -164,32 +176,64 @@ class ClipPreview
         reclaim();
         outputHz = sampleRate;
         ramp = std::max(1, static_cast<int>(sampleRate * .001 + .5));
-        activeRoute = epoch();
+        activeEpoch = epoch();
         progress.publish({});
     }
 
     // Render thread only.
-    void begin(bool stereo) noexcept
+    void begin(bool connected, bool stereoCue) noexcept
     {
         const auto incoming = inbox.exchange(kNone, std::memory_order_acq_rel);
         const auto token = epoch();
-        if (token != activeRoute || !stereo)
+        const auto available = [=](PreviewRoute route)
+        { return connected && (route == PreviewRoute::master || stereoCue); };
+        if (token != activeEpoch || !available(destination))
             clear(true);
-        activeRoute = token;
+        activeEpoch = token;
         if (incoming == kStop)
             clear(false);
         if (incoming >= kSlots)
             return;
         const auto &command = slots[incoming];
-        accepted = command.serial;
-        if (!stereo || command.epoch != token)
+        const bool edit = std::exchange(accepted, command.serial) == command.serial;
+        // An edit arriving after route loss must never bring playback back.
+        if (command.epoch != token ||
+            (edit && (current == kNone || destination != command.destination)))
+            return release(incoming);
+        if (destination != command.destination)
+            clear(true);
+        destination = command.destination;
+        if (!available(destination))
             return release(incoming);
         release(std::exchange(pending, kNone));
-        if (current != kNone && slots[current].loop && command.atWrap)
+        if (edit && slots[current].loop)
             pending = incoming;
         else
             activate(incoming, 0.);
     }
+    auto cue() noexcept -> Stereo
+    {
+        return destination == PreviewRoute::headphones ? next() : Stereo{};
+    }
+    auto feedsMaster() const noexcept -> bool
+    {
+        return destination == PreviewRoute::master && (current != kNone || tail);
+    }
+    auto mixMaster(Stereo main, float gain) noexcept -> Stereo
+    {
+        if (!feedsMaster())
+            return main;
+        const auto sample = scaled(next(), gain);
+        return {main.left + sample.left, main.right + sample.right};
+    }
+    void publish() noexcept
+    {
+        const auto seconds =
+            current == kNone ? 0. : position / outputHz / slots[current].track->sampleRateHz;
+        progress.publish({accepted, seconds, current != kNone});
+    }
+
+  private:
     auto next() noexcept -> Stereo
     {
         if (current == kNone)
@@ -209,12 +253,6 @@ class ClipPreview
         const auto sample = fade.next({interpolate(pcm.left), interpolate(pcm.right)});
         advance(pcm.sampleRateHz, static_cast<double>(pcm.left.size()) * outputHz);
         return sample;
-    }
-    void publish() noexcept
-    {
-        const auto seconds =
-            current == kNone ? 0. : position / outputHz / slots[current].track->sampleRateHz;
-        progress.publish({accepted, seconds, current != kNone});
     }
 };
 } // namespace dj::audio::detail

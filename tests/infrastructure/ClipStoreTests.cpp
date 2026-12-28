@@ -115,6 +115,47 @@ void createLegacyV2(const fs::path &folder)
         PRAGMA user_version=2;
     )SQL");
 }
+
+void createLegacyV3(const fs::path &folder)
+{
+    createLegacyV2(folder);
+    const auto db = sql::open(folder / "clips.sqlite3");
+    sql::execute(db.get(), R"SQL(
+        PRAGMA foreign_keys=ON;
+        DROP TABLE parts;
+        CREATE TABLE patterns(
+            project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            id INTEGER NOT NULL, ordinal INTEGER NOT NULL, title TEXT NOT NULL,
+            bars INTEGER NOT NULL, level_a INTEGER NOT NULL, level_b INTEGER NOT NULL,
+            level_c INTEGER NOT NULL, level_d INTEGER NOT NULL, muted INTEGER NOT NULL,
+            PRIMARY KEY(project,id), UNIQUE(project,ordinal)
+        ) STRICT;
+        CREATE TABLE parts(
+            project TEXT NOT NULL, pattern INTEGER NOT NULL, ordinal INTEGER NOT NULL,
+            clip INTEGER NOT NULL, lane INTEGER NOT NULL, position INTEGER NOT NULL,
+            offset INTEGER NOT NULL, duration INTEGER NOT NULL, gain INTEGER NOT NULL,
+            PRIMARY KEY(project,pattern,ordinal),
+            FOREIGN KEY(project,pattern) REFERENCES patterns(project,id) ON DELETE CASCADE,
+            FOREIGN KEY(project,clip) REFERENCES recordings(project,ordinal) ON DELETE CASCADE
+        ) STRICT;
+        CREATE TABLE sequences(
+            project TEXT NOT NULL, ordinal INTEGER NOT NULL, pattern INTEGER NOT NULL,
+            PRIMARY KEY(project,ordinal),
+            FOREIGN KEY(project,pattern) REFERENCES patterns(project,id) ON DELETE CASCADE
+        ) STRICT;
+        CREATE INDEX parts_recording ON parts(project,clip);
+        CREATE INDEX sequences_pattern ON sequences(project,pattern);
+        INSERT INTO patterns VALUES
+            ('original',7,-1,'Variación',2,100,80,60,40,2),
+            ('original',0,0,'Base',8,100,100,100,100,0),
+            ('original',12,1,'Guardado',1,100,100,100,100,0),
+            ('older',0,-1,'Base',8,100,100,100,100,0);
+        INSERT INTO parts VALUES('original',7,0,0,3,20,1,1,45),('original',0,0,0,1,10,0,2,90);
+        INSERT INTO sequences VALUES('original',0,0),('original',1,7),('original',2,0),
+                                    ('older',0,0);
+        PRAGMA user_version=3;
+    )SQL");
+}
 } // namespace
 
 TEST_CASE("Compases reopens ordered project and clip metadata independently of original WAVs",
@@ -211,7 +252,7 @@ TEST_CASE("Compases migrates projects and old takes without modifying WAV bytes"
     const auto db = sql::open(folder / "clips.sqlite3");
     sql::Statement version(db.get(), "PRAGMA user_version");
     REQUIRE(version.step());
-    CHECK(version.integer(0) == 3);
+    CHECK(version.integer(0) == 4);
     CHECK(saved.patternId == 0);
     CHECK(saved.title == "Base");
     CHECK(saved.bars == 8);
@@ -298,6 +339,96 @@ TEST_CASE("Compases restores the active variation, dormant patterns, mix and blo
     CHECK(saved.front().others.empty());
     CHECK(saved.front().parts == loaded.parts);
     CHECK(saved.front().sequence == loaded.sequence);
+}
+
+TEST_CASE("Compases migrates v3 patterns and saves custom deck slices", "[clips]")
+{
+    const Sandbox data;
+    const auto folder = data.userData();
+    createLegacyV3(folder);
+    const auto original = Clip{"legacy", "Take ñ", 1, 1, 48000, 12000, 2};
+    {
+        ClipStore fixture(data.root / "fixture");
+        const auto source = fixture.write(original.id, silence(original));
+        fs::create_directory(folder / "files");
+        fs::copy_file(source, folder / "files" / source.filename());
+    }
+    const auto waveform = folder / "files" / "clip-legacy.wav";
+    const auto encoded = bytes(waveform);
+    REQUIRE_FALSE(encoded.empty());
+    {
+        ClipStore store(folder);
+        const auto projects = store.projects();
+        REQUIRE(projects.size() == 2);
+        auto migrated = projects.front();
+        CHECK(migrated.patternId == 7);
+        CHECK(migrated.title == "Variación");
+        CHECK(migrated.levels == std::array{100, 80, 60, 40});
+        CHECK(migrated.muted == std::array{false, true, false, false});
+        CHECK(migrated.parts == std::vector<Part>{{0, 3, 20, 1, 1, 45}});
+        CHECK(pattern(migrated, 0).parts == std::vector<Part>{{0, 1, 10, 0, 2, 90}});
+        CHECK(pattern(migrated, 12).title == "Guardado");
+        CHECK(migrated.sequence == std::vector{0, 7, 0});
+        REQUIRE(migrated.clips.size() == 1);
+        CHECK(migrated.clips.front().steps == 2);
+        CHECK(store.read(migrated.clips.front())->left.size() == original.frames);
+        for (const auto steps : {32, 37, 64, 128})
+        {
+            const auto id = "slice-" + std::to_string(steps);
+            const int source = steps == 37 ? 0 : 1;
+            const int rate = source == 0 ? 44100 : 48000;
+            migrated.clips.push_back(
+                {id, "Recorte", source, 1, rate, framesAt(steps, rate, migrated.bpm100), steps});
+            store.write(id, silence(migrated.clips.back()));
+        }
+        store.save(migrated);
+    }
+    {
+        ClipStore store(folder);
+        const auto projects = store.projects();
+        REQUIRE(projects.size() == 2);
+        const auto &migrated = projects.front();
+        REQUIRE(migrated.clips.size() == 5);
+        const std::array expected{2, 32, 37, 64, 128};
+        for (std::size_t i = 0; i < expected.size(); ++i)
+        {
+            const auto &clip = migrated.clips[i];
+            CHECK(clip.steps == expected[i]);
+            CHECK(store.read(clip)->left.size() ==
+                  framesAt(expected[i], clip.rate, migrated.bpm100));
+        }
+        CHECK(migrated.sequence == std::vector{0, 7, 0});
+    }
+    const auto backup = sql::open(folder / "respaldo-v3-1" / "clips.sqlite3");
+    sql::Statement oldVersion(backup.get(), "PRAGMA user_version");
+    REQUIRE(oldVersion.step());
+    CHECK(oldVersion.integer(0) == 3);
+    sql::Statement oldParts(backup.get(), "SELECT offset,gain FROM parts WHERE pattern=7");
+    REQUIRE(oldParts.step());
+    CHECK(oldParts.integer(0) == 1);
+    CHECK(oldParts.integer(1) == 45);
+    CHECK_FALSE(fs::exists(folder / "respaldo-v3-2"));
+    CHECK(bytes(waveform) == encoded);
+}
+
+TEST_CASE("Compases rolls back a v3 migration with an invalid clip offset", "[clips]")
+{
+    const Sandbox data;
+    const auto folder = data.userData();
+    createLegacyV3(folder);
+    const auto database = folder / "clips.sqlite3";
+    {
+        const auto db = sql::open(database);
+        sql::execute(db.get(), "UPDATE parts SET offset=2 WHERE pattern=7");
+    }
+    const auto before = bytes(database);
+    CHECK_THROWS_AS(ClipStore(folder), std::runtime_error);
+    CHECK(bytes(database) == before);
+    CHECK_FALSE(fs::exists(folder / "respaldo-v3-1"));
+    const auto db = sql::open(database);
+    sql::Statement version(db.get(), "PRAGMA user_version");
+    REQUIRE(version.step());
+    CHECK(version.integer(0) == 3);
 }
 
 TEST_CASE("Compases rolls back schema and rows when a legacy recording cannot migrate", "[clips]")
@@ -476,7 +607,7 @@ TEST_CASE("Compases preserves unsupported and damaged databases", "[clips]")
             store.save(project());
         }
         auto connection = sql::open(database);
-        sql::execute(connection.get(), "PRAGMA user_version=4");
+        sql::execute(connection.get(), "PRAGMA user_version=5");
     }
     SECTION("corruption")
     {

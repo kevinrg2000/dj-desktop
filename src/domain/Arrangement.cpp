@@ -57,9 +57,7 @@ auto validClip(const Clip &clip, int bpm100) -> bool
         return false;
     if (clip.steps)
     {
-        if (clip.bars != 1 || clip.source == 2 ||
-            (clip.steps != 1 && clip.steps != 2 && clip.steps != 4 && clip.steps != 8 &&
-             clip.steps != kBar))
+        if (clip.bars != 1 || clip.source == 2 || !validSteps(clip.steps, clip.source < 2))
             return false;
         const auto length = framesAt(clip.ticks(), clip.rate, bpm100);
         return length > 0 && clip.frames == length;
@@ -152,7 +150,7 @@ auto framesAt(int tick, int rate, int bpm100) -> std::uint64_t
 auto valid(const Project &project) -> bool
 {
     if (!validTempo(project.bpm100) || !validId(project.id) || !validName(project.name) ||
-        project.clips.size() > 256 || !validBank(project) ||
+        project.clips.size() > kMaxBankSize || !validBank(project) ||
         project.others.size() >= kMaxPatterns || project.sequence.empty() ||
         project.sequence.size() > kMaxBlocks ||
         !validPattern(project.clips, project.patternId, project.title, project.bars, project.levels,

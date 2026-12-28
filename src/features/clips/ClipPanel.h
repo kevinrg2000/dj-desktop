@@ -29,8 +29,15 @@ class ClipPanel final : public juce::Component,
     void configurePatterns();
     void refreshPatterns();
     void refreshOutput();
+    void configurePlayback();
+    void refreshPlayback();
+    void refreshPlaybackRange();
+    void togglePlayback();
+    void reviewPlaybackRange();
+    void clearPlaybackRange();
+    auto playbackRoute() const -> audio::PreviewRoute;
+    auto playbackRange() const -> std::optional<clips::BarRange>;
     void chooseBlock(int index);
-    void updateTool(int mode);
     void changeBlock(int delta);
     void repeatPattern();
     void patternForm(int mode);
@@ -49,6 +56,11 @@ class ClipPanel final : public juce::Component,
     void selectedRowsChanged(int row) override;
     void listBoxItemDoubleClicked(int row, const juce::MouseEvent &) override;
     void returnKeyPressed(int row) override;
+    void deleteKeyPressed(int row) override;
+    void configureBank();
+    void refreshBank(bool switched);
+    void confirmBankRemoval();
+    auto bankRows(const juce::SparseSet<int> &) const -> std::vector<int>;
 
     void configureControls();
     void configureProject();
@@ -81,17 +93,37 @@ class ClipPanel final : public juce::Component,
     app::Session &session;
     CabinLookAndFeel look;
     ClipTimeline timeline;
-    juce::ListBox bank;
+    class BankList final : public juce::ListBox
+    {
+      public:
+        using juce::ListBox::ListBox;
+
+      private:
+        void paintOverChildren(juce::Graphics &graphics) override
+        {
+            if (hasKeyboardFocus(true))
+                style::drawFocus(graphics, getLocalBounds().toFloat());
+        }
+        void focusGained(FocusChangeType) override { repaint(); }
+        void focusLost(FocusChangeType) override { repaint(); }
+        void focusOfChildComponentChanged(FocusChangeType) override { repaint(); }
+    } bank;
     FocusedComboBox projects, source, lengths, snap;
     juce::Label heading, sourceLabel, tempo, captureInfo, next, bankTitle, bankEmpty, snapLabel,
-        cursorValue, hint, notice;
+        cursorValue, summary, hint, notice;
     CabinButton newProject, helpButton, mark, capture, add, undo, redo, back, forward, split, trim,
         remove, duplicate, collapse;
-    FocusedComboBox patterns, visibleBar, scope;
+    FocusedComboBox patterns, visibleBar, scope, previewDestination;
+    CabinButton previewRangeButton, samplerSend;
+    juce::Label publicNotice;
+    std::optional<clips::BarRange> requestedRange, availableRange;
+    bool playableRange{};
+    std::uint64_t playbackContext{};
+    int playbackPattern{-1};
     CabinButton makeSound, hearSound, listen, saveWav, newPattern, variation, repeat, shorten,
         prevBlock, nextBlock, unlink;
     std::array<CabinButton, 2> take;
-    std::array<CabinButton, 3> tools;
+    CabinButton deleteBank;
     struct PatternBlock final : juce::TextButton
     {
         clips::Pattern pattern;
@@ -101,7 +133,8 @@ class ClipPanel final : public juce::Component,
     std::array<PatternBlock, 4> blocks;
     juce::Label duration, route;
     int blockIndex{}, bankSize{}, pendingBlock{-1};
-    bool hasAudio{};
+    int pendingBankRow{-1}, pendingBankSize{-1};
+    bool refreshingBank{}, hasAudio{};
     // Keep JUCE accessibility, but paint the sample position without timer interpolation.
     class CaptureProgress final : public juce::ProgressBar
     {

@@ -12,11 +12,11 @@ Esta actualización del 27 de diciembre de 2026 contrasta el código y las prueb
 | Rejilla y primer golpe | Pulsos de tempo variable, rejilla manual y recuperación de mapas dañados | Correcciones por secciones y referencia musical anotada |
 | Próxima canción | [Tres opciones por tempo y tonalidad](BIBLIOTECA.md#sugerir-la-siguiente-pista) en el filtro actual, sin carga automática | Valorar la energía de las pistas |
 | Grabar por compases | Captura con inicio manual en A, B o máster | Capturar a partir del siguiente «1» confirmado |
-| Montar y escuchar | Cuatro carriles, edición, PFL, secuencia, WAV y envío en pausa | Verificar desconexión y ausencia de fugas con dispositivos reales |
+| Montar y escuchar | Cuatro carriles, grupos, Play por PFL o máster, secuencia, WAV y envío a deck o pad | Verificar desconexión y ausencia de fugas con dispositivos reales |
 | Ondas | Selección de decks y canales, zoom, pulso, compás, cues y loop activo | Color por bandas y loop guardado inactivo |
 | Pads y saltos | Beat Jump de ±1, 2, 4 y 8 tiempos y [Roll momentáneo de 1/32 a 4](USO.md#hacer-un-roll-sin-perder-el-tiempo) | Comprobar pulsaciones simultáneas en la consola |
 | Mezcla armónica | Tonalidad, sugerencias y [bloqueo de tono con protección de golpes aislados](#medición-de-key-lock) | Comprobar la calidad percibida y evaluar la transposición |
-| Sampler | Ocho pads por deck mientras se mantienen pulsados | Bancos persistentes, nivel por muestra y tomas de Compases |
+| Sampler | Ocho pads por deck. [Montajes de Compases persistentes](COMPASES.md#guardar-un-montaje-en-sampler) | Varios bancos y nivel por muestra |
 | Efectos | Selección de efecto, duración y Wet/Dry | Encadenamiento y memorias. Escucha de Echo y Reverb |
 | Crossfader | Mezcla y cortes momentáneos por pads | Curvas configurables |
 | Cola e historial | [A continuación](BIBLIOTECA.md#la-cola-a-continuación) permite preparar, repetir, mover y quitar canciones en Biblioteca | Historial de sesión |

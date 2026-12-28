@@ -9,7 +9,7 @@ namespace
 namespace fs = std::filesystem;
 namespace sql = library::sql;
 constexpr std::int64_t kApplicationId = 0x444a434c;
-constexpr std::int64_t kVersion = 3;
+constexpr std::int64_t kVersion = 4;
 constexpr auto kDatabase = "clips.sqlite3";
 constexpr auto kProjects = R"SQL(
     PRAGMA application_id=1145717580;
@@ -30,8 +30,10 @@ constexpr auto kRecordings = R"SQL(
         bars INTEGER NOT NULL CHECK(bars IN(1,2,4,8)),
         rate INTEGER NOT NULL CHECK(rate IN(44100,48000)),
         frames INTEGER NOT NULL CHECK(frames BETWEEN 1 AND 1536000),
-        steps INTEGER NOT NULL CHECK(steps IN(0,1,2,4,8,16)),
-        CHECK((steps=0 AND source<>3) OR (steps>0 AND bars=1 AND source<>2)),
+        steps INTEGER NOT NULL CHECK(steps BETWEEN 0 AND 128),
+        CHECK((steps=0 AND source<>3) OR
+              (steps>0 AND bars=1 AND
+               (source IN(0,1) OR (source=3 AND steps IN(1,2,4,8,16))))),
         PRIMARY KEY(project,ordinal),
         UNIQUE(project,id)
     ) STRICT;
@@ -51,6 +53,16 @@ constexpr auto kPatterns = R"SQL(
         PRIMARY KEY(project,id),
         UNIQUE(project,ordinal)
     ) STRICT;
+    CREATE TABLE sequences(
+        project TEXT NOT NULL,
+        ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 0 AND 3),
+        pattern INTEGER NOT NULL,
+        PRIMARY KEY(project,ordinal),
+        FOREIGN KEY(project,pattern) REFERENCES patterns(project,id) ON DELETE CASCADE
+    ) STRICT;
+    CREATE INDEX sequences_pattern ON sequences(project,pattern);
+)SQL";
+constexpr auto kParts = R"SQL(
     CREATE TABLE parts(
         project TEXT NOT NULL,
         pattern INTEGER NOT NULL,
@@ -64,13 +76,6 @@ constexpr auto kPatterns = R"SQL(
         PRIMARY KEY(project,pattern,ordinal),
         FOREIGN KEY(project,pattern) REFERENCES patterns(project,id) ON DELETE CASCADE,
         FOREIGN KEY(project,clip) REFERENCES recordings(project,ordinal) ON DELETE CASCADE
-    ) STRICT;
-    CREATE TABLE sequences(
-        project TEXT NOT NULL,
-        ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 0 AND 3),
-        pattern INTEGER NOT NULL,
-        PRIMARY KEY(project,ordinal),
-        FOREIGN KEY(project,pattern) REFERENCES patterns(project,id) ON DELETE CASCADE
     ) STRICT;
 )SQL";
 
@@ -153,36 +158,57 @@ class MigrationBackup
     bool keep{};
 };
 
-void migrateLegacy(sqlite3 *db, std::int64_t version)
+void migrateRecordings(sqlite3 *db, std::int64_t version)
 {
-    sql::execute(db, "ALTER TABLE parts RENAME TO parts_legacy");
+    sql::execute(db, "ALTER TABLE recordings RENAME TO recordings_legacy");
+    sql::execute(db, kRecordings);
     if (version == 1)
-    {
-        sql::execute(db, "ALTER TABLE recordings RENAME TO recordings_legacy");
-        sql::execute(db, kRecordings);
         sql::execute(db, R"SQL(
             INSERT INTO recordings(project,ordinal,id,name,source,bars,rate,frames,steps)
                 SELECT project,ordinal,id,name,source,bars,rate,frames,0 FROM recordings_legacy;
         )SQL");
-    }
+    else
+        sql::execute(db, R"SQL(
+            INSERT INTO recordings(project,ordinal,id,name,source,bars,rate,frames,steps)
+                SELECT project,ordinal,id,name,source,bars,rate,frames,steps FROM recordings_legacy;
+        )SQL");
+}
+
+void migrateLegacyParts(sqlite3 *db)
+{
     sql::execute(db, kPatterns);
+    sql::execute(db, kParts);
     sql::execute(db, R"SQL(
         INSERT INTO patterns(project,id,ordinal,title,bars,level_a,level_b,level_c,level_d,muted)
             SELECT id,0,-1,'Base',8,100,100,100,100,0 FROM projects;
         INSERT INTO parts(project,pattern,ordinal,clip,lane,position,offset,duration,gain)
             SELECT project,0,ordinal,clip,lane,position,offset,duration,100 FROM parts_legacy;
         INSERT INTO sequences(project,ordinal,pattern) SELECT id,0,0 FROM projects;
-        DROP TABLE parts_legacy;
     )SQL");
-    if (version == 1)
-        sql::execute(db, "DROP TABLE recordings_legacy");
+}
+
+void migrate(sqlite3 *db, std::int64_t version)
+{
+    sql::execute(db, "ALTER TABLE parts RENAME TO parts_legacy");
+    migrateRecordings(db, version);
+    if (version < 3)
+        migrateLegacyParts(db);
+    else
+    {
+        sql::execute(db, kParts);
+        sql::execute(db, R"SQL(
+            INSERT INTO parts(project,pattern,ordinal,clip,lane,position,offset,duration,gain)
+                SELECT project,pattern,ordinal,clip,lane,position,offset,duration,gain
+                FROM parts_legacy;
+        )SQL");
+    }
+    sql::execute(db, "DROP TABLE parts_legacy; DROP TABLE recordings_legacy");
 }
 
 void finishSchema(sqlite3 *db)
 {
     sql::execute(db, "CREATE INDEX parts_recording ON parts(project,clip); "
-                     "CREATE INDEX sequences_pattern ON sequences(project,pattern); "
-                     "PRAGMA user_version=3");
+                     "PRAGMA user_version=4");
 }
 
 void createSchema(sqlite3 *db)
@@ -190,6 +216,7 @@ void createSchema(sqlite3 *db)
     sql::execute(db, kProjects);
     sql::execute(db, kRecordings);
     sql::execute(db, kPatterns);
+    sql::execute(db, kParts);
     finishSchema(db);
 }
 
@@ -215,12 +242,12 @@ try
     sql::Transaction transaction(db.get());
     const auto version = scalar(db.get(), "PRAGMA user_version");
     const auto id = scalar(db.get(), "PRAGMA application_id");
-    if (id == kApplicationId && (version == 1 || version == 2))
+    if (id == kApplicationId && version >= 1 && version < kVersion)
     {
         verifyStore(db.get());
         MigrationBackup backup(folder, version);
         backup.copy(path);
-        migrateLegacy(db.get(), version);
+        migrate(db.get(), version);
         finishSchema(db.get());
         verifyStore(db.get());
         // SQL constraints alone cannot detect overlapping clips or invalid source offsets.

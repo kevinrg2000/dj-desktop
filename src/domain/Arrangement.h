@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -9,7 +10,11 @@
 namespace dj::clips
 {
 inline constexpr int kBar = 16, kMaxBars = 8, kEnd = kBar * kMaxBars;
-inline constexpr int kLanes = 4, kMaxPatterns = 16, kMaxBlocks = 4;
+inline constexpr int kLanes = 4, kMaxPatterns = 16, kMaxBlocks = 4, kMaxBankSize = 256;
+constexpr auto validSteps(int steps, bool fromDeck) noexcept -> bool
+{
+    return steps > 0 && (fromDeck ? steps <= kEnd : steps <= kBar && (steps & (steps - 1)) == 0);
+}
 struct Clip
 {
     std::string id, name;
@@ -66,4 +71,12 @@ auto fits(const Project &, Part, int replace = -1) -> bool;
 auto place(Project &, Part, int replace = -1) -> bool;
 // Remove absolute ticks [from, to). Equal interior endpoints split the occurrence.
 auto cut(Project &, int index, int from, int to) -> bool;
+// Group edits are atomic. Empty, repeated and out-of-range selections are rejected.
+auto moveParts(Project &, std::span<const int> indices, int tickDelta, int laneDelta) -> bool;
+// Copy selected occurrences to the end in selection order. Original parts remain in place.
+auto duplicateParts(Project &, std::span<const int> indices, int tickDelta, int laneDelta) -> bool;
+auto removeParts(Project &, std::span<const int> indices) -> bool;
+auto insertClips(Project &, std::span<const int> bank, int start, int lane) -> bool;
+// Includes every pattern. Explicit removal also deletes all occurrences of the selected clips.
+auto removeClips(Project &, std::span<const int> bank, bool includeUsed = false) -> bool;
 } // namespace dj::clips

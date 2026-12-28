@@ -68,6 +68,30 @@ auto gridPoint(const ui::ClipTimeline &timeline, float tick, int lane) -> juce::
     return {kGridGutter + tick * gridWidth / static_cast<float>(ticks),
             static_cast<float>(kGridRuler) + static_cast<float>(top + bottom) * .5F};
 }
+void clickClip(ui::ClipTimeline &line, float tick, int lane, int modifiers = 0)
+{
+    auto &target = static_cast<juce::Component &>(line);
+    const auto point = gridPoint(line, tick, lane);
+    const auto now = juce::Time::getCurrentTime();
+    const juce::MouseEvent event{
+        juce::Desktop::getInstance().getMainMouseSource(),
+        point,
+        juce::ModifierKeys{juce::ModifierKeys::leftButtonModifier | modifiers},
+        0,
+        0,
+        0,
+        0,
+        0,
+        &line,
+        &line,
+        now,
+        point,
+        now,
+        1,
+        false};
+    target.mouseDown(event);
+    target.mouseUp(event);
+}
 auto screens() -> juce::File
 {
     const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile("clip-screens");
@@ -211,7 +235,7 @@ void moveAcrossBars(Setup &s)
         panel.update(s.settle());
     };
     step(2, 4);
-    line->moveCursor(3);
+    clickClip(*line, 12.25F, 0);
     key(juce::KeyPress::rightKey);
     check(line->tick() == 16, "beat four moves to the next downbeat");
     key(juce::KeyPress::rightKey);
@@ -238,13 +262,15 @@ struct ClipGesture
     juce::Point<float> origin;
     juce::Time stamp{juce::Time::getCurrentTime()};
 
+    int modifiers{};
+
     explicit ClipGesture(ui::ClipTimeline &target)
         : ClipGesture(target, gridPoint(target, 2.5F * clips::kBar, 1))
     {
     }
 
-    ClipGesture(ui::ClipTimeline &target, juce::Point<float> initial)
-        : line(target), origin(initial)
+    ClipGesture(ui::ClipTimeline &target, juce::Point<float> initial, int mods = 0)
+        : line(target), origin(initial), modifiers(mods)
     {
         static_cast<juce::Component &>(line).mouseDown(event(origin, false));
     }
@@ -258,7 +284,7 @@ struct ClipGesture
     {
         return {juce::Desktop::getInstance().getMainMouseSource(),
                 position,
-                juce::ModifierKeys::leftButtonModifier,
+                juce::ModifierKeys{juce::ModifierKeys::leftButtonModifier | modifiers},
                 0,
                 0,
                 0,
@@ -310,21 +336,22 @@ void rejectClipMoves(Setup &s, ui::ClipPanel &panel, ui::ClipTimeline &line, juc
     const auto revision = s.studio.version();
     auto cancelled = ClipGesture{line};
     cancelled.dragTo(5, 1);
-    check(notice.getText().contains("5.1.1"), "preview states the target position");
+    check(notice.getText().contains("+8 tiempos"), "preview states the beat displacement");
     capture(panel, screens(), "destino-compas-5");
     cancelled.escape();
     cancelled.dropAt(5, 1);
-    check(notice.getText().contains("cancelado"), "Escape reports cancellation");
+    check(!notice.getText().contains("+8 tiempos"), "Escape clears the pending preview");
     auto occupied = ClipGesture{line};
     occupied.dragTo(6, 0);
-    check(notice.getText().contains("ocupado"), "preview identifies the conflicting clip");
+    check(notice.getText().containsIgnoreCase("ocupado"),
+          "preview identifies the conflicting clip");
     capture(panel, screens(), "destino-ocupado");
     occupied.dropAt(6, 0);
-    check(notice.getText().contains("ocupado"), "drop reports conflict in text");
+    check(notice.getText().containsIgnoreCase("ocupado"), "drop reports conflict in text");
     auto outside = ClipGesture{line};
     outside.dragTo(9, 1);
     outside.dropAt(9, 1);
-    check(notice.getText().contains("duración del patrón"),
+    check(notice.getText().contains("no cabe en el patrón"),
           "out-of-bounds drop reports the pattern extent");
     auto focus = ClipGesture{line};
     focus.dragTo(5, 1);
@@ -389,6 +416,7 @@ void moveAtCabinSize(Setup &s, const juce::File &silence)
     snap->setSelectedId(1, juce::sendNotificationSync);
     capture(panel, screens(), "compas-3");
     rejectClipMoves(s, panel, *line, *notice);
+    clickClip(*line, 32.25F, 1);
     auto valid = ClipGesture{*line};
     valid.dragTo(5, 1);
     valid.dropAt(5, 1);
@@ -427,8 +455,7 @@ void sendMovedBar(Setup &s)
     panel.update(view);
     auto *line = dynamic_cast<ui::ClipTimeline *>(panel.findChildWithID("clips-timeline"));
     check(line != nullptr, "timeline visible after reopen");
-    button(*line, "clips-lane-2").onClick();
-    line->moveCursor(64 / line->snap());
+    clickClip(*line, 64.25F, 1);
     check(button(panel, "clips-remove").isEnabled(), "select saved occurrence to remove");
     button(panel, "clips-remove").onClick();
     view = s.settle();
@@ -460,6 +487,7 @@ void edits(Setup &s)
     ui::ClipTimeline grid(model);
     grid.setSize(980, 260);
     grid.setSnap(1);
+    clickClip(grid, .25F, 0);
     auto &component = static_cast<juce::Component &>(grid);
     check(component.keyPressed(juce::KeyPress(juce::KeyPress::rightKey)), "keyboard timeline");
     s.settle();
@@ -573,13 +601,13 @@ void changeLevel(ui::ClipTimeline &line, const char *control, int value)
 void testBrushGestures(Setup &s, ui::ClipTimeline &line)
 {
     line.setBankClip(0);
-    line.setTool(1);
     line.setSnap(1);
     line.setBar(1);
     check(line.visibleBar() == 1, "show one measure");
-    auto start = ClipGesture{line, gridPoint(line, .5F, 3)};
+    auto start = ClipGesture{line, gridPoint(line, .5F, 3), juce::ModifierKeys::commandModifier};
     auto &target = static_cast<juce::Component &>(line);
     const auto end = gridPoint(line, 3.5F, 3);
+    start.modifiers = 0; // Releasing Command mid-drag must preserve the chosen gesture.
     target.mouseDrag(start.event(end, true));
     check(s.studio.project().parts.empty() && !s.studio.busy(), "brush previews before release");
     target.mouseUp(start.event(end, true));
@@ -596,7 +624,7 @@ void testBrushGestures(Setup &s, ui::ClipTimeline &line)
     s.settle();
     line.updateProject(false);
     check(s.studio.project().parts == expected, "redo stroke");
-    auto cancel = ClipGesture{line, gridPoint(line, 4.5F, 3)};
+    auto cancel = ClipGesture{line, gridPoint(line, 4.5F, 3), juce::ModifierKeys::commandModifier};
     target.mouseDrag(cancel.event(gridPoint(line, 6.5F, 3), true));
     cancel.escape();
     cancel.release();
@@ -604,8 +632,27 @@ void testBrushGestures(Setup &s, ui::ClipTimeline &line)
     auto existing = ClipGesture{line, gridPoint(line, 2.5F, 3)};
     existing.release();
     check(!s.studio.busy() && line.selected() == 2, "painting on an occupied step only selects it");
-    line.setTool(2);
-    auto erase = ClipGesture{line, gridPoint(line, 1.5F, 3)};
+    auto cross = ClipGesture{line, gridPoint(line, 4.5F, 3), juce::ModifierKeys::commandModifier};
+    target.mouseDrag(cross.event(gridPoint(line, .5F, 3), true));
+    target.mouseUp(cross.event(gridPoint(line, .5F, 3), true));
+    s.settle();
+    line.updateProject(false);
+    auto paintedAcross = expected;
+    paintedAcross.push_back({0, 3, 4, 0, 1});
+    check(s.studio.project().parts == paintedAcross, "painting leaves the occupied steps intact");
+    line.undo();
+    s.settle();
+    line.updateProject(false);
+    auto altTap = ClipGesture{line, gridPoint(line, 1.5F, 3), juce::ModifierKeys::altModifier};
+    altTap.release();
+    check(!s.studio.busy() && s.studio.project().parts == expected, "Option click cannot erase");
+    auto abandon = ClipGesture{line, gridPoint(line, 1.5F, 3), juce::ModifierKeys::altModifier};
+    target.mouseDrag(abandon.event(end, true));
+    abandon.escape();
+    target.mouseUp(abandon.event(end, true));
+    check(!s.studio.busy() && s.studio.project().parts == expected,
+          "Escape cancels the erase draft");
+    auto erase = ClipGesture{line, gridPoint(line, 1.5F, 3), juce::ModifierKeys::altModifier};
     target.mouseUp(erase.event(end, true));
     s.settle();
     line.updateProject(false);
@@ -625,7 +672,6 @@ void testPatternGrid(Setup &s, const juce::File &file)
     line.setSize(900, 225);
     testBrushGestures(s, line);
     line.setBar(2);
-    line.setTool(1);
     auto &target = static_cast<juce::Component &>(line);
     check(target.keyPressed(juce::KeyPress{juce::KeyPress::returnKey}), "paint by keyboard");
     s.settle();
@@ -658,11 +704,13 @@ void repeatAndSend(Setup &s)
     ui::ClipPanel editor(studio, s.session);
     editor.setSize(1280, 380);
     editor.update(s.settle());
+    auto *timeline = dynamic_cast<ui::ClipTimeline *>(editor.findChildWithID("clips-timeline"));
+    check(timeline != nullptr, "timeline before duplication");
+    clickClip(*timeline, .25F, 0);
     auto &duplicate = button(editor, "clips-duplicate");
     check(duplicate.isEnabled(), "repeat selected part");
     duplicate.onClick();
     editor.update(s.settle());
-    auto *timeline = dynamic_cast<ui::ClipTimeline *>(editor.findChildWithID("clips-timeline"));
     check(timeline && timeline->tick() == 32 && timeline->selected() == 1 &&
               studio.project().parts.back() == clips::Part{0, 0, 32, 0, 32},
           "select the saved adjacent copy");
@@ -672,7 +720,7 @@ void repeatAndSend(Setup &s)
     button(editor, "clips-redo").onClick();
     editor.update(s.settle());
     check(studio.project().parts.size() == 2, "redo duplicate");
-    timeline->moveCursor(-16);
+    clickClip(*timeline, .25F, 0);
     duplicate.onClick();
     check(!studio.busy() && studio.project().parts.size() == 2, "reject occupied duplicate");
     button(editor, "clips-send-b").onClick();
@@ -751,6 +799,223 @@ void bankSounds(Setup &s, const juce::File &file)
     check(loaded.engine.decks[0].positionSeconds == 1.5, "send leaves A unchanged");
 }
 
+void prepareThreeTakes(Setup &s, const juce::File &file)
+{
+    const auto generation = s.session.load(Deck::a, file);
+    check(generation != 0, "load silent group fixture");
+    const auto state = s.settle().engine.decks[0];
+    const app::SoundSource source{Deck::a, generation, state.positionSeconds};
+    for (const auto *name : {"Uno", "Dos", "Tres"})
+    {
+        check(s.studio.saveSound(name, 4, source).isEmpty(), "save silent group take");
+        s.settle();
+    }
+}
+
+void selectTwo(ui::ClipTimeline &line)
+{
+    const auto command = juce::ModifierKeys::commandModifier;
+    clickClip(line, 4.5F, 0);
+    clickClip(line, 12.5F, 2, command);
+    check(line.selectionCount() == 2 && line.selected() < 0, "Command click adds across lanes");
+    clickClip(line, 12.5F, 2, command);
+    check(line.selectionCount() == 1 && line.selected() == 0,
+          "Command click toggles off the occurrence");
+    clickClip(line, 4.5F, 0);
+    clickClip(line, 12.5F, 2, juce::ModifierKeys::shiftModifier);
+    check(line.selectionCount() == 2, "Shift click selects a time and lane range");
+    auto &target = static_cast<juce::Component &>(line);
+    clickClip(line, 1.5F, 0);
+    check(line.selectionCount() == 0, "empty click clears selection before framing");
+    auto box = ClipGesture{line, gridPoint(line, 1.5F, 0)};
+    const auto end = gridPoint(line, 17.5F, 2);
+    target.mouseDrag(box.event(end, true));
+    capture(line, screens(), "marco-seleccion-2-carriles");
+    target.mouseUp(box.event(end, true));
+    check(line.selectionCount() == 2, "rubberband selects intersected parts only");
+}
+
+void duplicateGroup(Setup &s, ui::ClipTimeline &line, const std::vector<clips::Part> &original)
+{
+    auto &target = static_cast<juce::Component &>(line);
+    constexpr auto command = juce::ModifierKeys::commandModifier;
+    const auto source = gridPoint(line, 4.5F, 0);
+    const auto valid = gridPoint(line, 24.5F, 1);
+    const auto busy = gridPoint(line, 20.5F, 1);
+    auto blocked = ClipGesture{line, source, command};
+    target.mouseDrag(blocked.event(busy, true));
+    target.mouseUp(blocked.event(busy, true));
+    check(line.selectionCount() == 2 && !s.studio.busy() && s.studio.project().parts == original,
+          "collision rejects entire duplicate");
+    auto blurred = ClipGesture{line, source, command};
+    target.mouseDrag(blurred.event(valid, true));
+    target.focusLost(juce::Component::focusChangedDirectly);
+    target.mouseUp(blurred.event(valid, true));
+    check(line.selectionCount() == 2 && !s.studio.busy() && s.studio.project().parts == original,
+          "losing focus discards copy preview");
+    auto copy = ClipGesture{line, source, command};
+    copy.modifiers = 0;
+    target.mouseDrag(copy.event(valid, true));
+    capture(line, screens(), "duplicar-grupo-previsualizacion");
+    target.mouseUp(copy.event(valid, true));
+    s.settle();
+    line.updateProject(false);
+    auto expected = original;
+    expected.push_back({0, 1, 24, 2, 2, 81});
+    expected.push_back({1, 3, 32, 1, 2, 53});
+    check(s.studio.project().parts == expected && line.selectionCount() == 2,
+          "Command drag copies both offsets and selects only appended copies");
+}
+
+void checkGroupSelection(Setup &s, const juce::File &file)
+{
+    prepareThreeTakes(s, file);
+    const std::vector<clips::Part> original{
+        {0, 0, 4, 2, 2, 81}, {1, 2, 12, 1, 2, 53}, {2, 3, 28, 0, 2}};
+    for (const auto &part : original)
+    {
+        check(s.studio.place(part), "place group reference");
+        s.settle();
+    }
+    ui::ClipTimeline line(s.studio);
+    line.setSize(800, 250);
+    line.setSnap(4);
+    selectTwo(line);
+    duplicateGroup(s, line, original);
+    auto &target = static_cast<juce::Component &>(line);
+    check(target.keyPressed(juce::KeyPress(juce::KeyPress::rightKey)), "step selected group");
+    s.settle();
+    line.updateProject(false);
+    auto moved = s.studio.project().parts;
+    check(moved[3] == clips::Part{0, 1, 28, 2, 2, 81} &&
+              moved[4] == clips::Part{1, 3, 36, 1, 2, 53},
+          "move copies by one shared step");
+    target.keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+    check(!s.studio.busy() && s.studio.project().parts == moved,
+          "reject a lane outside the group bounds");
+    target.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey));
+    s.settle();
+    line.updateProject(false);
+    check(s.studio.project().parts == original && s.studio.project().clips.size() == 3,
+          "Delete removes selected occurrences and preserves the bank");
+    line.undo();
+    s.settle();
+    line.updateProject(false);
+    check(s.studio.project().parts == moved, "undo restores the entire deleted group");
+    line.setBar(1);
+    check(target.keyPressed(juce::KeyPress{'A', juce::ModifierKeys::commandModifier, 0}) &&
+              line.selectionCount() == 5 && line.hiddenSelectionCount() == 3,
+          "Command A includes occurrences outside the visible bar");
+}
+
+auto bankDialogDetails(juce::Component &form) -> juce::String
+{
+    auto *details =
+        dynamic_cast<juce::TextEditor *>(form.findChildWithID("clips-bank-delete-details"));
+    check(details && details->isReadOnly(), "bank dialog exposes accessible read-only names");
+    return details->getText();
+}
+
+void bankPick(juce::ListBox &bank, int first, int second)
+{
+    bank.deselectAllRows();
+    bank.selectRow(first, false, true);
+    bank.selectRow(second, false, false);
+    check(bank.getSelectedRows().size() == 2, "select two Bank rows");
+}
+
+void confirmUnusedBank(Setup &s, ui::ClipPanel &panel, juce::ListBox &bank)
+{
+    auto &buttonDelete = button(panel, "clips-bank-delete");
+    buttonDelete.onClick();
+    auto &cancel = formBody();
+    check(bankDialogDetails(cancel).contains("Dos") && bankDialogDetails(cancel).contains("Tres"),
+          "bank dialog lists both selected takes");
+    button(cancel, "clips-cancel").onClick();
+    check(s.studio.project().clips.size() == 3 && bank.getSelectedRows().size() == 2,
+          "cancel keeps all bank references and selection");
+
+    buttonDelete.onClick();
+    auto &remove = formBody();
+    capture(remove, screens(), "banco-borrar-dos-tomas");
+    button(remove, "clips-confirm").onClick();
+    panel.update(s.settle());
+    check(s.studio.project().clips.size() == 1 && s.studio.project().clips.front().name == "Uno" &&
+              bank.getSelectedRows().size() == 1 && bank.getSelectedRow() == 0,
+          "confirm removes only the unused takes and focuses the surviving row");
+    button(panel, "clips-undo").onClick();
+    panel.update(s.settle());
+    check(s.studio.project().clips.size() == 3 && s.studio.wave(1) && s.studio.wave(2),
+          "undo restores both bank references and their waveforms");
+}
+
+void checkBankSelection(Setup &s, const juce::File &file)
+{
+    prepareThreeTakes(s, file);
+    auto draft = s.studio.project();
+    draft.others.push_back({.id = 4, .title = "Patrón oculto", .parts = {{0, 0, 0, 0, 4}}});
+    check(s.studio.edit(std::move(draft)), "save a hidden pattern using the first take");
+    s.settle();
+    ui::ClipPanel panel(s.studio, s.session);
+    panel.setSize(960, 430);
+    panel.update(s.tick());
+    auto *bank = dynamic_cast<juce::ListBox *>(panel.findChildWithID("clips-bank"));
+    check(bank && bank->getSelectedRows().size() > 0, "visible native bank");
+    bankPick(*bank, 0, 1);
+    auto &component = static_cast<juce::Component &>(*bank);
+    check(component.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)),
+          "Delete in the bank opens its dialog");
+    auto &blocked = formBody();
+    const auto details = bankDialogDetails(blocked);
+    check(details.contains("Uno") && details.contains("Dos") &&
+              details.contains(juce::String::fromUTF8("Patrón oculto")) &&
+              !blocked.findChildWithID("clips-confirm"),
+          "hidden pattern blocks the entire batch");
+    button(blocked, "clips-cancel").onClick();
+    check(s.studio.project().clips.size() == 3 && s.studio.project().parts.empty(),
+          "blocked Bank delete cannot edit the timeline");
+    bankPick(*bank, 1, 2);
+    check(component.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)),
+          "Return in the bank inserts both takes");
+    panel.update(s.settle());
+    const std::vector<clips::Part> installed{{1, 0, 0, 0, 4}, {2, 0, 4, 0, 4}};
+    check(s.studio.project().parts == installed, "bank insertion follows row order in one lane");
+    button(panel, "clips-undo").onClick();
+    panel.update(s.settle());
+    check(s.studio.project().parts.empty(), "one undo removes the two placements");
+    bankPick(*bank, 1, 2);
+    confirmUnusedBank(s, panel, *bank);
+    auto next = s.studio.project();
+    next.parts = {{0, 0, 4, 0, 4}, {2, 0, 12, 0, 4}};
+    check(s.studio.edit(std::move(next)), "two separated parts in a single lane");
+    panel.update(s.settle());
+    auto &line = *dynamic_cast<ui::ClipTimeline *>(panel.findChildWithID("clips-timeline"));
+    auto frame = ClipGesture{line, gridPoint(line, 1.5F, 0)};
+    static_cast<juce::Component &>(line).mouseUp(frame.event(gridPoint(line, 18.5F, 0), true));
+    check(line.selectionCount() == 2, "perfectly horizontal frame has a one-pixel hit area");
+    check(s.studio.removeClips(std::array{1}), "remove an unused bank row between two used rows");
+    panel.update(s.settle());
+    check(line.selectionCount() == 2, "selection follows take ids after the bank shrinks");
+    line.undo();
+    panel.update(s.settle());
+    check(line.selectionCount() == 2, "undo restores bank numbering without losing selection");
+    line.redo();
+    panel.update(s.settle());
+    check(line.selectionCount() == 2, "redo preserves selected occurrences");
+    auto extra = s.studio.project();
+    extra.parts.push_back({1, 0, 20, 0, 4});
+    check(s.studio.edit(std::move(extra)), "add a third occurrence after the selected pair");
+    panel.update(s.settle());
+    clickClip(line, 12.5F, 0);
+    auto erase = ClipGesture{line, gridPoint(line, 4.5F, 0), juce::ModifierKeys::altModifier};
+    static_cast<juce::Component &>(line).mouseUp(erase.event(gridPoint(line, 7.5F, 0), true));
+    panel.update(s.settle());
+    clickClip(line, 20.5F, 0, juce::ModifierKeys::shiftModifier);
+    check(line.selectionCount() == 2, "range stays anchored after erasing an earlier occurrence");
+    check(s.studio.project().others.front().parts == std::vector<clips::Part>{{0, 0, 0, 0, 4}},
+          "bank operations preserve the hidden pattern");
+}
+
 void panel(Setup &s, const std::filesystem::path &db)
 {
     const auto folder = screens();
@@ -777,7 +1042,8 @@ void panel(Setup &s, const std::filesystem::path &db)
         "visible restored timeline");
     auto *timeline = dynamic_cast<ui::ClipTimeline *>(editor->findChildWithID("clips-timeline"));
     check(timeline != nullptr, "clip timeline is accessible");
-    timeline->moveCursor(4);
+    const auto &saved = s.studio.project().parts.front();
+    clickClip(*timeline, static_cast<float>(saved.start) + .25F, saved.lane);
     check(timeline->selected() >= 0, "selected saved part");
     for (auto [width, height] : {std::pair{960, 660}, std::pair{1280, 800}, std::pair{1920, 1080}})
     {
@@ -859,6 +1125,14 @@ void checkClips()
         check(project.parts.size() == 2 && project.parts.back().gain == 38 &&
                   project.parts.back().lane == 3 && project.levels[3] == 67 && !project.muted[3],
               "restore lane four and independent levels on reopen");
+    }
+    {
+        Setup s(base / "MultiSelection");
+        checkGroupSelection(s, silence.file);
+    }
+    {
+        Setup s(base / "BankDeletion");
+        checkBankSelection(s, silence.file);
     }
     std::cout << "PASS: Compases duplicate, automatic range, paused deck slice, short bank and "
                  "fractional tempo"

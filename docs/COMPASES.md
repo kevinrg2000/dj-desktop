@@ -7,8 +7,10 @@ En **Compases** puedes combinar tus propios sonidos y fragmentos autorizados de 
 1. Pulsa **Nuevo proyecto…**, dale un nombre y elige el BPM. En **Duración…** puedes nombrar el primer patrón y fijar entre uno y ocho compases. Para empezar, prueba con dos.
 2. Elige **Crear sonido…** para ajustar un bombo, una caja o un hi-hat. Elige tono, caída y duración. Un paso es una semicorchea. Las duraciones posibles son 1, 2, 4, 8 y 16 pasos. **Probar en PFL** permite revisar el sonido en los audífonos. **Añadir al banco** guarda y selecciona la toma.
 3. Si quieres usar una parte de una pista, pausa el deck donde empieza el sonido y pulsa **Tomar de A** o **Tomar de B**. Se guarda el fragmento de audio original, sin efectos. El deck debe conservar la posición y tener audio suficiente hasta el final del recorte. Para capturar efectos, utiliza la grabación en directo.
-4. Selecciona una toma y pulsa **Pintar**. Verás dieciséis pasos agrupados en cuatro tiempos. Haz clic en un hueco o arrastra para repetir la toma. Pulsar una pieza ya colocada la selecciona. **Esc** durante el trazo lo cancela. **Deshacer** revierte un trazo completo. Con el teclado, usa flechas e Intro. **Borrar** elimina las apariciones que toques.
-5. Usa el selector de compás para pasar al siguiente o volver a **Vista completa**. Elige **Seleccionar** para mover piezas. El porcentaje de cada carril controla su nivel y **M** lo silencia. Pulsa **Golpe** para ajustar solo la aparición seleccionada.
+   En **Duración** puedes tomar 32 pasos (dos compases), 64 (cuatro) o elegir **Otra cantidad…** y escribir de 1 a 128. A 120 BPM, 37 pasos duran 4,625 s. El formulario muestra el tiempo al BPM del proyecto. Si falta audio, vuelve a un punto anterior o elige una duración menor.
+4. Seleccionar está siempre activo. Arrastra desde un hueco para marcar un grupo o usa ⌘ + clic para sumar y quitar. Mayús + clic selecciona un rango. Arrastra los clips marcados o usa las flechas para moverlos juntos. El desplazamiento conserva los huecos entre clips. Una colisión cancela el movimiento completo.
+5. Para **duplicar**, mantén ⌘ y arrastra desde un clip. Para **pintar**, elige una toma del Banco, mantén ⌘ y arrastra desde un hueco. ⌥ + arrastrar borra las apariciones que atravieses. Esc cancela antes de soltar. Deshacer revierte el gesto completo. El selector de compás cambia la vista sin modificar los clips.
+6. En el Banco, selecciona varias tomas y arrástralas a la rejilla o pulsa Intro para insertarlas en orden. Eliminar abre una confirmación. Si alguna toma se usa en un patrón, se indica dónde y se conserva toda la selección. Quita primero las apariciones en la rejilla. Borrar una toma del Banco conserva el WAV original.
 
 ## Variar y ordenar
 
@@ -16,11 +18,18 @@ En **Compases** puedes combinar tus propios sonidos y fragmentos autorizados de 
 
 Pulsa un bloque para seleccionarlo. Las flechas junto a la secuencia lo mueven. **Quitar** retira el bloque y conserva el patrón en la lista. Si ya hay cuatro bloques, el nuevo patrón queda en esa lista. Libera un espacio, elígelo y pulsa **Añadir**. El último bloque se conserva. Un patrón no se puede acortar si se perderían piezas.
 
-## Escuchar por los audífonos
+## Escuchar sin cargar un deck
 
-En **Salida** elige la ruta de preescucha. Puedes hacerlo sin cambiar el máster. Con una ruta activa, el botón **PFL** del banco prueba una toma. Abajo elige **Patrón actual** o **Secuencia**, pulsa **Escuchar en PFL** y confirma el rango de compases. El bucle suena por los audífonos y queda fuera del máster, REC y las capturas. Comprueba Cue mix y Cue vol si no lo oyes.
+Elige **Patrón actual** o **Secuencia** y pulsa **▶ Play** para repetir los compases usados. **Rango…** permite ajustar el intervalo. **■ Detener** para el bucle. Los cambios entran en la vuelta siguiente. Cambiar el destino de escucha, salir del editor o perder la ruta detiene la reproducción.
 
-Al editar durante la escucha, la nueva mezcla se aplica al dar la vuelta al bucle. Pulsa **Detener PFL** para parar. Volver a la cabina, cambiar de proyecto o perder la ruta detiene la escucha. No se reanuda automáticamente.
+- **Audífonos (PFL)** es la opción inicial. Configura la ruta en **Salida** y comprueba Cue mix y Cue vol. Las pruebas de una toma del Banco y de un recorte usan solo esta ruta.
+- **Máster** se oye junto con la mezcla en la salida del público. La escucha interna queda fuera de REC y de las capturas de Compases. Para grabarla como parte de la mezcla, envíala primero a un deck o a un pad.
+
+## Guardar un montaje en Sampler
+
+Pulsa **Enviar a Sampler…** y elige el primer y el último compás, el deck y uno de los ocho pads. Puedes enviar hasta ocho compases por pad. Si el destino ya tiene una muestra, se pide confirmar el reemplazo. La asignación guarda una copia local en `sampler-v1.sqlite3` y conserva el montaje original. La copia permanece al cambiar de pista o al cerrar la app, y no se reproduce automáticamente.
+
+En la cabina, elige **Sampler** en el deck de destino. Mantén el pad pulsado para repetir el recorte y suéltalo para detenerlo. Funciona incluso con el deck vacío. Para borrarlo espera a que se detenga y pulsa **Shift + pad**. Las muestras tomadas directamente con un pad de una pista siguen siendo temporales.
 
 ## Grabar una toma
 
@@ -52,7 +61,7 @@ Con un proyecto de 120 BPM, coloca dos compases en el primer carril, seleccióna
 
 ## Guardado y recuperación
 
-Estudio de Compases migra el almacén de las versiones 1 y 2 a la 3 al abrir el editor. Antes de confirmar, crea un respaldo local de la base anterior en una carpeta con prefijo `respaldo-v`. Las tomas WAV se conservan por separado. Las aplicaciones anteriores no pueden abrir directamente la versión 3. Para conservar la opción de volver a una versión anterior, guarda previamente una copia privada de la carpeta de Compases con la aplicación cerrada. Si vienes de una edición anterior a Análisis 9, conserva también la carpeta de Biblioteca.
+Estudio de Compases migra el almacén de las versiones 1, 2 y 3 a la 4 al abrir el editor. Antes de confirmar, crea un respaldo local de la base anterior en una carpeta con prefijo `respaldo-v`. Las tomas WAV se conservan por separado. Las aplicaciones anteriores no pueden abrir directamente la versión 4. Para conservar la opción de volver a una versión anterior, guarda previamente una copia privada de la carpeta de Compases con la aplicación cerrada. Si vienes de una edición anterior a Análisis 9, conserva también la carpeta de Biblioteca.
 
 Los proyectos y las tomas se guardan en la carpeta privada `~/Library/Application Support/DJ Desktop/Compases/`. La base `clips.sqlite3` contiene el montaje y las referencias a las tomas WAV. No se modifican las pistas originales. Evita mover o editar estos archivos mientras la aplicación está abierta y conserva una copia de seguridad de la carpeta si necesitas trasladar el trabajo.
 

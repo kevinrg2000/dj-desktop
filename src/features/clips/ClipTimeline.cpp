@@ -18,6 +18,7 @@ auto clipPosition(int tick) -> juce::String
 ClipTimeline::ClipTimeline(app::ClipStudio &model)
     : studio(model), pattern(model.project().patternId)
 {
+    remapSelection();
     setComponentID("clips-timeline");
     setTitle(tr("Rejilla de compases"));
     setWantsKeyboardFocus(true);
@@ -107,19 +108,6 @@ auto ClipTimeline::quantize(int tick) const -> int
     return std::clamp((tick + step / 2) / step * step, 0, trackEnd());
 }
 
-auto ClipTimeline::selected() const -> int
-{
-    const auto &parts = studio.project().parts;
-    const auto found = std::ranges::find_if(parts,
-                                            [this](const clips::Part &part)
-                                            {
-                                                return part.lane == currentLane &&
-                                                       cursor >= part.start &&
-                                                       cursor < part.start + part.length;
-                                            });
-    return found == parts.end() ? -1 : static_cast<int>(found - parts.begin());
-}
-
 void ClipTimeline::refreshSelection()
 {
     for (std::size_t i = 0; i < lanes.size(); ++i)
@@ -134,6 +122,8 @@ void ClipTimeline::refreshSelection()
                                      .clips[static_cast<std::size_t>(
                                          project.parts[static_cast<std::size_t>(i)].clip)]
                                      .name);
+    if (selectionCount() > 1)
+        description += " · " + selectionStatus();
     setDescription(description);
     refreshMixControls();
     if (onSelection)
@@ -146,44 +136,71 @@ void ClipTimeline::updateProject(bool changedProject)
     const auto previousPattern = pattern;
     pattern = studio.project().patternId;
     const auto differentPattern = previousPattern != pattern;
-    if (drag && (changedProject || drag->version != studio.version()))
-        cancelDrag(issue(Placement::changed), true);
-    if (stroke && (changedProject || differentPattern || stroke->version != studio.version()))
-        cancelStroke();
+    if (changedProject || differentPattern || (press && press->version != studio.version()) ||
+        (drag && drag->version != studio.version()) ||
+        (stroke && stroke->version != studio.version()))
+        cancelGesture();
     if (changedProject || differentPattern)
     {
         currentLane = cursor = 0;
         pendingSelection.reset();
+        chosen.clear();
+        selectionAnchor.reset();
         if (bar > 0)
             updateVisibleBar(1);
     }
+    remapSelection();
     updateVisibleBar(std::min(bar, studio.project().bars));
     cursor = std::clamp(cursor, viewStart(), viewEnd());
+    const auto present = [this](const clips::Part &part)
+    { return std::ranges::find(studio.project().parts, part) != studio.project().parts.end(); };
     if (pendingSelection && !studio.busy())
     {
-        const auto part = *pendingSelection;
+        auto pending = std::move(*pendingSelection);
         pendingSelection.reset();
-        if (std::ranges::find(studio.project().parts, part) != studio.project().parts.end())
-            return setCursor(part.start, part.lane);
+        if (!pending.empty() && std::ranges::all_of(pending, present))
+        {
+            chosen = std::move(pending);
+            const auto &anchor = chosen.front();
+            selectionAnchor = anchor;
+            currentLane = anchor.lane;
+            cursor = std::clamp(anchor.start, viewStart(), viewEnd());
+        }
+    }
+    const auto &parts = studio.project().parts;
+    std::vector<clips::Part> surviving;
+    for (const auto &prior : chosen)
+    {
+        const auto found = std::ranges::find_if(parts,
+                                                [prior](clips::Part part)
+                                                {
+                                                    part.gain = prior.gain;
+                                                    return part == prior;
+                                                });
+        if (found != parts.end())
+            surviving.push_back(*found);
+    }
+    chosen = std::move(surviving);
+    if (selectionAnchor)
+    {
+        const auto match = std::ranges::find_if(
+            chosen, [this](const auto &part)
+            { return part.lane == selectionAnchor->lane && part.start == selectionAnchor->start; });
+        if (match != chosen.end())
+            selectionAnchor = *match;
+        else if (!chosen.empty())
+            selectionAnchor = chosen.front();
+        else
+            selectionAnchor.reset();
     }
     refreshSelection();
 }
 
 void ClipTimeline::setSnap(int tickStep)
 {
-    cancelStroke();
+    cancelGesture();
     step = std::clamp(tickStep, 1, clips::kBar);
     refreshSelection();
-}
-
-void ClipTimeline::setTool(int mode)
-{
-    cancelDrag();
-    cancelStroke();
-    tool = static_cast<Tool>(std::clamp(mode, 0, 2));
-    refreshSelection();
-    if (isShowing())
-        grabKeyboardFocus();
 }
 
 void ClipTimeline::updateVisibleBar(int oneBased)
@@ -197,8 +214,7 @@ void ClipTimeline::updateVisibleBar(int oneBased)
 
 void ClipTimeline::setBar(int oneBased)
 {
-    cancelDrag();
-    cancelStroke();
+    cancelGesture();
     updateVisibleBar(std::clamp(oneBased, 0, studio.project().bars));
     if (cursor < viewStart() || (cursor >= viewEnd() && cursor < trackEnd()))
         cursor = viewStart();
@@ -232,80 +248,48 @@ void ClipTimeline::moveCursor(int steps)
 void ClipTimeline::focusGained(FocusChangeType) { repaint(); }
 void ClipTimeline::focusLost(FocusChangeType)
 {
-    cancelStroke();
-    if (drag && drag->replace >= 0)
-        cancelDrag(tr("Movimiento cancelado."));
+    cancelGesture();
     repaint();
 }
 
 void ClipTimeline::visibilityChanged()
 {
-    if (isVisible())
-        return;
-    cancelDrag();
-    cancelStroke();
-}
-
-void ClipTimeline::commit(const clips::Part &part, int replace)
-{
-    const auto result = placement(part, replace);
-    if (result != Placement::available)
-    {
-        if (onNotice)
-            onNotice(issue(result), true);
-        return;
-    }
-    if (studio.place(part, replace))
-        pendingSelection = part;
-}
-
-void ClipTimeline::addClip(int clip)
-{
-    if (juce::isPositiveAndBelow(clip, static_cast<int>(studio.project().clips.size())))
-        commit({clip, currentLane, quantize(cursor), 0,
-                studio.project().clips[static_cast<std::size_t>(clip)].ticks()},
-               -1);
-}
-
-void ClipTimeline::duplicateSelected()
-{
-    const auto index = selected();
-    if (index < 0 || studio.busy() || drag || stroke)
-        return;
-    auto copy = studio.project().parts[static_cast<std::size_t>(index)];
-    copy.start += copy.length;
-    commit(copy, -1);
+    if (!isVisible())
+        cancelGesture();
 }
 
 void ClipTimeline::cutSelected(int from, int to)
 {
     const auto i = selected();
-    if (i >= 0 && !studio.busy() && studio.cut(i, from, to))
+    if (i < 0 || studio.busy())
+        return;
+    auto draft = studio.project();
+    if (!clips::cut(draft, i, from, to))
+        return;
+    const auto remaining = std::ranges::find_if(
+        draft.parts, [&](const clips::Part &part)
+        { return part.lane == currentLane && to >= part.start && to < part.start + part.length; });
+    std::vector<clips::Part> next;
+    if (remaining != draft.parts.end())
+        next.push_back(*remaining);
+    if (studio.cut(i, from, to))
+    {
+        pendingSelection = std::move(next);
         setCursor(to, currentLane);
+    }
 }
 
 void ClipTimeline::undo()
 {
-    cancelStroke();
+    cancelGesture();
     if (!studio.busy())
         studio.undo();
 }
 void ClipTimeline::redo()
 {
-    cancelStroke();
+    cancelGesture();
     if (!studio.busy())
         studio.redo();
-}
-
-void ClipTimeline::moveSelected(int direction, int laneDelta)
-{
-    const auto i = selected();
-    if (i < 0)
-        return setCursor(quantize(cursor + direction * step), currentLane + laneDelta);
-    auto part = studio.project().parts[static_cast<std::size_t>(i)];
-    part.start += direction * step;
-    part.lane = std::clamp(part.lane + laneDelta, 0, kLanes - 1);
-    commit(part, i);
 }
 
 } // namespace dj::ui

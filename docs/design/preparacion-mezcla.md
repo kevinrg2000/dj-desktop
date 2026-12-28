@@ -1,6 +1,6 @@
 # Preparar y repetir una mezcla
 
-Propuesta conjunta para Mac, pendiente de aprobación de Kevin. Abarca cuatro tareas del [benchmark](../BENCHMARK.md). La [interfaz de Roll y sugerencias](siguiente-cabina.md) ya tiene autorización por separado.
+Diseño conjunto aprobado por Kevin para Mac. Abarca cuatro tareas del [benchmark](../BENCHMARK.md). La [interfaz de Roll y sugerencias](siguiente-cabina.md) ya tiene autorización por separado.
 
 ## Dónde encontrar cada función
 

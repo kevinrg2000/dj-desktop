@@ -1,6 +1,7 @@
 #include "SilentCabin.h"
 
 #include "app/ClipStudio.h"
+#include "app/LiveControls.h"
 #include "app/OutputPreferences.h"
 #include "audio/devices/StereoOutput.h"
 #include "features/clips/ClipPanel.h"
@@ -203,18 +204,247 @@ void previewAndCancel(StudioFixture &fixture, ui::ClipPanel &panel)
     check(studio.edit(std::move(edit)), "edit during preview");
     panel.update(fixture.settle());
     check(studio.previewing(), "active loop keeps playing while publishing the next revision");
-    click(panel, "clips-paint");
+    control<juce::ComboBox>(panel, "clips-bar").setSelectedId(2, juce::sendNotificationSync);
     panel.update(fixture.settle());
     check(control<ui::ClipTimeline>(panel, "clips-timeline").visibleBar() == 1,
-          "Pintar opens a single bar");
+          "select one bar without switching tools");
     capture(panel, juce::File::getCurrentWorkingDirectory(), "studio-pattern");
-    click(panel, "clips-select");
+    check(!panel.findChildWithID("clips-paint") && !panel.findChildWithID("clips-select"),
+          "selection is the default tool");
     panel.setVisible(true);
     panel.setVisible(false);
     panel.update(fixture.settle());
     check(!studio.previewing(), "hide editor stops PFL");
 
     panel.update(fixture.settle());
+}
+
+void testTakeLengths()
+{
+    Workspace temp;
+    const auto settings = preferences(temp.folder);
+    SilentFile input(temp.folder, "long-silence", 44100, 16);
+    {
+        StudioFixture f(temp.path(), settings);
+        ui::ClipPanel panel(f.studio, f.session);
+        panel.setSize(1280, 510);
+        for (const auto deck : {audio::Deck::a, audio::Deck::b})
+        {
+            check(f.session.load(deck, input.file) != 0, "load a silent minute on each deck");
+            panel.update(f.settle());
+            for (const auto n : {32, 64, 37, 128})
+            {
+                click(panel, deck == audio::Deck::a ? "clips-take-a" : "clips-take-b");
+                auto &dialog = form();
+                auto &length = control<juce::ComboBox>(dialog, "clips-sound-steps");
+                auto &field = control<juce::TextEditor>(dialog, "clips-custom-steps");
+                check(!field.isVisible() && length.getSelectedId() == 4, "four steps by default");
+                length.setSelectedId(64, juce::sendNotificationSync);
+                check(
+                    control<juce::Label>(dialog, "clips-form-message").getText().contains("8,00 s"),
+                    "64 steps at 120 BPM are eight seconds");
+                length.setSelectedId(clips::kEnd + 1, juce::sendNotificationSync);
+                check(field.isVisible() && field.getText() == "64", "prefill from last preset");
+                for (const auto *invalid : {"", "0", "-3", "1.2", "10a", "129", "12345678901"})
+                {
+                    field.setText(invalid, false);
+                    field.onTextChange();
+                    check(!control<juce::Button>(dialog, "clips-confirm").isEnabled() &&
+                              !control<juce::Button>(dialog, "clips-secondary").isEnabled(),
+                          "invalid custom length blocks save and preview");
+                }
+                field.setText(juce::String(n), false);
+                field.onTextChange();
+                if (n == 32 || n == 64)
+                    length.setSelectedId(n, juce::sendNotificationSync);
+                if (n == 37 && deck == audio::Deck::a)
+                {
+                    capture(dialog, juce::File::getCurrentWorkingDirectory(), "studio-37-steps");
+                    click(dialog, "clips-secondary");
+                    panel.update(f.settle());
+                    check(f.studio.previewing(), "custom duration plays only in PFL");
+                    field.setText("38", false);
+                    field.onTextChange();
+                    check(!f.studio.previewing(), "editing duration stops audition");
+                    field.setText("37", false);
+                    field.onTextChange();
+                }
+                if (n == 128)
+                    field.onReturnKey();
+                else
+                    click(dialog, "clips-confirm");
+                panel.update(f.settle());
+                const auto &bank = f.studio.project().clips;
+                check(!bank.empty() && bank.back().ticks() == n &&
+                          bank.back().frames == clips::framesAt(n, 44100, 12000) &&
+                          bank.back().source == static_cast<int>(deck),
+                      "exact slice at source rate from the selected deck");
+            }
+        }
+        f.session.seek(audio::Deck::a, 59.);
+        panel.update(f.settle());
+        click(panel, "clips-take-a");
+        auto &shortForm = form();
+        auto &length = control<juce::ComboBox>(shortForm, "clips-sound-steps");
+        length.setSelectedId(32, juce::sendNotificationSync);
+        check(!control<juce::Button>(shortForm, "clips-confirm").isEnabled() &&
+                  control<juce::Label>(shortForm, "clips-form-error")
+                      .getText()
+                      .contains("suficiente"),
+              "short source rejected before copy");
+        length.setSelectedId(8, juce::sendNotificationSync);
+        check(control<juce::Button>(shortForm, "clips-confirm").isEnabled(),
+              "exact file end accepted");
+        click(shortForm, "clips-cancel");
+    }
+    StudioFixture reopened(temp.path(), settings);
+    check(reopened.studio.project().clips.size() == 8, "restore both decks' custom takes");
+}
+
+void internalPlay(StudioFixture &f, ui::ClipPanel &panel)
+{
+    auto &selector = control<juce::ComboBox>(panel, "clips-preview-destination");
+    check(!control<juce::Button>(panel, "clips-pfl").isEnabled(), "no playback on a muted pattern");
+    control<juce::ComboBox>(panel, "clips-scope").setSelectedId(2, juce::sendNotificationSync);
+    panel.update(f.settle());
+    check(selector.getSelectedId() == 1, "montage play starts private");
+    const auto before = f.session.snapshot().decks;
+    click(panel, "clips-pfl");
+    panel.update(f.settle());
+    check(f.studio.previewingMontage(), "Play on headphones");
+    selector.setSelectedId(2, juce::sendNotificationSync);
+    panel.update(f.settle());
+    check(!f.studio.previewing() && control<juce::Label>(panel, "clips-preview-public").isVisible(),
+          "switching to master stops private preview");
+    click(panel, "clips-pfl");
+    panel.update(f.settle());
+    check(f.studio.previewingMontage(), "explicit master Play");
+    for (const int width : {960, 1280, 1920})
+    {
+        panel.setSize(width, width == 960 ? 430 : 510);
+        capture(panel, juce::File::getCurrentWorkingDirectory(),
+                "studio-play-" + juce::String(width), width == 1920 ? 2 : 1);
+    }
+    panel.setSize(1280, 510);
+    click(panel, "clips-pfl");
+    panel.update(f.settle());
+    const auto after = f.session.snapshot().decks;
+    check(!f.studio.previewing(), "stop public preview");
+    for (std::size_t i = 0; i < before.size(); ++i)
+        check(after[i].state == before[i].state &&
+                  after[i].positionSeconds == before[i].positionSeconds &&
+                  after[i].loadGeneration == before[i].loadGeneration,
+              "internal Play leaves deck state unchanged");
+    selector.setSelectedId(1, juce::sendNotificationSync);
+}
+
+auto nested(juce::Component &parent, const char *id) -> juce::Button *
+{
+    if (parent.getComponentID() == id)
+        return dynamic_cast<juce::Button *>(&parent);
+    for (auto *child : parent.getChildren())
+        if (auto *button = nested(*child, id))
+            return button;
+    return nullptr;
+}
+
+void sendToSampler(StudioFixture &f, ui::ClipPanel &panel)
+{
+    panel.setVisible(true);
+    panel.update(f.settle());
+    click(panel, "clips-send-sampler");
+    auto &cancelled = form();
+    auto *unused = nested(cancelled, "clips-sampler-pad-3");
+    check(unused != nullptr, "unused pad for cancelled render");
+    unused->onClick();
+    click(cancelled, "clips-confirm");
+    check(f.studio.busy(), "sampler render pending");
+    click(cancelled, "clips-cancel");
+    panel.update(f.settle());
+    check(!f.session.pads().busy() && !f.session.pads().state(audio::Deck::a, 2).used(),
+          "modal cancellation prevents a write before the asynchronous close callback");
+    click(panel, "clips-send-sampler");
+    auto &dialog = form();
+    for (const auto *id : {"clips-sampler-deck-b", "clips-sampler-pad-8"})
+    {
+        auto *button = nested(dialog, id);
+        check(button && button->isEnabled(), "sampler matrix selects deck B and eighth pad");
+        button->onClick();
+    }
+    capture(dialog, juce::File::getCurrentWorkingDirectory(), "studio-send-pad");
+    click(dialog, "clips-confirm");
+    panel.update(f.settle());
+    auto &session = f.session;
+    auto &shelf = session.pads();
+    constexpr auto deck = audio::Deck::b;
+    waitFor(
+        &f.hardware, session,
+        [&](const auto &v)
+        {
+            f.studio.update(v);
+            juce::Timer::callPendingTimersSynchronously();
+            return !shelf.busy() && !juce::Component::getCurrentlyModalComponent();
+        },
+        "persist and close the real sample assignment");
+    const auto &pad = shelf.state(deck, 7);
+    check(pad.used() && pad.seconds == 12. && !session.snapshot().decks[1].sampleActive[7],
+          "sequence sent in silence without autoplay");
+    check(!shelf.save(deck, 7, 0, "stale", std::make_unique<audio::Track>()),
+          "reject obsolete pad assignment");
+}
+
+void restoreSampler(Workspace &workspace)
+{
+    const auto settings = workspace.folder.getChildFile("simulated-output.json");
+    {
+        auto backend = phonesBackend();
+        auto &hardware = backend->hw;
+        app::Session session(std::move(backend), settings);
+        app::LiveControls live(session);
+        const auto tick = [&]()
+        {
+            return waitFor(
+                &hardware, session,
+                [&](const auto &v)
+                {
+                    live.update(v);
+                    return !session.pads().busy() && !v.engine.decks[1].commandPending;
+                },
+                "sampler worker and engine acknowledge");
+        };
+        auto snapshot = tick();
+        check(snapshot.engine.decks[1].state == audio::State::empty &&
+                  !snapshot.engine.decks[1].sampleActive[7] &&
+                  session.pads().state(audio::Deck::b, 7).used(),
+              "restored before opening Compases without triggering a pad");
+        live.dispatch("b.sampler", 1.F);
+        live.dispatch("b.pad8", 1.F);
+        const auto deck = audio::Deck::b;
+        const auto revision = session.pads().state(deck, 7).revision;
+        check(session.pads().active(deck, 7) && !session.pads().clear(deck, 7) &&
+                  !session.pads().save(deck, 7, revision, "conflict",
+                                       std::make_unique<audio::Track>()),
+              "reject replacement or removal before the first audio callback");
+        check(tick().engine.decks[1].sampleActive[7],
+              "stored sample plays while held on empty deck");
+        live.dispatch("b.pad8", 0.F);
+        waitFor(
+            &hardware, session, [](const auto &v) { return !v.engine.decks[1].sampleActive[7]; },
+            "release stored sample");
+        live.dispatch("b.shift", 1.F);
+        live.dispatch("b.pad8", 1.F);
+        live.dispatch("b.pad8", 0.F);
+        live.dispatch("b.shift", 0.F);
+        tick();
+        check(!session.pads().state(audio::Deck::b, 7).used(),
+              "Shift removes the assigned pad only");
+    }
+    StudioFixture empty(workspace.path(), settings);
+    waitFor(
+        &empty.hardware, empty.session, [&](const auto &) { return !empty.session.pads().busy(); },
+        "reopen sampler");
+    check(!empty.session.pads().state(audio::Deck::b, 7).used(),
+          "pad remains removed after restart");
 }
 
 void sendSequence(StudioFixture &fixture, ui::ClipPanel &panel)
@@ -241,6 +471,7 @@ void sendSequence(StudioFixture &fixture, ui::ClipPanel &panel)
 
 void checkStudio()
 {
+    testTakeLengths();
     Workspace workspace;
     {
         SilentFile input(workspace.folder, "studio-silence", 48000, 16);
@@ -251,7 +482,9 @@ void checkStudio()
         addSound(fixture, panel);
         addSilentSlice(fixture, panel, input.file);
         arrange(fixture, panel);
+        internalPlay(fixture, panel);
         previewAndCancel(fixture, panel);
+        sendToSampler(fixture, panel);
         sendSequence(fixture, panel);
         const auto target = workspace.path() / "resultado.wav";
         fixture.studio.exportWav(target, 1, 8, true);
@@ -260,13 +493,14 @@ void checkStudio()
               "32-bit float file has an exact silent tail");
         check(!fixture.studio.exporting(), "WAV job released");
         click(panel, "clips-block-1");
-        click(panel, "clips-paint");
+        control<juce::ComboBox>(panel, "clips-bar").setSelectedId(2, juce::sendNotificationSync);
         panel.update(fixture.settle());
         capture(panel, juce::File::getCurrentWorkingDirectory(), "studio-sequence");
         std::cout << "PASS: create, capture paused deck, select, repeat, edit PFL, cancel, 16 s "
                      "paused deck and WAV"
                   << std::endl;
     }
+    restoreSampler(workspace);
     StudioFixture reopened(workspace.path());
     const auto &project = reopened.studio.project();
     check(project.clips.size() == 2 && project.sequence.size() == 4 && reopened.studio.wave(0) &&

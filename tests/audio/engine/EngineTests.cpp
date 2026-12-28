@@ -619,8 +619,11 @@ TEST_CASE("Slice requests reject unconfirmed and unavailable PCM", "[clips][slic
     CHECK(engine.copyPausedSlice(Deck::a, 1, 63));
     CHECK_FALSE(engine.copyPausedSlice(Deck::a, 1, 64));
     CHECK_FALSE(engine.copyPausedSlice(Deck::a, 1, 65));
-    REQUIRE(engine.load(Deck::b, silent(192001), {3}));
-    CHECK_FALSE(engine.copyPausedSlice(Deck::b, 3, 192001));
+    constexpr auto longest = 32U * 48000U;
+    REQUIRE(engine.load(Deck::b, silent(longest + 1), {3}));
+    CHECK(engine.copyPausedSlice(Deck::b, 3, 192001));
+    CHECK(engine.copyPausedSlice(Deck::b, 3, longest));
+    CHECK_FALSE(engine.copyPausedSlice(Deck::b, 3, longest + 1));
     REQUIRE(engine.prepare(48000));
     REQUIRE(engine.play(Deck::b));
     CHECK_FALSE(engine.copyPausedSlice(Deck::b, 3, 1));

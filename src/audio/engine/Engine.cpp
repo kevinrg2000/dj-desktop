@@ -34,6 +34,12 @@ struct Publication
     detail::Progress progress;
 };
 
+struct PadControl
+{
+    std::uint64_t install{}, press{};
+    bool assigned{};
+};
+
 struct Control
 {
     // Only this producer can replace or reclaim PCM. Audio swaps its owner
@@ -46,6 +52,7 @@ struct Control
     double duration{}, sourceRate{};
     Performance settings;
     detail::Latest<detail::Parameters> parameters;
+    std::array<PadControl, kSampleSlotCount> pads{};
 };
 } // namespace
 
@@ -75,11 +82,17 @@ struct Engine::Impl
     int fadeLength{1};
     bool connected{};
 
-    auto observe() noexcept -> Snapshot
+    auto acknowledged() noexcept -> const Publication &
     {
         const auto &latest = snapshots.read();
-        auto snapshot = latest.data;
         transport.reclaim(latest.progress);
+        return latest;
+    }
+
+    auto observe() noexcept -> Snapshot
+    {
+        const auto &latest = acknowledged();
+        auto snapshot = latest.data;
         preview.reclaim();
         for (std::size_t i = 0; i < controls.size(); ++i)
         {
@@ -212,6 +225,20 @@ struct Engine::Impl
         cross.set(crossfader.load(std::memory_order_relaxed), fadeLength);
     }
 
+    // REC has copied the deck mix. Meter the entire public block exactly once,
+    // including its dry remainder when a preview or its fade ends mid-block.
+    void mixPreview(float *left, float *right, int frames, detail::Ramp gain) noexcept
+    {
+        for (int i = 0; i < frames; ++i)
+        {
+            const auto sample = preview.mixMaster({left[i], right[i]}, gain.next());
+            peaks.measureMaster(sample);
+            left[i] = detail::safeSample(sample.left);
+            right[i] = detail::safeSample(sample.right);
+            scope.capture(left[i], right[i]);
+        }
+    }
+
     void publish() noexcept
     {
         Snapshot snapshot{{voices[0].snapshot(), voices[1].snapshot()},
@@ -312,7 +339,7 @@ try
         return {};
     const auto *source = impl->controls[i].source;
     if (!source || (source->sampleRateHz != 44100. && source->sampleRateHz != 48000.) ||
-        frames > 4 * static_cast<std::uint64_t>(source->sampleRateHz))
+        frames > 32 * static_cast<std::uint64_t>(source->sampleRateHz))
         return {};
     const auto position = state.positionSeconds * source->sampleRateHz;
     const auto size = source->left.size();
@@ -486,7 +513,68 @@ auto Engine::triggerSample(Deck deck, unsigned slot, double start, double length
     }
     Command command{Action::sample, deck, start, {}, slot, length};
     command.repeat = repeat;
-    return impl->submit(std::move(command));
+    if (!impl->submit(std::move(command)))
+        return false;
+    auto &control = impl->controls[static_cast<std::size_t>(deck)];
+    if (length > 0)
+        control.pads[slot].press = control.lastCommand;
+    return true;
+}
+
+auto Engine::installPad(Deck deck, unsigned slot, std::unique_ptr<Track> &source) noexcept -> bool
+{
+    const auto i = static_cast<std::size_t>(deck);
+    if (i >= kDeckCount || slot >= kSampleSlotCount)
+        return false;
+    const auto &latest = impl->acknowledged();
+    auto &pad = impl->controls[i].pads[slot];
+    if (impl->transport.full() || latest.progress.sequence < std::max(pad.install, pad.press) ||
+        latest.data.decks[i].sampleActive[slot])
+        return false;
+    if (source)
+    {
+        const auto rate = source->sampleRateHz;
+        const auto finite = [](float value) { return std::isfinite(value); };
+        if ((rate != 44100 && rate != 48000) || source->left.empty() ||
+            source->left.size() > 32 * static_cast<std::size_t>(rate) ||
+            source->left.size() != source->right.size() ||
+            !std::ranges::all_of(source->left, finite) ||
+            !std::ranges::all_of(source->right, finite))
+            return false;
+    }
+    pad.assigned = source != nullptr;
+    pad.install = impl->transport.push({Action::installPad, deck, 0., std::move(source), slot});
+    impl->flushIfStopped();
+    return true;
+}
+
+auto Engine::padPending(Deck deck, unsigned slot) const noexcept -> bool
+{
+    const auto i = static_cast<std::size_t>(deck);
+    if (i >= kDeckCount || slot >= kSampleSlotCount)
+        return false;
+    const auto &pad = impl->controls[i].pads[slot];
+    return impl->acknowledged().progress.sequence < std::max(pad.install, pad.press);
+}
+
+auto Engine::triggerPad(Deck deck, unsigned slot, bool down) noexcept -> bool
+{
+    const auto i = static_cast<std::size_t>(deck);
+    if (i >= kDeckCount || slot >= kSampleSlotCount)
+        return false;
+    auto &control = impl->controls[i];
+    auto &pad = control.pads[slot];
+    if (!down)
+    {
+        control.lastCommand = impl->transport.releaseSample(i, slot);
+        impl->flushIfStopped();
+        return true;
+    }
+    if (!impl->connected || !pad.assigned || impl->acknowledged().progress.sequence < pad.install ||
+        impl->transport.full())
+        return false;
+    pad.press = control.lastCommand = impl->transport.push({Action::playPad, deck, 0., {}, slot});
+    return true;
 }
 
 auto Engine::syncPhase(Deck follower, const PhaseGrid &grid) noexcept -> std::uint64_t
@@ -523,10 +611,10 @@ auto Engine::setMonitor(bool a, bool b, float mix, float volume) noexcept -> boo
     return true;
 }
 
-auto Engine::previewClip(std::unique_ptr<Track> track, bool loop, bool replaceAtWrap) noexcept
-    -> bool
+auto Engine::previewClip(std::unique_ptr<Track> track, bool loop, bool replaceAtWrap,
+                         PreviewRoute route) noexcept -> bool
 {
-    return impl->connected && impl->preview.start(std::move(track), loop, replaceAtWrap);
+    return impl->connected && impl->preview.start(std::move(track), loop, replaceAtWrap, route);
 }
 void Engine::stopClipPreview() noexcept { impl->preview.stop(); }
 void Engine::invalidateClipPreview() noexcept { impl->preview.invalidate(); }
@@ -567,13 +655,16 @@ void Engine::render(float *left, float *right, int frames, float *cueLeft, float
     {
         impl->recorder.interrupt();
         impl->capture.interrupt();
-        impl->preview.begin(false);
+        impl->preview.begin(false, false);
         impl->preview.publish();
         if (impl->connected)
         {
             impl->beginBlock();
             for (auto &voice : impl->voices)
+            {
                 voice.stopRoll();
+                voice.stopStoredPads();
+            }
             impl->publish();
         }
         for (auto *channel : {left, right, cueLeft, cueRight})
@@ -587,7 +678,9 @@ void Engine::render(float *left, float *right, int frames, float *cueLeft, float
     auto &capture = impl->capture;
     const bool stereoCue = cueLeft && cueRight && cueLeft != cueRight && cueLeft != left &&
                            cueLeft != right && cueRight != left && cueRight != right;
-    impl->preview.begin(stereoCue);
+    impl->preview.begin(true, stereoCue);
+    const auto previewGain = impl->mix.master;
+    const auto publicPreview = impl->preview.feedsMaster();
     const bool armed = capture.begin(impl->clock, frames);
     auto &a = impl->voices[0];
     auto &b = impl->voices[1];
@@ -600,15 +693,16 @@ void Engine::render(float *left, float *right, int frames, float *cueLeft, float
         const auto dry = detail::blend(detail::scaled(first, a.level.next()),
                                        detail::scaled(second, b.level.next()), impl->cross.next());
         const auto sample = detail::scaled(dry, impl->mix.master.next());
-        impl->peaks.measure(first, second, sample);
-        const auto cue = impl->mix.cue(first, second, sample, impl->preview.next());
+        impl->peaks.measure(first, second, publicPreview ? detail::Stereo{} : sample);
+        const auto cue = impl->mix.cue(first, second, sample, impl->preview.cue());
         if (cueLeft)
             cueLeft[i] = cueRight ? detail::safeSample(cue.left) : 0;
         if (cueRight)
             cueRight[i] = cueLeft ? detail::safeSample(cue.right) : 0;
         left[i] = detail::safeSample(sample.left);
         right[i] = detail::safeSample(sample.right);
-        impl->scope.capture(left[i], right[i]);
+        if (!publicPreview)
+            impl->scope.capture(left[i], right[i]);
         if (armed)
             capture.write(i, first, second, {left[i], right[i]});
     }
@@ -616,6 +710,8 @@ void Engine::render(float *left, float *right, int frames, float *cueLeft, float
         capture.validate(a.snapshot(), b.snapshot());
     if (recording)
         impl->recorder.commitBlock(impl->clock, left, right, frames);
+    if (publicPreview)
+        impl->mixPreview(left, right, frames, previewGain);
     impl->preview.publish();
     impl->clock += static_cast<std::uint64_t>(frames);
     impl->publish();

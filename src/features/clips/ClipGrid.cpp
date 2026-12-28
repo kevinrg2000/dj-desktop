@@ -72,7 +72,7 @@ void ClipTimeline::paintGrid(juce::Graphics &g)
             }
         }
     }
-    const auto spacing = bar > 0 || tool == Tool::paint ? 1 : std::min(step, kStepsPerBeat);
+    const auto spacing = bar > 0 || (stroke && !stroke->erase) ? 1 : std::min(step, kStepsPerBeat);
     for (auto tick = viewStart(); tick <= viewEnd(); tick += spacing)
     {
         const auto x = xAt(tick);
@@ -157,35 +157,77 @@ void ClipTimeline::paintClip(juce::Graphics &g, const clips::Part &part, bool ch
 
 void ClipTimeline::paintDestination(juce::Graphics &g, const Drag &previewDrag)
 {
-    auto part = previewDrag.target;
-    part.start = std::clamp(part.start, 0, std::max(0, trackEnd() - part.length));
-    const auto bounds = partBounds(part);
-    if (bounds.isEmpty())
-        return;
     const auto valid = previewDrag.result == Placement::available;
     const auto ink = valid ? kDestination : style::kDanger;
-    g.setColour(style::kWell.interpolatedWith(ink, .2F).withAlpha(.92F));
-    g.fillRoundedRectangle(bounds, 3.F);
-    g.setColour(ink);
-    g.drawRoundedRectangle(bounds, 3.F, valid ? 1.F : 2.F);
-    g.setFont(style::font(13.F, true));
-    g.drawFittedText(valid ? clipPosition(part.start) : tr("Bloqueado"),
-                     bounds.getLargestIntegerWithin().reduced(2, 0), juce::Justification::centred,
-                     1, .75F);
+    for (const auto &part : previewDrag.targets)
+    {
+        if (part.lane < 0 || part.lane >= kLanes)
+            continue;
+        const auto bounds = partBounds(part);
+        if (bounds.isEmpty())
+            continue;
+        g.setColour(style::kWell.interpolatedWith(ink, .2F).withAlpha(.92F));
+        g.fillRoundedRectangle(bounds, 3.F);
+        g.setColour(ink);
+        if (valid)
+            g.drawRoundedRectangle(bounds, 3.F, 1.F);
+        else
+        {
+            juce::Path rounded, dashed;
+            rounded.addRoundedRectangle(bounds, 3.F);
+            constexpr float dash[]{4.F, 3.F};
+            juce::PathStrokeType(1.5F).createDashedStroke(dashed, rounded, dash, 2);
+            g.fillPath(dashed);
+        }
+        g.setFont(style::font(13.F, true));
+        g.drawFittedText(
+            previewDrag.copy ? "+ " + clipPosition(part.start) : clipPosition(part.start),
+            bounds.getLargestIntegerWithin().reduced(2, 0), juce::Justification::centred, 1, .75F);
+    }
 }
 
 void ClipTimeline::paint(juce::Graphics &g)
 {
     paintGrid(g);
     const auto drawingStroke = stroke && stroke->version == studio.version();
-    const auto &parts = drawingStroke ? stroke->draft.parts : studio.project().parts;
-    const auto chosen = drawingStroke ? -1 : selected();
-    for (std::size_t i = 0; i < parts.size(); ++i)
-        paintClip(g, parts[i], static_cast<int>(i) == chosen);
+    const auto &parts =
+        drawingStroke && !stroke->erase ? stroke->draft.parts : studio.project().parts;
+    for (std::size_t index = 0; index < parts.size(); ++index)
+    {
+        const auto &part = parts[index];
+        const auto framed = framing && partBounds(part).intersects(selectionFrame.toFloat());
+        const auto keep = !framing || (press && press->modifiers.isShiftDown());
+        const auto selected = framed || (keep && std::ranges::find(chosen, part) != chosen.end());
+        paintClip(g, part, selected);
+        if (drag && !drag->copy &&
+            std::ranges::find(drag->indices, static_cast<int>(index)) != drag->indices.end())
+        {
+            g.setColour(style::kWell.withAlpha(.42F));
+            g.fillRoundedRectangle(partBounds(part), 3.F);
+        }
+        if (drawingStroke && stroke->erase &&
+            std::ranges::find(stroke->draft.parts, part) == stroke->draft.parts.end())
+        {
+            const auto bounds = partBounds(part);
+            if (!bounds.isEmpty())
+            {
+                g.setColour(style::kDanger);
+                g.drawLine(bounds.getX(), bounds.getCentreY(), bounds.getRight(),
+                           bounds.getCentreY(), 2.F);
+            }
+        }
+    }
     paintCursor(g, cursor, style::kFocus);
     paintCursor(g, playhead, kDestination);
-    if (drag && drag->previewed && drag->version == studio.version())
+    if (drag && drag->version == studio.version())
         paintDestination(g, *drag);
+    if (framing && !selectionFrame.isEmpty())
+    {
+        g.setColour(style::kFocus.withAlpha(.12F));
+        g.fillRect(selectionFrame);
+        g.setColour(style::kFocus);
+        g.drawRect(selectionFrame);
+    }
     if (hasKeyboardFocus(false))
         style::drawFocus(g, getLocalBounds().toFloat());
 }

@@ -19,6 +19,11 @@ struct Peaks
     {
         a = std::max(a, std::max(std::abs(first.left), std::abs(first.right)));
         b = std::max(b, std::max(std::abs(second.left), std::abs(second.right)));
+        measureMaster(main);
+    }
+
+    void measureMaster(Stereo main) noexcept
+    {
         left = std::max(left, std::abs(main.left));
         right = std::max(right, std::abs(main.right));
     }

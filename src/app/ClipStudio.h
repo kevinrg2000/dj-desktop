@@ -5,6 +5,7 @@
 #include "audio/engine/Capture.h"
 #include "domain/Arrangement.h"
 #include <filesystem>
+#include <span>
 
 namespace dj::app
 {
@@ -47,6 +48,7 @@ class ClipStudio final
     auto saveSound(juce::String name, int steps, const SoundSource &source) -> juce::String;
     auto place(clips::Part, int replace = -1) -> bool;
     auto cut(int index, int from, int to) -> bool;
+    auto removeClips(std::span<const int> bank, bool includeUsed = false) -> bool;
     void undo();
     void redo();
     auto edit(clips::Project) -> bool;
@@ -55,10 +57,17 @@ class ClipStudio final
     auto previewSound(int steps, const SoundSource &) -> juce::String;
     void listenTo(int clip);
     void stopPreview();
-    auto previewAvailable() const -> bool;
+    auto previewAvailable(audio::PreviewRoute route = audio::PreviewRoute::headphones) const
+        -> bool;
     auto previewing() const -> bool;
+    auto previewingMontage() const -> bool;
+    auto previewPending() const -> bool;
     auto previewTick() const -> int;
-    void preview(int first, int last, bool sequence);
+    void preview(int first, int last, bool sequence,
+                 audio::PreviewRoute route = audio::PreviewRoute::headphones);
+    using SamplerResult = std::function<void(std::unique_ptr<audio::Track>, juce::String)>;
+    auto renderSampler(int first, int last, bool sequence, SamplerResult) -> bool;
+    void cancelSamplerRender();
     void exportWav(std::filesystem::path, int first, int last, bool sequence);
     void cancelExport();
     auto exporting() const -> bool;

@@ -151,6 +151,31 @@ TEST_CASE("Short samples use their exact step count and frame count")
     }
 }
 
+TEST_CASE("Deck takes preserve arbitrary step counts through eight bars", "[clips][slice]")
+{
+    for (const auto rate : {44100, 48000})
+        for (const auto bpm : {6000, 12345, 20000})
+        {
+            auto project = example(rate, bpm);
+            auto &clip = project.clips.front();
+            for (const auto source : {0, 1})
+            {
+                clip.source = source;
+                for (int steps = 1; steps <= kEnd; ++steps)
+                {
+                    clip.steps = steps;
+                    clip.frames = framesAt(steps, rate, bpm);
+                    REQUIRE(valid(project));
+                    CHECK(fits(project, {0, 0, kEnd - steps, 0, steps}));
+                    CHECK_FALSE(fits(project, {0, 0, kEnd - steps + 1, 0, steps}));
+                }
+                clip.steps = kEnd + 1;
+                clip.frames = framesAt(clip.steps, rate, bpm);
+                CHECK_FALSE(valid(project));
+            }
+        }
+}
+
 TEST_CASE("Origins and lengths distinguish short sounds from recorded takes")
 {
     auto project = example();

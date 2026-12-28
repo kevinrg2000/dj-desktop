@@ -5,18 +5,20 @@
 
 namespace dj::audio::detail
 {
-// Voices borrow the current deck's PCM. Replacing the deck clears all
-// cursors before releasing the old track to the control thread.
+// Cursors borrow either the deck or a stored pad. Only an install command
+// can swap out a pad's PCM, carrying the old owner back to the producer.
 class Sampler
 {
     struct Slot
     {
-        double position{}, start{}, end{};
+        const Track *source{};
+        double position{}, start{}, end{}, step{};
         bool repeat{};
         Ramp gate{0};
         Transition seam{};
     };
     std::array<Slot, kSampleSlotCount> slots{};
+    std::array<std::unique_ptr<Track>, kSampleSlotCount> pads{};
 
   public:
     struct Trigger
@@ -26,23 +28,32 @@ class Sampler
         bool repeat{};
     };
 
+    void reset() noexcept { slots = {}; }
+    void stopStoredPads() noexcept
+    {
+        for (std::size_t i = 0; i < slots.size(); ++i)
+            if (pads[i] && slots[i].source == pads[i].get())
+                slots[i] = {};
+    }
+    void install(unsigned index, std::unique_ptr<Track> &incoming) noexcept
+    {
+        slots[index] = {};
+        pads[index].swap(incoming);
+    }
+
     void release(unsigned index, int fade) noexcept { slots[index].gate.set(0, fade); }
 
-    void trigger(Trigger sample, const Track &track, int fade) noexcept
+    void playPad(unsigned index, double outputRate, int fade) noexcept
+    {
+        if (const auto &pcm = pads[index])
+            start({index, 0., 0., true}, *pcm, outputRate, fade);
+    }
+
+    void trigger(Trigger sample, const Track &track, double outputRate, int fade) noexcept
     {
         if (sample.length == 0)
             return release(sample.index, fade);
-        auto &slot = slots[sample.index];
-        if (sample.repeat && slot.repeat && slot.gate.current > 0)
-            slot.seam.start(fade);
-        else
-            slot = {};
-        slot.repeat = sample.repeat;
-        slot.position = slot.start = sample.start * track.sampleRateHz;
-        const auto limit = static_cast<double>(track.left.size());
-        slot.end =
-            std::min(limit, slot.start + std::min(sample.length, limit) * track.sampleRateHz);
-        slot.gate.set(1, fade);
+        start(sample, track, outputRate, fade);
     }
 
     auto active() const noexcept -> std::array<bool, kSampleSlotCount>
@@ -53,13 +64,14 @@ class Sampler
         return result;
     }
 
-    auto addTo(Stereo input, const Track &track, double step, int fade) noexcept -> Stereo
+    auto addTo(Stereo input, int fade) noexcept -> Stereo
     {
         for (auto &slot : slots)
         {
             if (slot.position >= slot.end)
                 continue;
-            const auto sample = read(slot, track);
+            const auto sample = read(slot, *slot.source);
+            const auto step = slot.step;
             const auto tail = slot.repeat ? 1. : (slot.end - slot.position) / (step * fade);
             const auto gain = slot.gate.next() * static_cast<float>(std::min(1.0, tail));
             input.left += sample.left * gain;
@@ -80,6 +92,25 @@ class Sampler
     }
 
   private:
+    void start(Trigger sample, const Track &track, double outputRate, int fade) noexcept
+    {
+        auto &slot = slots[sample.index];
+        if (sample.repeat && slot.repeat && slot.gate.current > 0)
+            slot.seam.start(fade);
+        else
+            slot = {};
+        slot.source = &track;
+        slot.step = track.sampleRateHz / outputRate;
+        slot.repeat = sample.repeat;
+        slot.position = slot.start = sample.start * track.sampleRateHz;
+        const auto limit = static_cast<double>(track.left.size());
+        slot.end =
+            sample.length == 0
+                ? limit
+                : std::min(limit, slot.start + std::min(sample.length, limit) * track.sampleRateHz);
+        slot.gate.set(1, fade);
+    }
+
     static auto read(Slot &slot, const Track &track) noexcept -> Stereo
     {
         const auto i = static_cast<std::size_t>(slot.position);

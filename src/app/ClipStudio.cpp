@@ -29,12 +29,18 @@ auto createProject(const juce::String &name, int bpm) -> clips::Project
 {
     return {juce::Uuid().toString().toStdString(), name.trim().toStdString(), bpm, {}, {}};
 }
-void remember(std::vector<clips::Project> &history, clips::Project parts)
+auto remapWaves(const clips::Project &previous, const ClipWaves &waves, const clips::Project &next)
+    -> ClipWaves
 {
-    constexpr auto kHistory = 64U;
-    if (history.size() == kHistory)
-        history.erase(history.begin());
-    history.push_back(std::move(parts));
+    ClipWaves remapped;
+    remapped.reserve(next.clips.size());
+    for (const auto &clip : next.clips)
+    {
+        const auto found = std::ranges::find(previous.clips, clip.id, &clips::Clip::id);
+        const auto index = static_cast<std::size_t>(found - previous.clips.begin());
+        remapped.push_back(index < waves.size() ? waves[index] : nullptr);
+    }
+    return remapped;
 }
 } // namespace
 ClipStudio::Impl::Impl(Session &target, std::filesystem::path path)
@@ -50,6 +56,7 @@ ClipStudio::~ClipStudio()
 {
     stopPreview();
     cancelExport();
+    cancelSamplerRender();
     if (impl->recording)
     {
         impl->finishCapture();
@@ -79,23 +86,72 @@ auto ClipStudio::Impl::start(ClipRequest request, const char *progress) -> bool
         return say(tr("No se pudo iniciar la tarea. Cierra otras aplicaciones y reintenta."));
     }
 }
+void ClipStudio::Impl::remember(std::vector<EditSnapshot> &history, EditSnapshot entry)
+{
+    constexpr auto kHistory = 64U;
+    if (history.size() == kHistory)
+        history.erase(history.begin());
+    history.push_back(std::move(entry));
+}
+
 void ClipStudio::Impl::applyEdit(ClipJob job, clips::Project next)
 {
-    if (job == ClipJob::undo)
-        past.pop_back();
-    if (job == ClipJob::redo)
-        future.pop_back();
+    ClipWaves nextWaves;
     if (job == ClipJob::edit)
+    {
+        nextWaves = remapWaves(current(), waves, next);
         future.clear();
-    remember(job == ClipJob::undo ? future : past, std::move(current()));
+    }
+    else
+    {
+        auto &history = job == ClipJob::undo ? past : future;
+        nextWaves = std::move(history.back().waves);
+        history.pop_back();
+    }
+    if (current().patternId != next.patternId)
+        stopListening();
+    remember(job == ClipJob::undo ? future : past, {std::move(current()), std::move(waves)});
     current() = std::move(next);
+    waves = std::move(nextWaves);
     say(tr("Montaje guardado en este equipo."));
     refreshLoop();
 }
+
+void ClipStudio::Impl::acceptCapture(ClipResult result)
+{
+    current() = std::move(result.projects.front());
+    waves.push_back(std::move(result.waves.front()));
+    // Capture is independent of edits. Keep this take in all restorable versions.
+    for (auto *history : {&past, &future})
+        for (auto &entry : *history)
+        {
+            entry.project.clips.push_back(current().clips.back());
+            entry.waves.push_back(waves.back());
+        }
+    say(tr("Toma guardada. Añádela al montaje o arrástrala a un carril."));
+}
+
 void ClipStudio::Impl::accept(ClipResult result)
 {
     if (exporting)
         exporting.reset();
+    if (result.job == ClipJob::sampler)
+    {
+        if (auto callback = std::exchange(samplerResult, {}))
+        {
+            if (result.error.isNotEmpty())
+            {
+                say(result.error);
+                callback({}, result.error);
+                return;
+            }
+            callback(std::move(result.rendered.track), {});
+            say(tr("Muestra preparada."));
+        }
+        else
+            ++revision;
+        return;
+    }
     if (result.job == ClipJob::audition && !listening)
     {
         // Stopping while rendering changes busy() twice. Publish the end too.
@@ -120,12 +176,7 @@ void ClipStudio::Impl::accept(ClipResult result)
     if (job == ClipJob::render)
         return deliver(std::move(result.rendered));
     if (job == ClipJob::capture)
-    {
-        current() = std::move(result.projects.front());
-        waves.push_back(std::move(result.waves.front()));
-        say(tr("Toma guardada. Añádela al montaje o arrástrala a un carril."));
-        return;
-    }
+        return acceptCapture(std::move(result));
     if (job == ClipJob::edit || job == ClipJob::undo || job == ClipJob::redo)
         return applyEdit(job, std::move(result.projects.front()));
     if (job == ClipJob::open)
@@ -147,11 +198,11 @@ void ClipStudio::Impl::accept(ClipResult result)
 void ClipStudio::update(const ViewState &view)
 {
     using namespace std::chrono_literals;
-    if (impl->listening &&
-        (!previewAvailable() || impl->session.clipPreviewEpoch() != impl->listening->epoch))
+    if (impl->listening && (!previewAvailable(impl->listening->route) ||
+                            impl->session.clipPreviewEpoch() != impl->listening->epoch))
     {
         stopPreview();
-        impl->say(tr("La ruta de preescucha cambió. Vuelve a pulsar PFL."));
+        impl->say(tr("La ruta de escucha cambió. Vuelve a iniciar la reproducción."));
     }
     if (impl->worker.valid() && impl->worker.wait_for(0s) == std::future_status::ready)
         impl->accept(impl->worker.get());
@@ -258,20 +309,43 @@ void ClipStudio::choosePattern(int id)
         impl->say(tr("Patrón seleccionado."));
     }
 }
+auto ClipStudio::removeClips(std::span<const int> bank, bool includeUsed) -> bool
+{
+    if (!ready() || busy() || bank.empty() || bank.size() > project().clips.size())
+        return false;
+    const auto count = static_cast<int>(project().clips.size());
+    if (!std::ranges::all_of(
+            bank, [&](int clip)
+            { return clip >= 0 && clip < count && std::ranges::count(bank, clip) == 1; }))
+        return false;
+    auto next = project();
+    if (!clips::removeClips(next, bank, includeUsed))
+        return impl->say(
+            tr("Hay tomas en uso. Confirma si también quieres quitar sus apariciones."));
+    stopPreview();
+    return impl->start({ClipJob::edit, std::move(next), {}}, "Guardando banco de tomas…");
+}
+
+void ClipStudio::Impl::restore(ClipJob job)
+{
+    const auto undoing = job == ClipJob::undo;
+    const auto &next = (undoing ? past : future).back().project;
+    if (!clips::valid(next))
+    {
+        say(tr("El banco recuperado no cabe junto a las tomas nuevas."));
+        return;
+    }
+    stopListening();
+    start({job, next, {}}, undoing ? "Deshaciendo…" : "Rehaciendo…");
+}
 void ClipStudio::undo()
 {
-    if (!canUndo())
-        return;
-    auto next = impl->past.back();
-    next.clips = project().clips;
-    impl->start({ClipJob::undo, std::move(next), {}}, "Deshaciendo…");
+    if (canUndo())
+        impl->restore(ClipJob::undo);
 }
 void ClipStudio::redo()
 {
-    if (!canRedo())
-        return;
-    auto next = impl->future.back();
-    next.clips = project().clips;
-    impl->start({ClipJob::redo, std::move(next), {}}, "Rehaciendo…");
+    if (canRedo())
+        impl->restore(ClipJob::redo);
 }
 } // namespace dj::app

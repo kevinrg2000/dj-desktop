@@ -18,6 +18,12 @@ void resetTrackControls(Session &session, audio::Deck id, DeckControls &deck,
     session.protectPlatter(id, false);
     if (deck.mode == PadMode::roll)
         session.stopRoll(id);
+    for (unsigned slot = 0; slot < deck.pads.size(); ++slot)
+    {
+        if (deck.mode == PadMode::sampler && deck.pads[slot])
+            session.sample(id, slot, 0, 0, true);
+        session.pads().mark(id, slot, false);
+    }
     const auto sound = deck.sound;
     const auto pfl = deck.pfl;
     const auto scratch = deck.scratch;
@@ -127,6 +133,25 @@ void LiveControls::update(const ViewState &view)
             decks[0].sync = decks[1].sync = false;
             resetTrackControls(session, id, d, t.generation);
             apply(id);
+        }
+        for (unsigned slot = 0; slot < d.assigned.size(); ++slot)
+        {
+            const auto &assignment = session.pads().state(id, slot);
+            const auto &name = assignment.name;
+            if (d.padRevision[slot] != assignment.revision)
+            {
+                d.padRevision[slot] = assignment.revision;
+                if (name.isNotEmpty() || d.assigned[slot].isNotEmpty())
+                {
+                    d.samples[slot].reset();
+                    d.assigned[slot] =
+                        name.isEmpty()
+                            ? juce::String{}
+                            : name + " · " +
+                                  juce::String(assignment.seconds, 2).replaceCharacter('.', ',') +
+                                  " s";
+                }
+            }
         }
         const auto &deck = view.engine.decks[i];
         const auto wasReady = d.trackReady;

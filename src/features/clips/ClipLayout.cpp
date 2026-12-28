@@ -55,11 +55,22 @@ void ClipPanel::configureControls()
     configureEditor();
     configureStudio();
     int order = 1;
-    const std::array<juce::Component *, 25> tabOrder{
-        &projects, &newProject, &helpButton, &play[0], &play[1],   &send[0],  &send[1],
-        &collapse, &source,     &lengths,    &mark,    &capture,   &empty[0], &empty[1],
-        &snap,     &bank,       &timeline,   &split,   &duplicate, &trim,     &remove,
-        &undo,     &redo,       &add,        &back};
+    const std::array<juce::Component *, 31> tabOrder{&projects,   &newProject,
+                                                     &helpButton, &play[0],
+                                                     &play[1],    &send[0],
+                                                     &send[1],    &collapse,
+                                                     &source,     &lengths,
+                                                     &mark,       &capture,
+                                                     &empty[0],   &empty[1],
+                                                     &snap,       &deleteBank,
+                                                     &bank,       &timeline,
+                                                     &split,      &duplicate,
+                                                     &trim,       &remove,
+                                                     &undo,       &redo,
+                                                     &add,        &back,
+                                                     &scope,      &previewDestination,
+                                                     &listen,     &previewRangeButton,
+                                                     &samplerSend};
     for (auto *component : tabOrder)
         component->setExplicitFocusOrder(order++);
     forward.setExplicitFocusOrder(order);
@@ -82,7 +93,10 @@ void ClipPanel::configureProject()
     caption(cursorValue, {});
     cursorValue.setJustificationType(juce::Justification::centredRight);
     cursorValue.setComponentID("clips-cursor");
-    caption(hint, tr("Mueve con las flechas. Mayús + flechas mueve el cursor."));
+    caption(summary, {});
+    summary.setComponentID("clips-selection-count");
+    caption(hint, {});
+    hint.setComponentID("clips-gesture-hint");
     hint.setJustificationType(juce::Justification::centredRight);
     caption(notice, {});
     notice.setComponentID("clips-notice");
@@ -164,15 +178,7 @@ void ClipPanel::configureEditor()
     wire(split, "clips-divide", tr("Dividir"),
          [this] { timeline.cutSelected(timeline.tick(), timeline.tick()); });
     wire(trim, "clips-trim", tr("Quitar tramo…"), [this] { trimClip(); });
-    wire(remove, "clips-remove", tr("Quitar clip"),
-         [this]
-         {
-             const auto i = timeline.selected();
-             if (i < 0)
-                 return;
-             const auto part = studio.project().parts[static_cast<std::size_t>(i)];
-             timeline.cutSelected(part.start, part.start + part.length);
-         });
+    wire(remove, "clips-remove", tr("Quitar clip"), [this] { timeline.deleteSelected(); });
     wire(duplicate, "clips-duplicate", tr("Duplicar"), [this] { timeline.duplicateSelected(); });
     duplicate.setTooltip(tr("Repetir a continuación en este carril"));
     addAndMakeVisible(snap);
@@ -186,11 +192,7 @@ void ClipPanel::configureEditor()
         if (juce::isPositiveAndBelow(index, static_cast<int>(kSnapSteps.size())))
             timeline.setSnap(kSnapSteps[static_cast<std::size_t>(index)]);
     };
-    bank.setComponentID("clips-bank");
-    bank.setTitle(tr("Banco. Pulsa Intro para añadir al cursor."));
-    bank.setColour(juce::ListBox::backgroundColourId, style::kDeck);
-    addAndMakeVisible(bank);
-    bankEmpty.toFront(false);
+    configureBank();
     addAndMakeVisible(timeline);
     timeline.onNotice = [this](const juce::String &text, bool error) { showNotice(text, error); };
     timeline.onPreview = [this](const juce::String &text, bool error)
@@ -260,7 +262,6 @@ void ClipPanel::resized()
     layoutHeader(area.removeFromTop(compact ? 36 : headerHeight(getWidth())), compact);
     layoutCapture(area.removeFromTop(compact ? 37 : 45), compact);
     auto status = area.removeFromBottom(compact ? 23 : 30);
-    putRight(hint, status, compact ? 325 : 427);
     notice.setBounds(status);
     layoutStudio(area, compact);
 }
@@ -270,11 +271,21 @@ void ClipPanel::layoutStudio(juce::Rectangle<int> area, bool compact)
     const int h = compact ? 30 : 38;
     auto output = area.removeFromBottom(h + 4).reduced(0, 3);
     put(scope, output, 125);
-    put(listen, output, compact ? 135 : 168);
+    put(previewDestination, output, compact ? 118 : 158);
+    put(listen, output, compact ? 88 : 104);
+    put(previewRangeButton, output, 78);
     putRight(send[1], output, 102);
     putRight(send[0], output, 102);
+    if (!compact)
+        putRight(samplerSend, output, 158);
     putRight(saveWav, output, 128, 13);
-    route.setBounds(output);
+    if (playbackRoute() == audio::PreviewRoute::master)
+    {
+        route.setBounds(output.removeFromTop(output.getHeight() / 2));
+        publicNotice.setBounds(output);
+    }
+    else
+        route.setBounds(output);
     auto scenes =
         area.removeFromBottom(std::clamp(area.getHeight() - 3 * h - 150, 36, 62)).reduced(0, 3);
     put(duration, scenes, compact ? 125 : 160);
@@ -289,11 +300,15 @@ void ClipPanel::layoutStudio(juce::Rectangle<int> area, bool compact)
     put(repeat, actions, 88);
     put(variation, actions, 143);
     put(newPattern, actions, 113);
+    if (compact)
+        putRight(samplerSend, actions, 158);
     auto toolsRow = area.removeFromBottom(h);
     layoutTools(toolsRow);
     auto bankArea = area.removeFromLeft(std::clamp(getWidth() / 5, 175, 325));
     area.removeFromLeft(10);
-    bankTitle.setBounds(bankArea.removeFromTop(20));
+    auto bankHeader = bankArea.removeFromTop(26);
+    putRight(deleteBank, bankHeader, 72, 4);
+    bankTitle.setBounds(bankHeader);
     auto buttons = bankArea.removeFromBottom(h).reduced(0, 2);
     putRight(hearSound, buttons, 52);
     makeSound.setBounds(buttons);
@@ -302,9 +317,8 @@ void ClipPanel::layoutStudio(juce::Rectangle<int> area, bool compact)
     bankEmpty.setBounds(bankArea.removeFromTop(48));
     auto modes = area.removeFromTop(h).reduced(0, 2);
     put(visibleBar, modes, compact ? 148 : 187);
-    putRight(tools[2], modes, 75);
-    putRight(tools[0], modes, 105);
-    putRight(tools[1], modes, 82);
+    put(summary, modes, compact ? 122 : 180, 4);
+    hint.setBounds(modes);
     timeline.setBounds(area);
 }
 
@@ -321,8 +335,13 @@ void ClipPanel::paint(juce::Graphics &g)
 
 auto ClipPanel::keyPressed(const juce::KeyPress &key) -> bool
 {
-    if (key.getModifiers().isCommandDown() && !key.getModifiers().isShiftDown() &&
-        (key.isKeyCode('D') || key.isKeyCode('d')))
+    if (bank.hasKeyboardFocus(true) && key.isKeyCode(juce::KeyPress::escapeKey))
+    {
+        bank.deselectAllRows();
+        return true;
+    }
+    if (timeline.hasKeyboardFocus(true) && key.getModifiers().isCommandDown() &&
+        !key.getModifiers().isShiftDown() && (key.isKeyCode('D') || key.isKeyCode('d')))
     {
         timeline.duplicateSelected();
         return true;
@@ -337,70 +356,4 @@ auto ClipPanel::keyPressed(const juce::KeyPress &key) -> bool
     return true;
 }
 
-auto ClipPanel::getNumRows() -> int { return static_cast<int>(studio.project().clips.size()); }
-
-auto ClipPanel::getNameForRow(int row) -> juce::String
-{
-    if (!juce::isPositiveAndBelow(row, getNumRows()))
-        return {};
-    const auto &clip = studio.project().clips[static_cast<std::size_t>(row)];
-    const auto origin = clip.source == 3   ? tr("Percusión")
-                        : clip.source == 0 ? tr("Deck A")
-                        : clip.source == 1 ? tr("Deck B")
-                                           : tr("Máster");
-    return clipText(clip.name) + tr(" · ") + origin +
-           (studio.wave(row) ? tr(" · ") + (clip.steps ? juce::String(clip.steps) + tr(" pasos")
-                                                       : juce::String(clip.bars) + tr(" compases"))
-                             : tr(" · Toma no disponible"));
-}
-
-auto ClipPanel::getTooltipForRow(int row) -> juce::String { return getNameForRow(row); }
-
-auto ClipPanel::getDragSourceDescription(const juce::SparseSet<int> &rows) -> juce::var
-{
-    if (studio.busy() || rows.size() != 1 || !studio.wave(rows[0]))
-        return {};
-    return clipBankDrag(studio.version(), rows[0]);
-}
-
-void ClipPanel::paintListBoxItem(int row, juce::Graphics &g, int width, int height, bool selected)
-{
-    if (!juce::isPositiveAndBelow(row, getNumRows()))
-        return;
-    const auto &clip = studio.project().clips[static_cast<std::size_t>(row)];
-    const auto available = studio.wave(row) != nullptr;
-    const auto accent = available ? clipColour(clip.source) : style::kScale;
-    auto bounds = juce::Rectangle<float>{0.5F, 0.5F, static_cast<float>(width) - 2.F,
-                                         static_cast<float>(height) - 5.F};
-    g.setColour(clipFill(clip.source, available));
-    g.fillRoundedRectangle(bounds, 3.F);
-    g.setColour(selected ? style::kFocus : accent);
-    g.drawRoundedRectangle(bounds, 3.F, selected ? 2.F : 1.F);
-    auto inner = bounds.getLargestIntegerWithin().reduced(8, 0);
-    const auto duration = available ? clipSource(clip.source) + tr(" · ") +
-                                          (clip.steps ? juce::String(clip.steps) + tr(" p.")
-                                                      : juce::String(clip.bars) + tr(" c."))
-                                    : tr("No disponible");
-    auto suffix = inner.removeFromRight(available ? 55 : 79);
-    g.setFont(style::font(13.F, true));
-    g.setColour(accent);
-    g.drawFittedText(clipText(clip.name), inner, juce::Justification::centredLeft, 1);
-    g.drawFittedText(duration, suffix, juce::Justification::centredRight, 1);
-}
-
-void ClipPanel::selectedRowsChanged(int row)
-{
-    timeline.setBankClip(row);
-    refreshEditor();
-}
-void ClipPanel::listBoxItemDoubleClicked(int row, const juce::MouseEvent &)
-{
-    returnKeyPressed(row);
-}
-void ClipPanel::returnKeyPressed(int row)
-{
-    if (!studio.busy() && studio.wave(row))
-        timeline.addClip(row);
-}
-void ClipPanel::addSelected() { returnKeyPressed(bank.getSelectedRow()); }
 } // namespace dj::ui

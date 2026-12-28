@@ -9,6 +9,19 @@ namespace dj::ui
 namespace
 {
 constexpr std::array kDurations{1, 2, 4, 8, 16};
+constexpr int kCustom = clips::kEnd + 1;
+
+auto stepsFor(const ClipForm &form) -> int
+{
+    const auto value = form.choices[0].getSelectedId();
+    if (value != kCustom)
+        return value;
+    const auto input = form.edits[1].getText().trim();
+    if (input.isEmpty() || input.length() > 3 || !input.containsOnly("0123456789"))
+        return 0;
+    const auto steps = input.getIntValue();
+    return clips::validSteps(steps, true) ? steps : 0;
+}
 
 auto soundSettings(const ClipForm &form, app::SoundSource source) -> app::SoundSource
 {
@@ -33,10 +46,23 @@ void soundFields(ClipForm &form, bool fromDeck)
     length.setComponentID("clips-sound-steps");
     for (const auto value : kDurations)
         length.addItem(juce::String(value) + (value == 1 ? tr(" paso") : tr(" pasos")), value);
+    if (fromDeck)
+    {
+        length.addItem(tr("32 pasos · 2 compases"), 32);
+        length.addItem(tr("64 pasos · 4 compases"), 64);
+        length.addItem(tr("Otra cantidad…"), kCustom);
+    }
     length.setSelectedId(fromDeck ? 4 : 1, juce::dontSendNotification);
     form.field(length, tr("Duración"));
     if (fromDeck)
+    {
+        auto &input = form.edits[1];
+        input.setComponentID("clips-custom-steps");
+        input.setText("4", false);
+        form.field(input, tr("Pasos · 1 a 128"));
+        form.setFieldVisible(input, false);
         return;
+    }
 
     auto &kind = form.choices[1];
     kind.setComponentID("clips-sound-kind");
@@ -80,16 +106,40 @@ class SoundReview final : private juce::Timer
             form->setSecondaryLabel(tr("Probar en PFL"));
     }
 
+    void refresh(ClipForm &form)
+    {
+        stop(&form);
+        if (!owner || !source.deck)
+            return;
+        const auto &p = studio.project();
+        const auto steps = stepsFor(form);
+        const auto length = session.sliceLength(*source.deck, steps, p.bpm100);
+        auto message = tr("Desde ") + waveDrawing::secondsText(source.position) +
+                       tr(" del original · Deck en pausa");
+        if (steps && length.seconds > 0)
+            message += "\n" + juce::String(steps) +
+                       (steps == 1 ? tr(" paso · ") : tr(" pasos · ")) +
+                       juce::String(length.seconds, 2).replaceCharacter('.', ',') + tr(" s a ") +
+                       juce::String(p.bpm100 / 100., 2).replaceCharacter('.', ',') + " BPM";
+        if (steps > p.bars * clips::kBar)
+            message += tr("\nPara colocarlo, amplía el patrón a ") +
+                       juce::String((steps + clips::kBar - 1) / clips::kBar) + tr(" compases.");
+        form.setMessage(message);
+        const auto issue = validation(form);
+        form.setError(issue);
+        form.setConfirmEnabled(issue.isEmpty());
+        form.setSecondaryEnabled(issue.isEmpty());
+    }
+
     void listen(ClipForm &form)
     {
         if (audition)
             return stop(&form);
-        if (const auto issue = check(); issue.isNotEmpty())
+        if (const auto issue = validation(form); issue.isNotEmpty())
             return form.setError(issue);
         if (!studio.previewAvailable())
             return form.setError(tr("Configura la preescucha en Salida."));
-        const auto issue =
-            studio.previewSound(form.choices[0].getSelectedId(), soundSettings(form, source));
+        const auto issue = studio.previewSound(stepsFor(form), soundSettings(form, source));
         form.setError(issue);
         if (issue.isEmpty())
         {
@@ -103,20 +153,31 @@ class SoundReview final : private juce::Timer
     {
         if (!owner)
             return {};
-        if (const auto issue = check(); issue.isNotEmpty())
+        if (const auto issue = validation(form); issue.isNotEmpty())
             return issue;
         stop(&form);
-        return studio.saveSound(form.edits[0].getText(), form.choices[0].getSelectedId(),
+        return studio.saveSound(form.edits[0].getText(), stepsFor(form),
                                 soundSettings(form, source));
     }
 
   private:
-    [[nodiscard]] auto check() const -> juce::String
+    [[nodiscard]] auto validation(const ClipForm &form) const -> juce::String
     {
         if (!owner || studio.project().id != project)
             return tr("El proyecto cambió. Vuelve a abrir el formulario.");
         if (source.deck && session.activity(*source.deck) != activity)
             return tr("Cambió el deck. Vuelve a abrir el formulario desde la posición deseada.");
+        if (source.deck)
+        {
+            const auto steps = stepsFor(form);
+            if (!steps)
+                return tr("Escribe un número entero de 1 a 128.");
+            const auto length = session.sliceLength(*source.deck, steps, studio.project().bpm100);
+            if (length.seconds == 0)
+                return tr("Usa una pista a 44,1 o 48 kHz.");
+            if (!length.fits)
+                return tr("No queda audio suficiente. Elige menos pasos o retrocede el deck.");
+        }
         return {};
     }
 
@@ -167,6 +228,29 @@ void showSoundForm(juce::Component &parent, app::ClipStudio &studio, app::Sessio
     auto *content = form.get();
     form->setSecondaryAction(tr("Probar en PFL"), [review, content] { review->listen(*content); });
     form->accepted = [review, content] { return review->save(*content); };
+    if (sound.deck)
+    {
+        auto &custom = content->edits[1];
+        custom.onTextChange = [review, content] { review->refresh(*content); };
+        custom.onReturnKey = [content] { content->submit(); };
+        custom.onEscapeKey = [content] { content->dismiss(); };
+        form->choices[0].onChange = [content, review]
+        {
+            auto &input = content->edits[1];
+            const auto id = content->choices[0].getSelectedId();
+            content->setFieldVisible(input, id == kCustom);
+            if (id == kCustom)
+            {
+                if (input.isShowing())
+                    input.grabKeyboardFocus();
+                input.selectAll();
+            }
+            else
+                input.setText(juce::String(id), false);
+            review->refresh(*content);
+        };
+        review->refresh(*content);
+    }
     openForm(parent, title, std::move(form), [review] { review->stop(); });
 }
 } // namespace dj::ui

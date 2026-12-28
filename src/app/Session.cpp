@@ -50,6 +50,16 @@ struct Session::Impl
 
     auto samplerBusy(std::size_t i, const audio::DeckSnapshot &deck) const -> bool
     {
+        if (deck.commandPending)
+        {
+            const auto id = static_cast<Deck>(i);
+            for (unsigned slot = 0; slot < audio::kSampleSlotCount; ++slot)
+                if (engine.padPending(id, slot))
+                    return true;
+            if (std::ranges::any_of(engine.snapshot().decks[i].sampleActive,
+                                    [](bool on) { return on; }))
+                return true;
+        }
         return (deck.commandPending && samplePending[i]) ||
                std::ranges::any_of(deck.sampleActive, [](bool active) { return active; });
     }
@@ -170,7 +180,7 @@ Session::Session(std::unique_ptr<juce::AudioIODeviceType> backend, juce::File pr
     : impl(std::make_unique<Impl>(std::move(backend), preferences)),
       memoryFile(preferences == juce::File{} ? juce::File{}
                                              : preferences.getSiblingFile("marks.sqlite3")),
-      masterRun(impl->engine)
+      shelf(impl->engine, preferences), masterRun(impl->engine)
 {
 }
 auto Session::rememberOutput(const audio::OutputSettings &choice) -> juce::String
@@ -208,6 +218,15 @@ auto Session::poll() -> ViewState
 {
     impl->output.poll();
     masterRun.poll();
+    if (shelf.busy())
+    {
+        shelf.poll();
+        if (!shelf.busy() && shelf.error().isNotEmpty())
+        {
+            impl->rejected = shelf.error();
+            impl->rejectedAt = juce::Time::getMillisecondCounter();
+        }
+    }
     // Wait for a preceding unload before taking a decoded replacement. The
     // engine permits only one incoming PCM allocation at a time per deck.
     const auto before = impl->engine.snapshot();
@@ -387,10 +406,26 @@ auto Session::loadMix(Deck deck, RenderedMix mix, juce::String displayName) -> s
     return impl->generation;
 }
 
+auto Session::sliceLength(Deck deck, int steps, int bpm100) const -> SliceLength
+{
+    const auto index = static_cast<std::size_t>(deck);
+    if (index >= audio::kDeckCount || !clips::validSteps(steps, true))
+        return {};
+    const auto rate = impl->tracks[index].sampleRate;
+    if (rate != 44100 && rate != 48000)
+        return {};
+    const auto state = snapshot().decks[index];
+    const auto start = std::llround(state.positionSeconds * rate);
+    const auto remaining = std::llround(state.durationSeconds * rate) - start;
+    const auto frames = clips::framesAt(steps, static_cast<int>(rate), bpm100);
+    return {static_cast<double>(frames) / rate,
+            remaining >= 0 && frames <= static_cast<std::uint64_t>(remaining)};
+}
+
 auto Session::copyPausedSlice(Deck deck, std::uint64_t generation, int ticks, int bpm100)
     -> std::unique_ptr<audio::Track>
 {
-    if (!canEject(deck) || ticks < 1 || ticks > clips::kBar || (ticks & (ticks - 1)) != 0)
+    if (!canEject(deck) || !clips::validSteps(ticks, true))
         return {};
     const auto &track = impl->tracks[static_cast<std::size_t>(deck)];
     if (track.generation != generation || !track.waveform || track.error.isNotEmpty() ||
@@ -567,29 +602,38 @@ void Session::sample(Deck id, unsigned slot, double start, double length, bool r
     const auto i = static_cast<std::size_t>(id);
     if (i >= impl->tracks.size() || ((!repeat || length != 0.) && !manualTransport(id)))
         return;
+    if (repeat && length == 0 && shelf.state(id, slot).name.isNotEmpty())
+    {
+        shelf.play(id, slot, false);
+        return;
+    }
     const bool accepted = impl->engine.triggerSample(id, slot, start, length, repeat);
     if (accepted && length > 0)
         impl->samplePending[i] = true;
     impl->acknowledge(accepted);
 }
-auto Session::previewClip(std::unique_ptr<audio::Track> track, bool loop, bool replaceAtWrap)
-    -> bool
+auto Session::previewClip(std::unique_ptr<audio::Track> track, bool loop, bool replaceAtWrap,
+                          audio::PreviewRoute route) -> bool
 {
-    return clipPreviewAvailable() &&
-           impl->engine.previewClip(std::move(track), loop, replaceAtWrap);
+    return clipPreviewAvailable(route) &&
+           impl->engine.previewClip(std::move(track), loop, replaceAtWrap, route);
 }
 void Session::stopClipPreview() { impl->engine.stopClipPreview(); }
 auto Session::clipPreviewEpoch() const -> std::uint64_t { return impl->engine.clipPreviewEpoch(); }
-auto Session::clipPreviewRoute() const -> juce::String
+auto Session::clipPreviewRoute(audio::PreviewRoute route) const -> juce::String
 {
     const auto destination = impl->output.settings();
+    if (route == audio::PreviewRoute::master)
+        return destination.name + " " + channelPair(destination.firstChannel);
     return destination.monitor
                ? destination.name + " 3–4"
                : destination.headphones + " " + channelPair(destination.headphoneFirstChannel);
 }
-auto Session::clipPreviewAvailable() const -> bool
+auto Session::clipPreviewAvailable(audio::PreviewRoute route) const -> bool
 {
-    return impl->output.settings().hasMonitor() && impl->engine.snapshot().connected;
+    return impl->engine.snapshot().connected &&
+           (route == audio::PreviewRoute::master ||
+            (route == audio::PreviewRoute::headphones && impl->output.settings().hasMonitor()));
 }
 auto Session::clipPreviewActive() const -> bool { return impl->engine.clipPreviewActive(); }
 auto Session::clipPreviewSeconds() const -> double { return impl->engine.clipPreviewSeconds(); }

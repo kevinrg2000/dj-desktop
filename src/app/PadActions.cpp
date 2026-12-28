@@ -10,7 +10,7 @@ auto DeckControls::activePad(std::size_t index) const -> bool
     if (index >= pads.size() || mode == PadMode::roll)
         return false;
     return pads[index] || (mode == PadMode::hot && marks[index]) ||
-           (mode == PadMode::sampler && samples[index]) ||
+           (mode == PadMode::sampler && (samples[index] || assigned[index].isNotEmpty())) ||
            (mode == PadMode::automatic && sound.loop && loopPadBeats() == kLoopPads[index]);
 }
 auto DeckControls::rollExceedsLoop(unsigned slot) const -> bool
@@ -213,6 +213,20 @@ void LiveControls::pad(Deck id, std::size_t index, bool down)
         if (d.previousLevel)
             cut(id, index, false);
         return;
+    }
+    if (d.mode == PadMode::sampler)
+    {
+        const auto slot = static_cast<unsigned>(index);
+        auto &shelf = session.pads();
+        if (shelf.state(id, slot).name.isNotEmpty())
+        {
+            if (!wasHeld && !(d.shift ? shelf.clear(id, slot) : shelf.play(id, slot, true)))
+                inform(tr("Espera a que se libere el pad del Sampler."));
+            return;
+        }
+        if (shelf.busy())
+            return inform(tr("Espera a que termine el guardado del Sampler."));
+        shelf.mark(id, slot, !d.shift && transport(id).state != audio::State::empty);
     }
     if (d.shift && index >= 4 && (d.mode == PadMode::automatic || d.mode == PadMode::cuts))
         return shortcut(id, index - 4);

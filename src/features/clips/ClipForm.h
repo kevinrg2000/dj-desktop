@@ -57,7 +57,7 @@ class ClipForm final : public juce::Component
 
     ~ClipForm() override { setLookAndFeel(nullptr); }
 
-    void field(juce::Component &component, const juce::String &name)
+    void field(juce::Component &component, const juce::String &name, int height = 33)
     {
         auto label = std::make_unique<juce::Label>();
         label->setText(name, juce::dontSendNotification);
@@ -66,7 +66,7 @@ class ClipForm final : public juce::Component
         component.setTitle(name);
         addAndMakeVisible(*label);
         addAndMakeVisible(component);
-        fields.push_back({std::move(label), &component});
+        fields.push_back({std::move(label), &component, height});
         resizeToFields();
     }
 
@@ -76,7 +76,20 @@ class ClipForm final : public juce::Component
         error.setText({}, juce::dontSendNotification);
     }
 
+    void submit()
+    {
+        if (confirm.isEnabled())
+            confirm.onClick();
+    }
+
+    void setSecondaryEnabled(bool enabled) { secondary.setEnabled(enabled); }
     void setConfirmEnabled(bool enabled) { confirm.setEnabled(enabled); }
+    void setCancelEnabled(bool enabled) { cancel.setEnabled(enabled); }
+    void setConfirmLabel(const juce::String &label)
+    {
+        confirm.setButtonText(label);
+        confirm.setTitle(label);
+    }
     void setError(const juce::String &message)
     {
         error.setText(message, juce::dontSendNotification);
@@ -125,7 +138,7 @@ class ClipForm final : public juce::Component
             if (!row.component->isVisible())
                 continue;
             row.label->setBounds(area.removeFromTop(19));
-            row.component->setBounds(area.removeFromTop(33));
+            row.component->setBounds(area.removeFromTop(row.height));
             area.removeFromTop(5);
         }
         auto actions = area.removeFromBottom(36);
@@ -154,7 +167,8 @@ class ClipForm final : public juce::Component
     {
         if (!key.isKeyCode(juce::KeyPress::escapeKey))
             return false;
-        dismiss();
+        if (cancel.isEnabled())
+            dismiss();
         return true;
     }
 
@@ -171,12 +185,15 @@ class ClipForm final : public juce::Component
     {
         std::unique_ptr<juce::Label> label;
         juce::Component *component{};
+        int height{};
     };
     void resizeToFields()
     {
-        const auto rows = std::ranges::count_if(fields, [](const Field &row)
-                                                { return row.component->isVisible(); });
-        setSize(493, 211 + 57 * static_cast<int>(rows));
+        int height = 211;
+        for (const auto &row : fields)
+            if (row.component->isVisible())
+                height += 24 + row.height;
+        setSize(493, height);
     }
 
     CabinLookAndFeel look;

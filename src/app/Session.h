@@ -1,5 +1,6 @@
 #pragma once
 #include "MasterRun.h"
+#include "PadShelf.h"
 #include "audio/engine/Engine.h"
 #include "audio/engine/Performance.h"
 #include "domain/Catalog.h"
@@ -85,6 +86,7 @@ class Session final
     ~Session();
     Session(const Session &) = delete;
     auto operator=(const Session &) -> Session & = delete;
+    auto pads() noexcept -> PadShelf & { return shelf; }
     auto recording() noexcept -> recording::MasterRun & { return masterRun; }
     [[nodiscard]] auto poll() -> ViewState;
     auto load(audio::Deck deck, const juce::File &file, std::optional<library::Track> expected = {})
@@ -117,6 +119,12 @@ class Session final
     auto restore(audio::Deck deck, const juce::File &file, std::uint64_t frame, double sampleRate,
                  const library::Track &expected) -> std::uint64_t;
     auto loadMix(audio::Deck deck, RenderedMix mix, juce::String displayName) -> std::uint64_t;
+    struct SliceLength
+    {
+        double seconds{};
+        bool fits{};
+    };
+    [[nodiscard]] auto sliceLength(audio::Deck, int steps, int bpm100) const -> SliceLength;
     [[nodiscard]] auto copyPausedSlice(audio::Deck deck, std::uint64_t generation, int ticks,
                                        int bpm100) -> std::unique_ptr<audio::Track>;
     void cancel(audio::Deck deck);
@@ -148,11 +156,15 @@ class Session final
     auto takeCapture() -> std::unique_ptr<audio::Track>;
     auto readScope(std::span<audio::ScopePoint> destination) noexcept -> std::size_t;
     void sample(audio::Deck, unsigned slot, double start, double length, bool repeat = false);
-    auto previewClip(std::unique_ptr<audio::Track>, bool loop, bool replaceAtWrap) -> bool;
+    auto previewClip(std::unique_ptr<audio::Track>, bool loop, bool replaceAtWrap,
+                     audio::PreviewRoute route = audio::PreviewRoute::headphones) -> bool;
     void stopClipPreview();
     [[nodiscard]] auto clipPreviewEpoch() const -> std::uint64_t;
-    [[nodiscard]] auto clipPreviewRoute() const -> juce::String;
-    [[nodiscard]] auto clipPreviewAvailable() const -> bool;
+    [[nodiscard]] auto
+    clipPreviewRoute(audio::PreviewRoute route = audio::PreviewRoute::headphones) const
+        -> juce::String;
+    [[nodiscard]] auto
+    clipPreviewAvailable(audio::PreviewRoute route = audio::PreviewRoute::headphones) const -> bool;
     [[nodiscard]] auto clipPreviewActive() const -> bool;
     [[nodiscard]] auto clipPreviewSeconds() const -> double;
     void monitor(bool a, bool b, float mix, float volume);
@@ -168,6 +180,7 @@ class Session final
     std::unique_ptr<Impl> impl;
     juce::File memoryFile;
     std::unique_ptr<io::MarkQueue> memory;
+    PadShelf shelf;
     recording::MasterRun masterRun;
     std::unique_ptr<juce::DialogWindow> dialog;
 };

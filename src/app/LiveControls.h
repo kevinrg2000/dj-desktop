@@ -80,6 +80,8 @@ struct DeckControls
     static constexpr std::array kCutPads{0.F, 1.F / 3, 2.F / 3, 1.F, .1F, .25F, .5F, .75F};
     std::array<std::optional<double>, 8> marks{};
     std::array<std::optional<double>, audio::kSampleSlotCount> samples{};
+    std::array<juce::String, audio::kSampleSlotCount> assigned{};
+    std::array<std::uint64_t, audio::kSampleSlotCount> padRevision{};
     std::array<std::size_t, 8> cutOrder{};
     std::size_t heldCuts{};
     std::array<unsigned, 8> rollOrder{};

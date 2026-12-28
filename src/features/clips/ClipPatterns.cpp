@@ -65,7 +65,12 @@ void ClipPanel::PatternBlock::paintButton(juce::Graphics &g, bool hovered, bool 
 void ClipPanel::visibilityChanged()
 {
     if (!isVisible())
-        studio.stopPreview();
+        studio.cancelSamplerRender();
+    previewDestination.setSelectedId(1, juce::dontSendNotification);
+    clearPlaybackRange();
+    refreshPlaybackRange();
+    resized();
+    refreshPlayback();
 }
 void ClipPanel::configureStudio()
 {
@@ -80,21 +85,26 @@ void ClipPanel::configureStudio()
     wire(hearSound, "clips-audition", tr("PFL"),
          [this]
          {
+             if (studio.previewingMontage())
+                 return;
              if (!studio.previewAvailable())
                  return session.showOutputMenu(hearSound);
              if (studio.previewing())
                  return studio.stopPreview();
-             studio.listenTo(bank.getSelectedRow());
+             if (bank.getNumSelectedRows() == 1)
+                 studio.listenTo(bank.getSelectedRow());
          });
     hearSound.setTooltip(tr("Escuchar la toma seleccionada en los audífonos"));
-    wire(listen, "clips-pfl", tr("Escuchar en PFL"),
+    configurePlayback();
+    wire(samplerSend, "clips-send-sampler", tr("Enviar a Sampler…"),
          [this]
          {
-             if (studio.previewing())
-                 return studio.stopPreview();
-             if (!studio.previewAvailable())
-                 return session.showOutputMenu(listen);
-             showOutputForm(*this, studio, session, 2, scope.getSelectedId() == 2);
+             showSamplerForm(*this, studio, session, scope.getSelectedId() == 2,
+                             [safe = SafePointer<ClipPanel>{this}](const juce::String &message)
+                             {
+                                 if (safe)
+                                     safe->showNotice(message);
+                             });
          });
     wire(saveWav, "clips-wav", tr("Exportar WAV…"),
          [this]
@@ -104,6 +114,7 @@ void ClipPanel::configureStudio()
              showOutputForm(*this, studio, session, 3, scope.getSelectedId() == 2);
          });
     caption(route, {});
+    route.setFont(style::font(12.F));
     for (auto *box : {&scope, &visibleBar, &patterns})
         addAndMakeVisible(box);
     scope.setComponentID("clips-scope");
@@ -112,7 +123,7 @@ void ClipPanel::configureStudio()
     scope.setSelectedId(1, kQuiet);
     scope.onChange = [this]
     {
-        studio.stopPreview();
+        clearPlaybackRange();
         refreshPatterns();
         refreshOutput();
         refreshDestinations();
@@ -121,24 +132,6 @@ void ClipPanel::configureStudio()
     visibleBar.setTitle(tr("Compás visible"));
     visibleBar.onChange = [this] { timeline.setBar(visibleBar.getSelectedId() - 1); };
     timeline.onBarChanged = [this](int bar) { visibleBar.setSelectedId(bar + 1, kQuiet); };
-    wire(tools[0], "clips-select", tr("Seleccionar"), [this] { updateTool(0); });
-    wire(tools[1], "clips-paint", tr("Pintar"), [this] { updateTool(1); });
-    wire(tools[2], "clips-erase", tr("Borrar"), [this] { updateTool(2); });
-    highlight(tools[0], true);
-}
-void ClipPanel::updateTool(int mode)
-{
-    if (mode == 1)
-    {
-        snap.setSelectedId(4, kQuiet);
-        timeline.setSnap(1);
-        if (!timeline.visibleBar())
-            timeline.setBar(std::min(studio.project().bars, timeline.tick() / clips::kBar + 1));
-        showNotice(tr("Pinta en huecos. Esc cancela el trazo y Deshacer revierte la pasada."));
-    }
-    for (int i = 0; i < 3; ++i)
-        highlight(tools[static_cast<size_t>(i)], mode == i);
-    timeline.setTool(mode);
 }
 void ClipPanel::configurePatterns()
 {
@@ -212,18 +205,22 @@ void ClipPanel::repeatPattern()
 
 void ClipPanel::refreshOutput()
 {
-    const auto running = studio.previewing();
-    const auto available = studio.previewAvailable();
+    refreshPlayback();
+    const auto montage = studio.previewingMontage();
+    const auto running = studio.previewing() && !montage;
     const auto ready = studio.ready() && !studio.busy();
-    describe(listen, running     ? tr("Detener PFL")
-                     : available ? tr("Escuchar en PFL")
-                                 : tr("Configurar PFL…"));
     describe(saveWav, studio.exporting() ? tr("Cancelar WAV") : tr("Exportar WAV…"));
     describe(hearSound, running ? tr("Parar") : tr("PFL"));
-    listen.setEnabled(running || !available || (ready && hasAudio));
     saveWav.setEnabled(studio.exporting() || (ready && hasAudio));
-    hearSound.setEnabled(running || (ready && studio.wave(bank.getSelectedRow())));
-    route.setText(available ? tr("PFL · ") + monitorName : tr("Sin ruta de audífonos"), kQuiet);
+    samplerSend.setEnabled(ready && hasAudio);
+    const auto single = bank.getNumSelectedRows() == 1;
+    hearSound.setEnabled(!montage &&
+                         (running || (ready && single && studio.wave(bank.getSelectedRow()))));
+    const auto help = montage  ? tr("Detén el montaje para probar una toma.")
+                      : single ? tr("Escuchar la toma seleccionada en los audífonos")
+                               : tr("Elige una toma del Banco para escuchar.");
+    hearSound.setTooltip(help);
+    hearSound.setDescription(help);
 }
 void ClipPanel::refreshPatterns()
 {
@@ -286,8 +283,10 @@ void ClipPanel::refreshPatterns()
     describe(repeat, blockIndex < 0 ? tr("Añadir") : tr("Repetir"));
     newPattern.setEnabled(enabled && p.others.size() < clips::kMaxPatterns - 1);
     variation.setEnabled(newPattern.isEnabled());
-    for (auto *control : std::array<juce::Component *, 4>{&makeSound, &patterns, &shorten, &scope})
+    for (auto *control : std::array<juce::Component *, 3>{&makeSound, &patterns, &shorten})
         control->setEnabled(enabled);
+    scope.setEnabled(studio.ready());
+    refreshPlaybackRange();
     refreshOutput();
 }
 } // namespace dj::ui

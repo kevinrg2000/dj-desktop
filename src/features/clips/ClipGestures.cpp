@@ -3,6 +3,7 @@
 #include "app/ClipStudio.h"
 #include "app/Text.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace dj::ui
@@ -17,36 +18,48 @@ auto bankPrefix(std::uint64_t version) -> juce::String
 
 auto clipBankDrag(std::uint64_t version, int clip) -> juce::String
 {
-    return bankPrefix(version) + juce::String{clip};
+    return clipBankDrag(version, std::span(&clip, 1));
+}
+
+auto clipBankDrag(std::uint64_t version, std::span<const int> clips) -> juce::String
+{
+    juce::StringArray indices;
+    for (const auto clip : clips)
+        indices.add(juce::String(clip));
+    return bankPrefix(version) + indices.joinIntoString(",");
 }
 
 auto ClipTimeline::keyPressed(const juce::KeyPress &key) -> bool
 {
-    if (key.isKeyCode(juce::KeyPress::escapeKey) && (drag || stroke))
-    {
-        cancelStroke();
-        cancelDrag(tr("Movimiento cancelado."));
-        return true;
-    }
     const auto code = key.getKeyCode();
-    if (code == juce::KeyPress::returnKey && (tool != Tool::select || bankSelection >= 0))
+    const auto mods = key.getModifiers();
+    if (key.isKeyCode(juce::KeyPress::escapeKey))
     {
-        if (tool == Tool::select)
-            addClip(bankSelection);
-        else if (cursor < trackEnd())
+        if (press || drag || stroke)
+            cancelGesture();
+        else if (!chosen.empty())
         {
-            beginStroke();
-            if (stroke)
-                applyBrush({cursor, currentLane});
-            finishStroke();
+            chosen.clear();
+            selectionAnchor.reset();
+            refreshSelection();
         }
-        return true;
+        else
+            return false;
     }
-    const auto movingCursor = key.getModifiers().isShiftDown() || tool != Tool::select;
-    if (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey)
+    else if (mods.isCommandDown() && (code == 'a' || code == 'A'))
+    {
+        chosen = studio.project().parts;
+        selectionAnchor = chosen.empty() ? std::nullopt : std::optional{chosen.front()};
+        refreshSelection();
+    }
+    else if (mods.isCommandDown() && (code == 'd' || code == 'D'))
+        duplicateSelected();
+    else if (code == juce::KeyPress::returnKey && !bankSelection.empty())
+        addClips(bankSelection);
+    else if (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey)
     {
         const auto direction = code == juce::KeyPress::leftKey ? -1 : 1;
-        if (movingCursor)
+        if (mods.isShiftDown())
             moveCursor(direction);
         else
             moveSelected(direction, 0);
@@ -54,23 +67,31 @@ auto ClipTimeline::keyPressed(const juce::KeyPress &key) -> bool
     else if (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey)
     {
         const auto direction = code == juce::KeyPress::upKey ? -1 : 1;
-        if (movingCursor)
+        if (mods.isShiftDown())
             setCursor(cursor, currentLane + direction);
         else
             moveSelected(0, direction);
     }
     else if (code == juce::KeyPress::homeKey || code == juce::KeyPress::endKey)
         setCursor(code == juce::KeyPress::homeKey ? 0 : trackEnd(), currentLane);
-    else if ((code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey) &&
-             selected() >= 0)
-    {
-        const auto part = studio.project().parts[static_cast<std::size_t>(selected())];
-        cutSelected(part.start, part.start + part.length);
-    }
+    else if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
+        deleteSelected();
     else
         return false;
     return true;
 }
+
+void ClipTimeline::setHint(bool over)
+{
+    if (over != std::exchange(overPart, over) && onSelection)
+        onSelection();
+}
+
+void ClipTimeline::mouseMove(const juce::MouseEvent &event)
+{
+    setHint(partAt(event.position.toInt()) >= 0);
+}
+void ClipTimeline::mouseExit(const juce::MouseEvent &) { setHint(!chosen.empty()); }
 
 void ClipTimeline::mouseDown(const juce::MouseEvent &event)
 {
@@ -78,51 +99,147 @@ void ClipTimeline::mouseDown(const juce::MouseEvent &event)
         return;
     if (isShowing())
         grabKeyboardFocus();
-    const auto row = laneAt(event.y);
-    const auto rawTick = tickAt(event.x);
-    if (event.mods.isPopupMenu() && row >= 0)
+    const auto point = event.position.toInt();
+    if (event.mods.isPopupMenu())
     {
-        setCursor(rawTick, row);
-        if (const auto part = selected(); part >= 0)
-            editLevel(row, part);
-        return;
-    }
-    if (!event.mods.isLeftButtonDown())
-        return;
-    if (tool != Tool::select && row >= 0)
-    {
-        setCursor(rawTick, row);
-        if (tool == Tool::paint && selected() < 0 && !studio.wave(bankSelection))
+        if (const auto part = partAt(point); part >= 0)
         {
-            if (onNotice)
-                onNotice(tr("Elige una toma del banco para pintar."), true);
-            return;
+            selectAt(point, {});
+            editLevel(currentLane, part);
         }
-        beginStroke();
-        extendStroke(event.position.toInt());
-        return;
     }
-    const auto targetLane = row < 0 ? currentLane : row;
-    setCursor(rawTick, targetLane);
-    const auto i = selected();
-    if (i < 0 || row < 0 || studio.busy())
-        return setCursor(quantize(rawTick), targetLane);
-    const auto part = studio.project().parts[static_cast<std::size_t>(i)];
-    const auto last = std::max(part.start, (part.start + part.length - 1) / step * step);
-    setCursor(std::clamp(quantize(rawTick), part.start, last), targetLane);
-    drag = Drag{part, part, i, rawTick - part.start, studio.version()};
+    else if (event.mods.isLeftButtonDown())
+        press = Press{point, event.mods, studio.version(), partAt(point)};
 }
 
-auto ClipTimeline::placement(clips::Part part, int replace) const -> Placement
+void ClipTimeline::cancelGesture()
+{
+    press.reset();
+    framing = false;
+    selectionFrame = {};
+    cancelStroke();
+    cancelDrag();
+    repaint();
+}
+
+void ClipTimeline::beginGesture()
+{
+    auto &start = *press;
+    start.started = true;
+    if (start.modifiers.isAltDown())
+        beginStroke(true);
+    else if (start.part < 0 && start.modifiers.isCommandDown())
+        beginStroke(false);
+    else if (start.part < 0)
+        framing = true;
+    else if (studio.ready() && !studio.busy())
+    {
+        auto indices = selectedIndices();
+        if (std::ranges::find(indices, start.part) == indices.end())
+            indices = {start.part};
+        const auto &part = studio.project().parts[static_cast<std::size_t>(start.part)];
+        drag = Drag{.indices = std::move(indices),
+                    .version = start.version,
+                    .reference = start.part,
+                    .grab = tickAt(start.origin.x) - part.start,
+                    .copy = start.modifiers.isCommandDown()};
+    }
+    if (stroke)
+        extendStroke(start.origin);
+}
+
+void ClipTimeline::selectArea(juce::Point<int> pointer)
+{
+    if (!press->modifiers.isShiftDown())
+        chosen.clear();
+    for (const auto &part : studio.project().parts)
+        if (partBounds(part).intersects(selectionFrame.toFloat()) &&
+            std::ranges::find(chosen, part) == chosen.end())
+            chosen.push_back(part);
+    const auto anchor = partAt(pointer);
+    if (anchor >= 0)
+        selectionAnchor = studio.project().parts[static_cast<std::size_t>(anchor)];
+    else
+        selectionAnchor = chosen.empty() ? std::nullopt : std::optional{chosen.front()};
+    refreshSelection();
+}
+
+void ClipTimeline::mouseDrag(const juce::MouseEvent &event)
+{
+    if (!press || !event.mouseWasDraggedSinceMouseDown())
+        return;
+    if (press->version != studio.version())
+        return cancelGesture();
+    if (!press->started)
+        beginGesture();
+    const auto point = event.position.toInt();
+    if (stroke)
+        extendStroke(point);
+    else if (drag)
+        preview(point);
+    else if (framing)
+    {
+        selectionFrame = juce::Rectangle<int>(press->origin, point);
+        selectionFrame.setSize(std::max(1, selectionFrame.getWidth()),
+                               std::max(1, selectionFrame.getHeight()));
+        repaint();
+    }
+}
+
+void ClipTimeline::mouseUp(const juce::MouseEvent &event)
+{
+    if (!press || press->version != studio.version())
+        return cancelGesture();
+    const auto point = event.position.toInt();
+    if (event.mouseWasDraggedSinceMouseDown())
+        mouseDrag(event);
+    if (!press || press->version != studio.version())
+        return cancelGesture();
+    if (!press->started)
+        selectAt(point, press->modifiers);
+    else if (stroke)
+        finishStroke();
+    else if (drag)
+        finishDrag();
+    else if (framing)
+        selectArea(point);
+    cancelGesture();
+    setHint(partAt(point) >= 0);
+}
+
+auto ClipTimeline::collision(const Drag &proposal) const -> std::optional<clips::Part>
+{
+    const auto &parts = studio.project().parts;
+    for (const auto &target : proposal.targets)
+        for (std::size_t index = 0; index < parts.size(); ++index)
+        {
+            const auto &other = parts[index];
+            if (target.lane != other.lane || target.start >= other.start + other.length ||
+                other.start >= target.start + target.length)
+                continue;
+            if (proposal.copy || std::ranges::find(proposal.indices, static_cast<int>(index)) ==
+                                     proposal.indices.end())
+                return clips::Part{.lane = target.lane,
+                                   .start = std::max(target.start, other.start)};
+        }
+    return {};
+}
+
+auto ClipTimeline::placement(const Drag &proposal) const -> Placement
 {
     if (studio.busy())
         return Placement::busy;
-    if (part.start < 0 || part.start > trackEnd() - part.length)
-        return Placement::outside;
-    if (!studio.wave(part.clip))
+    if (proposal.targets.empty())
         return Placement::unavailable;
-    return clips::fits(studio.project(), part, replace) ? Placement::available
-                                                        : Placement::occupied;
+    for (const auto &target : proposal.targets)
+    {
+        if (target.lane < 0 || target.lane >= kLanes || target.start < 0 ||
+            target.start > trackEnd() - target.length)
+            return Placement::outside;
+        if (!studio.wave(target.clip))
+            return Placement::unavailable;
+    }
+    return collision(proposal) ? Placement::occupied : Placement::available;
 }
 
 auto ClipTimeline::issue(Placement result) -> juce::String
@@ -132,7 +249,7 @@ auto ClipTimeline::issue(Placement result) -> juce::String
     case Placement::available:
         return {};
     case Placement::outside:
-        return tr("Fuera de la duración del patrón.");
+        return tr("El grupo no cabe en el patrón");
     case Placement::occupied:
         return tr("Ese espacio está ocupado. Prueba otro carril.");
     case Placement::unavailable:
@@ -145,29 +262,50 @@ auto ClipTimeline::issue(Placement result) -> juce::String
     return {};
 }
 
+void ClipTimeline::bankTargets(Drag &proposal) const
+{
+    proposal.targets.clear();
+    auto start = proposal.start;
+    const auto &clips = studio.project().clips;
+    for (const auto index : proposal.bank)
+    {
+        if (!juce::isPositiveAndBelow(index, static_cast<int>(clips.size())))
+        {
+            proposal.targets.clear();
+            return;
+        }
+        const auto length = clips[static_cast<std::size_t>(index)].ticks();
+        proposal.targets.push_back({index, proposal.lane, start, 0, length});
+        start += length;
+    }
+}
+
 void ClipTimeline::preview(juce::Point<int> pointer)
 {
     if (!drag)
         return;
-    if (drag->version != studio.version())
+    auto &proposal = *drag;
+    if (proposal.version != studio.version())
         return cancelDrag(issue(Placement::changed), true);
-    auto target = drag->source;
-    const auto rawStart = tickAt(pointer.x) - drag->grab;
-    target.start = quantize(rawStart);
     const auto row = laneAt(pointer.y);
-    target.lane = row < 0 ? drag->source.lane : row;
-    const auto outside = row < 0 || !laneRect(target.lane).contains(pointer) || rawStart < 0 ||
-                         rawStart > trackEnd() - target.length;
-    const auto result = outside ? Placement::outside : placement(target, drag->replace);
-    drag->target = target;
-    drag->result = result;
-    drag->previewed = true;
+    proposal.start = quantize(tickAt(pointer.x));
+    proposal.lane = row;
+    if (proposal.reference < 0)
+        bankTargets(proposal);
+    else
+        groupTargets(proposal, pointer);
+    const auto outside = row < 0 || !laneRect(row).contains(pointer);
+    proposal.result = outside ? Placement::outside : placement(proposal);
+    proposal.message =
+        proposal.result == Placement::available ? dragStatus(proposal) : issue(proposal.result);
+    if (proposal.result == Placement::outside && !proposal.bank.empty())
+        proposal.message = tr("Coloca el cursor antes o amplía el patrón.");
+    if (proposal.result == Placement::occupied)
+        if (const auto hit = collision(proposal))
+            proposal.message = tr("Ocupado · carril ") + juce::String(hit->lane + 1) + " · " +
+                               clipPosition(hit->start);
     if (onPreview)
-        onPreview(result == Placement::available
-                      ? tr("Destino · carril ") + juce::String{target.lane + 1} + tr(" · ") +
-                            clipPosition(target.start)
-                      : issue(result),
-                  result != Placement::available);
+        onPreview(proposal.message, proposal.result != Placement::available);
     repaint();
 }
 
@@ -186,69 +324,54 @@ void ClipTimeline::finishDrag()
 {
     if (!drag)
         return;
-    const auto decision = *drag;
+    auto decision = std::move(*drag);
     cancelDrag();
-    if (!decision.previewed || decision.version != studio.version())
+    if (decision.version != studio.version())
         return;
     if (decision.result != Placement::available)
     {
         if (onNotice)
-            onNotice(issue(decision.result), true);
-    }
-    else if (decision.replace < 0 || decision.target != decision.source)
-        commit(decision.target, decision.replace);
-}
-
-void ClipTimeline::mouseDrag(const juce::MouseEvent &event)
-{
-    if (!event.mouseWasDraggedSinceMouseDown())
+            onNotice(decision.message, true);
         return;
-    if (stroke)
-        extendStroke(event.position.toInt());
-    else
-        preview(event.position.toInt());
-}
-
-void ClipTimeline::mouseUp(const juce::MouseEvent &event)
-{
-    if (stroke)
-    {
-        if (event.mouseWasDraggedSinceMouseDown())
-            extendStroke(event.position.toInt());
-        return finishStroke();
     }
-    if (event.mouseWasDraggedSinceMouseDown())
-        preview(event.position.toInt());
-    finishDrag();
+    if (decision.reference >= 0)
+        return editGroup(decision.indices, decision.tickDelta, decision.laneDelta, decision.copy);
+    auto draft = studio.project();
+    if (clips::insertClips(draft, decision.bank, decision.start, decision.lane))
+        commitDraft(std::move(draft), std::move(decision.targets));
 }
 
-auto ClipTimeline::bankClip(const SourceDetails &details) const -> int
+auto ClipTimeline::bankClips(const SourceDetails &details) const -> std::vector<int>
 {
     const auto text = details.description.toString();
     const auto prefix = bankPrefix(studio.version());
-    if (!text.startsWith(prefix))
-        return -1;
-    const auto suffix = text.substring(prefix.length());
-    const auto index = suffix.getIntValue();
-    return suffix == juce::String{index} && studio.wave(index) ? index : -1;
+    if (!text.startsWith(prefix) || text.length() > prefix.length() + clips::kMaxBankSize * 4)
+        return {};
+    const auto tokens = juce::StringArray::fromTokens(text.substring(prefix.length()), ",", {});
+    std::vector<int> indices;
+    for (const auto &token : tokens)
+    {
+        const auto index = token.getIntValue();
+        if (token != juce::String{index} || !studio.wave(index) ||
+            (!indices.empty() && index <= indices.back()))
+            return {};
+        indices.push_back(index);
+    }
+    return indices;
 }
 
 auto ClipTimeline::isInterestedInDragSource(const SourceDetails &event) -> bool
 {
-    return !studio.busy() && bankClip(event) >= 0;
+    return !studio.busy() && !bankClips(event).empty();
 }
 
 void ClipTimeline::itemDragMove(const SourceDetails &event)
 {
-    const auto index = bankClip(event);
-    if (index < 0 || studio.busy())
-        return;
-    if (!drag)
-    {
-        const auto length = studio.project().clips[static_cast<std::size_t>(index)].ticks();
-        const clips::Part sample{index, 0, 0, 0, length};
-        drag = Drag{sample, sample, -1, 0, studio.version()};
-    }
+    auto indices = bankClips(event);
+    if (indices.empty() || studio.busy())
+        return cancelDrag();
+    if (!drag || drag->reference >= 0 || drag->bank != indices)
+        drag = Drag{.bank = std::move(indices), .version = studio.version()};
     preview(event.localPosition);
 }
 
