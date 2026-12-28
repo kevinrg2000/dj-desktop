@@ -49,8 +49,16 @@ auto diagnosticTrack(std::size_t sourceRate, bool impulses) -> std::unique_ptr<T
     return track;
 }
 
-auto prepare(Engine &engine, double rate, bool keyLock) -> bool
+enum class Mode
 {
+    silence,
+    keyLock,
+    loop
+};
+
+auto prepare(Engine &engine, double rate, Mode mode) -> bool
+{
+    const bool keyLock = mode != Mode::silence;
     if (!engine.load(Deck::a, diagnosticTrack(44100, keyLock)) ||
         !engine.load(Deck::b, diagnosticTrack(48000, keyLock)) || !engine.prepare(rate))
         return false;
@@ -58,9 +66,12 @@ auto prepare(Engine &engine, double rate, bool keyLock) -> bool
     {
         dj::audio::Performance settings;
         settings.keyLock = true;
+        settings.loop = mode == Mode::loop;
+        settings.loopEnd = settings.loop ? .0125 : 0.;
         settings.speed = .84F;
         if (!engine.setPerformance(Deck::a, settings))
             return false;
+        settings.loopEnd = settings.loop ? .1 : 0.;
         settings.speed = 1.16F;
         if (!engine.setPerformance(Deck::b, settings))
             return false;
@@ -68,13 +79,25 @@ auto prepare(Engine &engine, double rate, bool keyLock) -> bool
     return engine.play(Deck::a) && engine.play(Deck::b);
 }
 
-auto measure(double rate, int frames, bool recording, bool keyLock) -> bool
+auto validPosition(const dj::audio::Snapshot &snapshot, double rate, Mode mode) -> bool
+{
+    const auto a = snapshot.decks[0].positionSeconds;
+    const auto b = snapshot.decks[1].positionSeconds;
+    if (mode == Mode::loop)
+        return a >= 0 && a < .0126 && b >= 0 && b < .1001;
+    if (mode == Mode::silence)
+        return true;
+    const auto seconds = static_cast<double>(snapshot.clockFrames) / rate;
+    return std::abs(a - seconds * .84) <= .005 && std::abs(b - seconds * 1.16) <= .005;
+}
+
+auto measure(double rate, int frames, bool recording, Mode mode) -> bool
 {
     using Clock = std::chrono::steady_clock;
     using Micros = std::chrono::duration<double, std::micro>;
 
     Engine engine;
-    if (!prepare(engine, rate, keyLock))
+    if (!prepare(engine, rate, mode))
         return false;
 
     std::array<float, kMaxBlock> left{}, right{};
@@ -98,13 +121,8 @@ auto measure(double rate, int frames, bool recording, bool keyLock) -> bool
         snapshot.decks[0].state != State::playing || snapshot.decks[1].state != State::playing)
         return false;
 
-    if (keyLock)
-    {
-        const auto seconds = static_cast<double>(snapshot.clockFrames) / rate;
-        if (std::abs(snapshot.decks[0].positionSeconds - seconds * .84) > .005 ||
-            std::abs(snapshot.decks[1].positionSeconds - seconds * 1.16) > .005)
-            return false;
-    }
+    if (!validPosition(snapshot, rate, mode))
+        return false;
     if (recording)
     {
         if (!tap.stop(1))
@@ -120,7 +138,7 @@ auto measure(double rate, int frames, bool recording, bool keyLock) -> bool
     std::cout << (recording ? "on," : "off,") << static_cast<int>(rate) << ',' << frames << ','
               << kBlocks << ',' << p95 << ',' << p99 << ',' << budget << ','
               << p99 * 100.0 / budget;
-    if (keyLock)
+    if (mode != Mode::silence)
         std::cout << ',' << times.back();
     std::cout << '\n';
     return true;
@@ -129,12 +147,19 @@ auto measure(double rate, int frames, bool recording, bool keyLock) -> bool
 
 auto main(int argc, char **argv) -> int
 {
-    const bool keyLock = argc == 2 && std::string_view(argv[1]) == "--key-lock";
-    if (argc != 1 && !keyLock)
+    auto mode = Mode::silence;
+    if (argc == 2 && std::string_view(argv[1]) == "--key-lock")
+        mode = Mode::keyLock;
+    else if (argc == 2 && std::string_view(argv[1]) == "--key-loop")
+        mode = Mode::loop;
+    else if (argc != 1)
         return EXIT_FAILURE;
     std::cout << "ring_bytes=" << sizeof(dj::audio::detail::MasterQueue)
               << " block_bytes=" << sizeof(dj::audio::MasterBlock)
               << " control_bytes=" << sizeof(dj::audio::MasterRecorder) << '\n';
+    const bool keyLock = mode != Mode::silence;
+    if (mode == Mode::loop)
+        std::cout << "Loops 12.5 ms / 100 ms. ";
     std::cout << (keyLock ? "Offline Key Lock render, two decks, diagnostic data, 0.84x / 1.16x.\n"
                           : "Offline render only, two silent decks. No device or physical latency "
                             "measurement.\n")
@@ -144,7 +169,7 @@ auto main(int argc, char **argv) -> int
         for (const auto rate : {44100.0, 48000.0})
             for (const auto frames : {128, 256, kMaxBlock})
                 for (const bool active : {false, true})
-                    if (!measure(rate, frames, active, keyLock))
+                    if (!measure(rate, frames, active, mode))
                         return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }

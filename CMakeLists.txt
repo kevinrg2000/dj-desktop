@@ -108,7 +108,7 @@ if(BUILD_TESTING)
         tests/infrastructure/ClipStoreTests.cpp tests/infrastructure/CatalogTests.cpp tests/infrastructure/MediaInfoTests.cpp
         tests/integration/RetryTests.cpp tests/integration/CatalogWorkerTests.cpp tests/infrastructure/FolderImportTests.cpp tests/infrastructure/PreparationTests.cpp tests/domain/OutputConfigurationTests.cpp
         tests/audio/engine/EngineTests.cpp tests/audio/engine/BeatJumpTests.cpp tests/audio/engine/PerformanceTests.cpp tests/audio/engine/SamplerTests.cpp tests/audio/engine/SpinTests.cpp tests/audio/engine/EqualizerTests.cpp tests/audio/engine/PhaseSyncTests.cpp tests/audio/engine/ReverbTests.cpp
-        tests/audio/engine/KeyLockTests.cpp tests/audio/engine/KeyLockQualityTests.cpp
+        tests/audio/engine/KeyLockTests.cpp tests/audio/engine/KeyLockQualityTests.cpp tests/audio/engine/KeyLoopTests.cpp tests/audio/engine/LoopBoundaryTests.cpp
         tests/infrastructure/TrackMemoryTests.cpp tests/infrastructure/SuggestionTests.cpp tests/infrastructure/AdaptiveEqTests.cpp tests/infrastructure/WaveformTests.cpp tests/infrastructure/BarGridTests.cpp tests/infrastructure/PhraseGridTests.cpp tests/infrastructure/SpectralPulseTests.cpp tests/infrastructure/PatternMeterTests.cpp tests/infrastructure/BeatPathTests.cpp
         tests/infrastructure/WavReaderTests.cpp
         tests/infrastructure/Mp3BoundaryTests.cpp tests/integration/DeckLoadingTests.cpp

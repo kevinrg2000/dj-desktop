@@ -15,7 +15,7 @@ Esta actualización del 27 de diciembre de 2026 contrasta el código y las prueb
 | Montar y escuchar | Cuatro carriles, edición, PFL, secuencia, WAV y envío en pausa | Verificar desconexión y ausencia de fugas con dispositivos reales |
 | Ondas | Selección de decks y canales, zoom, pulso, compás, cues y loop activo | Color por bandas y loop guardado inactivo |
 | Pads y saltos | Ocho pads por modo. Motor de Beat Jump probado, pendiente el selector | Validar acceso a saltos y añadir Roll |
-| Mezcla armónica | Tonalidad, sugerencias y [bloqueo de tono con protección de golpes aislados](#medición-de-key-lock) | Revisar los golpes dentro de loops, las rampas de velocidad y la transposición |
+| Mezcla armónica | Tonalidad, sugerencias y [bloqueo de tono con protección de golpes aislados](#medición-de-key-lock) | Comprobar la calidad percibida y evaluar la transposición |
 | Sampler | Ocho pads por deck mientras se mantienen pulsados | Bancos persistentes, nivel por muestra y tomas de Compases |
 | Efectos | Selección de efecto, duración y Wet/Dry | Encadenamiento y memorias. Escucha de Echo y Reverb |
 | Crossfader | Mezcla y cortes momentáneos por pads | Curvas configurables |
@@ -72,7 +72,7 @@ Comparar p95, p99 y máximo del render de dos decks con Key activo a 0,84× y 1,
 
 ### Ataques fuera de loops
 
-El motor mide el contraste de los dos canales en ocho zonas de una ventana de hasta 8.192 muestras. Si el pico supera cinco veces el RMS local y queda concentrado en pocas zonas, los dos fragmentos usan una referencia común para colocar el ataque. Una señal sostenida conserva la búsqueda original. El detector se omite en loops, en la entrada a un loop, a velocidad nativa y si la ventana excede el presupuesto de muestras.
+En la versión Ataques, el motor mide el contraste de los dos canales en ocho zonas de una ventana de hasta 8.192 muestras. Si el pico supera cinco veces el RMS local y queda concentrado en pocas zonas, los dos fragmentos usan una referencia común para colocar el ataque. Una señal sostenida conserva la búsqueda original. En la entrega Ataques el detector se omitía dentro del loop. La entrega KeyLoop amplía la detección a las vueltas completas del loop. El procesamiento previo se conserva antes de entrar, a velocidad nativa estable y si la ventana excede el máximo de muestras.
 
 | Prueba numérica en Mac arm64 | Antes | Después |
 |---|---:|---:|
@@ -87,3 +87,32 @@ El peor error temporal del impulso a igual tasa fue 0,0151 ms y el pico mínimo 
 Para repetir las mediciones usa [la guía de compilación](BUILD.md). El informe CSV del caso `[key-quality]` contabiliza hasta las respuestas pequeñas en una única posición. La regresión `[key-attack]` barre 80 posiciones con un umbral de 0,1 y agrupa los picos contiguos. Las comparaciones ampliadas de QA se documentan en el registro de pruebas.
 
 En dos pasadas de QA alternando la base y la candidata, el peor p99 con la corrección ocupó un 2,274 % del tiempo disponible. El máximo aislado fue 35,174 %. En una pasada bajo carga compartida, un bloque de 256 muestras a 48 kHz con grabación en memoria tardó 8,75 ms frente a los 5,33 ms disponibles. No se repitió en las dos pasadas posteriores. Son tiempos de procesamiento fuera de línea. Falta comprobarlos con dispositivos físicos.
+
+### Contrato para Key dentro del loop y al mover el tempo
+
+Sobre `10bbbd6`, verificar en ambos sentidos ocho vueltas completas tras 100 ms de calentamiento. Para cada ataque, contar las respuestas desde medio periodo antes de la posición prevista hasta medio periodo después. Probar 12,5 y 100 ms, inicio, centro y última muestra, además de pares en 100 ms. Exigir una respuesta por ataque, diferencia de hasta 4 ms, canales coherentes y aislamiento exacto frente a valores distintos a ambos lados del intervalo. En bucles de 1 y 17 muestras comprobar la lectura exclusiva del interior sin contar vueltas por umbral. Fuera del loop, mover el tempo de 0,84× a 0,86×, 0,92×, 1× y 1,16× en 5 ms sobre un ataque. Cada barrido debe dar una única respuesta. Tras detectar desfases en la primera implementación, exigimos que el ataque quede a 4 ms o menos del momento en que el transporte atraviesa la muestra de origen.
+
+Conservar el procesamiento de señal sostenida, proteger el acceso al inicio y fin de pista y limitar la búsqueda por ventana. Repetir pruebas de ataque, firmas, controles, sanitizadores y tiempos de render. Distinguir el resultado interno de Key de la envolvente final de salida del deck al cerrar un loop.
+
+QA detectó un segundo problema en la salida final. A velocidad nativa, el fundido al cerrar cada vuelta de 5 ms atenuaba un ataque situado en las dos primeras muestras, incluso sin Key. Comprobar hasta 64 muestras de cada extremo, siempre dentro del intervalo exclusivo. Conservar la transición existente y omitir solo el nuevo fundido de cierre cuando haya un ataque aislado sobre el mismo fondo. Conservar el fundido al pasar entre niveles sostenidos, en Scratch y si falta evidencia. A 1× exigir un único ataque y al menos el 95 % del pico en ambas direcciones con Key activo e inactivo, sin prolongación en el silencio posterior. Verificar también los límites fraccionarios, los saltos y loops cortos.
+
+### Vueltas completas y salida del deck en KeyLoop
+
+Se comparó el motor con la versión Ataques. El detector busca dentro de la región circular del loop, utiliza una única referencia para ambos canales y conserva la referencia entre fragmentos que se solapan. Cuando un golpe aislado cae en un extremo sobre un fondo coincidente, el deck evita iniciar un nuevo fundido. Si el fondo cambia de nivel, conserva el fundido. Los controles de Scratch continúan usando su transición original.
+
+| Prueba independiente en Mac | Resultado |
+|---|---|
+| Un ataque durante cada vuelta, a 12,5 y 100 ms | 5.600 de 5.600 vueltas con una sola respuesta. Antes, 2.680 vueltas con más de una. |
+| Pares separados 2, 5 y 8 ms en loops de 100 ms | 2.160 de 2.160 ventanas conservaron ambas respuestas. |
+| Salida del motor con Key a 0,84×, 1× y 1,16× | 960 de 960 ventanas con un solo pico de 0,85. |
+| Ataques negativos a 1×, límites fraccionarios y escalones de nivel | 2.048 ataques y 64 límites sin residuos ni fugas. Los 32 escalones conservaron el fundido. |
+
+Estos valores se refieren a impulsos digitales en memoria. La transición de salida y la detección dentro del loop se comprobaron por separado. Una señal densa, los efectos y las variaciones de interpretación musical requieren otras referencias.
+
+### Cambios rápidos de velocidad
+
+Durante una rampa, si ambos lectores coinciden y hay al menos 10 ms de margen antes de un ataque aislado, Key actualiza el instante previsto mediante un fundido de unos 2 ms. Deja los últimos 8 ms para reproducir el ataque. Esta corrección se aplica fuera de loops. La referencia de error es el momento en el que la posición real del transporte cruza la muestra del ataque.
+
+- El barrido de QA de 15.360 rampas mantuvo una respuesta por impulso a 32, 44,1 y 48 kHz en ambos sentidos, con error máximo de 3,064 ms. Los 640 casos de salida del motor completo llegaron a 2,526 ms.
+- Los pares durante rampas son una comprobación adicional. Se conservaron ambos golpes y su orden. En la matriz independiente, 8 de 17.280 casos superaron 4 ms de error y llegaron a 4,168 ms. En otra matriz con tasas mixtas, 60 de 20.160 superaron 4 ms, con máximo de 4,644 ms al pasar de 1× a 0,84× con dos ataques separados por 5 u 8 ms. Queda pendiente afinar el tiempo del segundo golpe en esas condiciones.
+- Las pruebas no acreditan una mejora perceptiva sobre música. Quedan pendientes la escucha comparativa, la auditoría de sonido especializada y el hardware físico.

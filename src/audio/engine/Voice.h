@@ -128,7 +128,10 @@ class Voice
         const auto end = looping ? std::min(static_cast<double>(track->left.size()),
                                             p.loopEnd * track->sampleRateHz)
                                  : 0;
-        if (p.keyLock != locked || (locked && (begin != loopBegin || end != loopEnd)))
+        const bool loopChanged = begin != loopBegin || end != loopEnd;
+        if (loopChanged)
+            preserveAttack = hasBoundaryAttack(begin, end);
+        if (p.keyLock != locked || (locked && loopChanged))
         {
             keyLock.reset();
             locked = p.keyLock;
@@ -364,19 +367,13 @@ class Voice
         fadeLoop(step);
     }
 
-    void fadeLoop(double step) noexcept
-    {
-        const auto length = loopEnd - loopBegin;
-        // Keep the seam transition shorter than the loop, even on a short roll.
-        const auto fade = std::clamp(0.25 * length / std::max(step, 1.e-12), 1.0,
-                                     static_cast<double>(fadeFrames));
-        transition.start(static_cast<int>(fade));
-    }
+    auto hasBoundaryAttack(double begin, double end) const noexcept -> bool;
+    void fadeLoop(double step) noexcept;
 
     static constexpr auto kEndTolerance = 4.0 * std::numeric_limits<double>::epsilon();
     Sampler sampler;
     KeyLock keyLock;
-    bool locked{}, starting{}, reversing{}, fresh{true};
+    bool locked{}, starting{}, reversing{}, fresh{true}, preserveAttack{};
     Ramp speed{1}, filterOutput{1};
     SpinReader spinReader;
     Ramp launch{0.F};

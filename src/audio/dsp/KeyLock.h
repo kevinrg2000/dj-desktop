@@ -5,6 +5,8 @@
 
 namespace dj::audio::detail
 {
+struct KeySource;
+
 // Owned by one voice on the audio thread. Reset after a seek, track change or bypass.
 class KeyLock
 {
@@ -15,7 +17,13 @@ class KeyLock
     void reset() noexcept;
 
   private:
+    void beginGrain(const KeySource &source, double position, double ratio, double speed) noexcept;
+    void retime(double position, double speed, double ratio) noexcept;
+    double forecast{};
+    int blendFrames{}, blendRemaining{};
+    bool coherent{};
     double outgoing{}, incoming{};
+    double lastPeak{-1.}, untilPeak{};
     int phase{}, hop{};
     bool unityIncoming{};
 };

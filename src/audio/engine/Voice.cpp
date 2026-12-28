@@ -2,11 +2,59 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 
 namespace dj::audio::detail
 {
 namespace
 {
+struct Edge
+{
+    double mean{}, variance{}, peakSquared{};
+};
+
+// Trim the two extremes before comparing backgrounds. An isolated attack can
+// be positive or negative and must not itself look like a sustained step.
+auto edge(std::span<const float> samples) noexcept -> Edge
+{
+    double sum{}, squares{};
+    double low = 1., high = -1.;
+    for (const auto sample : samples)
+    {
+        const double x = safeSample(sample);
+        sum += x;
+        squares += x * x;
+        low = std::min(low, x);
+        high = std::max(high, x);
+    }
+    const auto count = static_cast<double>(samples.size() - 2);
+    const auto mean = (sum - low - high) / count;
+    const auto variance = (squares - low * low - high * high) / count - mean * mean;
+    const auto peak = std::max(high - mean, mean - low);
+    return {mean, std::max(0., variance), peak * peak};
+}
+
+enum class Seam
+{
+    step,
+    steady,
+    attack
+};
+
+auto classify(std::span<const float> samples) noexcept -> Seam
+{
+    constexpr std::size_t kProbeFrames = 64;
+    const auto count = std::min(kProbeFrames, samples.size() / 2);
+    const auto head = edge(samples.first(count)), tail = edge(samples.last(count));
+    const auto variance = head.variance + tail.variance;
+    const auto change = head.mean - tail.mean;
+    // Reject a difference over three standard errors in either channel.
+    if (change * change > 9. * variance / static_cast<double>(count - 2) + 1.e-14)
+        return Seam::step;
+    const auto peak = std::max(head.peakSquared, tail.peakSquared);
+    return peak > 25. * variance && peak > 1.e-14 ? Seam::attack : Seam::steady;
+}
+
 auto wrappedBeats(double offset, double beats, double length) noexcept -> double
 {
     // Source seconds and measured coordinates can round either side of the exclusive OUT.
@@ -37,6 +85,32 @@ auto loopTarget(const BeatJump &jump, double frame, double framesPerBeat) noexce
     return loopPosition(begin + beat * framesPerBeat, begin, end);
 }
 } // namespace
+
+auto Voice::hasBoundaryAttack(double begin, double end) const noexcept -> bool
+{
+    if (!track || end <= begin)
+        return false;
+    const auto first = static_cast<std::size_t>(std::ceil(begin));
+    const auto past = static_cast<std::size_t>(std::ceil(end));
+    if (past - first < 64)
+        return false;
+    const auto left = classify(std::span(track->left).subspan(first, past - first));
+    const auto right = classify(std::span(track->right).subspan(first, past - first));
+    return left != Seam::step && right != Seam::step &&
+           (left == Seam::attack || right == Seam::attack);
+}
+
+void Voice::fadeLoop(double step) noexcept
+{
+    // Do not cancel an existing seek or start transition. Scratch always fades.
+    if (preserveAttack && spinRemaining == 0)
+        return;
+    const auto length = loopEnd - loopBegin;
+    // Keep the seam transition shorter than the loop, even on a short roll.
+    const auto fade =
+        std::clamp(0.25 * length / std::max(step, 1.e-12), 1.0, static_cast<double>(fadeFrames));
+    transition.start(static_cast<int>(fade));
+}
 
 void Voice::seek(double seconds, std::optional<double> loopOut) noexcept
 {

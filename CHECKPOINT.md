@@ -1,3 +1,22 @@
+# KeyLoop · golpes en loops y cambios de tempo · 27 de diciembre de 2026
+
+[App de Mac](build/package/KeyLoop/DJ%20Desktop.app) · [Benchmark](docs/BENCHMARK.md) · [QA independiente](build/benchmark/key/loopqa/report.md) · [Huellas de los artefactos](build/benchmark/keyloops/artifacts.sha256)
+
+**Resultado en Mac.** Sobre `10bbbd6`, Key calcula la posición del ataque dentro de cada vuelta y ajusta su previsión si cambia la velocidad antes del golpe. El motor protege los ataques aislados en extremos de fondo coincidente y mantiene el fundido original cuando hay un cambio sostenido de nivel. Se agregó KeyLoopTests.cpp para comprobar el procesador aislado y LoopBoundaryTests.cpp para comprobar la salida final del deck con el motor en memoria. KeyLock.cpp ocupa 350 líneas para mantener juntos los límites de lectura, la selección del fragmento y la transición de las dos lecturas. La preparación del fragmento, la actualización de posición y la lectura por muestra se mantienen separadas.
+
+**Evidencia.** macOS 27.2.1 arm64, Apple Clang 21.0.0 y CMake 3.31.6. Manifiesto con SHA-256 `93667c8d19f419c79c37a3c3f3cda486a56ff61a2e9ed404f49ad0f5d2fa9f77` verificado por QA en sus once entradas. Las cifras proceden de datos numéricos en memoria sin salida física.
+
+- Las [pruebas de loops y rampas](build/benchmark/keyloops/red-all.log) detectaron 306 fallos de aserción antes de la corrección. El [cierre del loop](build/benchmark/keyloops/red-seam.log) falló 384 veces y la [primera corrección de tiempo](build/benchmark/keyloops/red-time.log) aún falló dos aserciones. Tras el ajuste final pasaron las [4.408 aserciones](build/benchmark/keyloops/green.log) de regresión de estos siete casos.
+- [Release](build/benchmark/keyloops/test-release.log) y [Debug](build/benchmark/keyloops/test-debug.log) pasaron 3/3 suites con 378 casos del núcleo, 20 casos de dispositivos simulados y la cabina de pruebas. [Formato](build/benchmark/keyloops/format.log) y [lint de los siete archivos de implementación y pruebas](build/benchmark/keyloops/lint.log) en verde. Se repitieron 17 casos de audio con 153.499 aserciones bajo [ASan/UBSan](build/benchmark/keyloops/check-sanitizers.log) y [TSan](build/benchmark/keyloops/check-tsan.log).
+- El [benchmark de dos decks](build/benchmark/key/loopqa/perf-revised.log) con y sin grabación en memoria a 44,1/48 kHz y bloques de 128/256/512 muestras dio un peor p99 de 2,992 % y un máximo de 25,313 % del presupuesto. En este ensayo no intervino ningún dispositivo de audio.
+- [Paquete](build/benchmark/keyloops/package.log) con firma local ad hoc, 16 comprobaciones del kit de fuentes en Mac, 378 archivos propios coincidentes en ambos ZIP y [archivo de fuentes idéntico al reproducirlo desde el índice de Git](build/benchmark/keyloops/from-index.log). Se preservó Ataques, la sesión y la biblioteca personal.
+
+La ejecución instrumentada completa de [dominio, motor y DSP](build/benchmark/keyloops/full-engine.log) cubrió 99,00 % de líneas y 91,37 % de ramas. En [KeyLock y Voice](build/benchmark/keyloops/full-coverage.log) fue 99,08 % y 88,55 %.
+
+**Límites y siguiente acción.** En 15.360 cambios de tempo durante un ataque aislado se midieron hasta 3,064 ms de error. Con dos ataques durante la misma rampa se conservaron los dos. En pruebas adicionales, 8 de 17.280 pares y 60 de 20.160 en otro barrido superaron 4 ms, con máximo de 4,644 ms. Falta afinar el segundo golpe en esos casos. Pendiente la aprobación visual conjunta para conectar [Beat Jump y A continuación](docs/design/saltos-cola.md). Siguen pendientes la escucha, el perfil de auditoría especializada, GitHub Actions con el workflow que el permiso actual de GitHub impide subir, Windows y la Numark física. Sin merge, publicación ni cambios de permisos.
+
+---
+
 # Ataques · bloqueo de tono en Mac · 27 de diciembre de 2026
 
 [App local](build/package/Ataques/DJ%20Desktop.app) · [Comparación de 21 tareas](docs/BENCHMARK.md) · [QA](build/benchmark/key/qa/report.md) · [Artefactos](build/benchmark/key/artifacts.sha256)

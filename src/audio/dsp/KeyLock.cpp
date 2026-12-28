@@ -19,11 +19,13 @@ constexpr double kSearchSeconds = 0.004;
 constexpr int kMaxRadius = 192;
 constexpr int kProbes = 16;
 
-struct Source
+} // namespace
+
+struct KeySource
 {
     const Track &track;
     double begin, end;
-    bool loop, reverse;
+    bool loop, reverse, preRoll;
 
     // Mirror reads and alignment probes in the same half-open source interval.
     auto physical(std::size_t index) const noexcept -> std::size_t
@@ -76,55 +78,92 @@ struct Source
     }
 };
 
+namespace
+{
 struct Grain
 {
     double position, span, speed, ratio;
 };
 
+struct Peak
+{
+    float energy{};
+    std::size_t frame{};
+};
+
+// When an entire short cycle fits in the scan, center a burst on its shorter
+// arc. A boundary cutting through the burst must not split it into two events.
+auto burstCentre(const std::array<Peak, 8> &bins, Peak peak, double width) noexcept -> double
+{
+    double lo{}, hi{};
+    for (const auto &bin : bins)
+    {
+        if (bin.energy < .25F * peak.energy)
+            continue;
+        const auto offset =
+            std::remainder(static_cast<double>(bin.frame) - static_cast<double>(peak.frame), width);
+        lo = std::min(lo, offset);
+        hi = std::max(hi, offset);
+    }
+    return hi - lo < width * .25 ? 0. : std::floor(.5 * (lo + hi) + .5);
+}
+
 // A guard on either side of both grains keeps a short burst inside the
 // detection window throughout the overlap. Reject sustained or periodic peaks.
-auto attack(const Source &source, Grain grain) noexcept -> std::optional<double>
+auto attack(const KeySource &source, Grain grain) noexcept -> std::optional<double>
 {
     constexpr double kMaxFrames = 8192.;
     constexpr double kCrestSquared = 25.; // 5 times the local stereo RMS.
     const auto guard = 1.5 * grain.span;
-    const auto begin = std::max(source.begin, std::floor(grain.position - guard));
-    const auto end =
-        std::min(source.end, std::ceil(grain.position + 2. * grain.speed * grain.span + guard));
+    const auto width = source.end - source.begin;
+    const auto radius =
+        source.loop ? std::max(2.5 * (grain.span + grain.ratio), grain.speed * grain.span + guard)
+                    : grain.speed * grain.span + guard;
+    const auto middle = grain.position + grain.speed * grain.span;
+    const auto begin = source.loop ? std::floor(middle - std::min(width * .5, radius))
+                                   : std::max(source.begin, std::floor(grain.position - guard));
+    const auto end = source.loop ? begin + std::min(width, std::ceil(2. * radius))
+                                 : std::min(source.end, std::ceil(middle + radius));
     if (end - begin > kMaxFrames || end - begin < 64.)
         return {};
-    const auto start = static_cast<std::size_t>(begin);
+    const auto start = static_cast<std::size_t>(source.constrain(begin));
     const auto count = static_cast<std::size_t>(end - begin);
-    std::array<float, 8> peaks{};
+    std::array<Peak, 8> bins{};
     double sum{};
-    float peak{};
-    std::size_t pivot{};
-    for (std::size_t bin = 0; bin < peaks.size(); ++bin)
+    for (std::size_t bin = 0; bin < bins.size(); ++bin)
     {
-        const auto limit = start + (bin + 1) * count / peaks.size();
-        for (auto i = start + bin * count / peaks.size(); i < limit; ++i)
+        const auto limit = start + (bin + 1) * count / bins.size();
+        for (auto i = start + bin * count / bins.size(); i < limit; ++i)
         {
-            const auto frame = source.physical(i);
+            const auto index =
+                i < static_cast<std::size_t>(source.end) ? i : i - static_cast<std::size_t>(width);
+            const auto frame = source.physical(index);
             const auto l = source.track.left[frame], r = source.track.right[frame];
             const auto energy = l * l + r * r;
             sum += energy;
-            peaks[bin] = std::max(peaks[bin], energy);
-            if (energy > peak)
-            {
-                peak = energy;
-                pivot = i;
-            }
+            if (energy > bins[bin].energy)
+                bins[bin] = {energy, i};
         }
     }
-    if (!(peak * (end - begin) > sum * kCrestSquared) ||
-        std::ranges::count_if(peaks, [peak](float e) { return e >= .25F * peak; }) > 3)
+    const auto peak = std::ranges::max(bins, {}, &Peak::energy);
+    if (!(peak.energy * (end - begin) > sum * kCrestSquared) ||
+        std::ranges::count_if(bins, [peak](Peak p) { return p.energy >= .25F * peak.energy; }) > 3)
         return {};
-    return static_cast<double>(pivot);
+    auto offset = static_cast<double>(peak.frame - start);
+    if (source.loop && width == end - begin)
+    {
+        offset += burstCentre(bins, peak, width);
+        offset -= std::floor(offset / width) * width;
+    }
+    return begin + offset;
 }
 
-// Both grains must place the landmark on the same output sample. Near an
-// endpoint, pin that endpoint instead so the attack cannot truncate the track.
-auto attackStart(const Source &source, Grain grain) noexcept -> std::optional<double>
+struct Landmark
+{
+    double position{}, start{};
+};
+
+auto attackStart(const KeySource &source, Grain grain) noexcept -> std::optional<Landmark>
 {
     if (grain.speed < .4 || grain.ratio < 1. / kMaxSampleRate)
         return {};
@@ -133,22 +172,21 @@ auto attackStart(const Source &source, Grain grain) noexcept -> std::optional<do
         return {};
     auto pivot = *landmark;
     const auto last = source.end - 1.;
-    if (pivot <= grain.span)
+    if (!source.loop && pivot <= grain.span)
         pivot = 0.;
-    else if (pivot >= last - grain.span)
+    else if (!source.loop && pivot >= last - grain.span)
         pivot = last;
-    // EOF has to land on the last available output sample, never one past it.
-    const auto rounding = pivot == last ? 0. : .5;
+    const auto rounding = !source.loop && pivot == last ? 0. : .5;
     constexpr double kSampleRoundoff = 1.e-7;
     const auto step = grain.speed * grain.ratio;
     const auto frames = std::floor((pivot - grain.position) / step + rounding + kSampleRoundoff);
-    return pivot - frames * grain.ratio;
+    return Landmark{pivot, pivot - frames * grain.ratio};
 }
 
 // One shared offset preserves the stereo image, including anti-phase channels.
 // Stagger sparse probes to avoid repeatedly comparing the same phase.
 // At most 385 candidates x 16 pairs per hop. Skip search across a boundary.
-auto align(const Source &source, double outgoing, double target, double span) noexcept -> double
+auto align(const KeySource &source, double outgoing, double target, double span) noexcept -> double
 {
     const auto radius = std::min(static_cast<double>(kMaxRadius),
                                  std::floor(source.track.sampleRateHz * kSearchSeconds));
@@ -195,6 +233,75 @@ auto align(const Source &source, double outgoing, double target, double span) no
 
 void KeyLock::reset() noexcept { *this = {}; }
 
+void KeyLock::beginGrain(const KeySource &source, double position, double ratio,
+                         double speed) noexcept
+{
+    const bool first = hop == 0;
+    outgoing = first ? position : (source.loop ? source.constrain(incoming) : incoming);
+    phase = 0;
+    const auto desired = std::min(
+        source.track.sampleRateHz * kHopSeconds,
+        static_cast<double>(std::min(source.track.left.size(), source.track.right.size())) * 0.25);
+    hop = static_cast<int>(
+        std::clamp(std::round(desired / ratio), 1.0, kMaxSampleRate * kHopSeconds));
+    const auto width = source.end - source.begin;
+    // Use at least five overlaps per short cycle only for confident attacks.
+    const auto narrow = source.loop && width >= 64. && width < 5. * hop * ratio;
+    const auto attackHop = narrow ? std::max(1, static_cast<int>(width / (5. * ratio))) : hop;
+    const auto attackSpan = attackHop * ratio;
+    const auto candidate = !source.preRoll && (speed != 1. || lastPeak >= 0.)
+                               ? attackStart(source, {position, attackSpan, speed, ratio})
+                               : std::nullopt;
+    // A speed ramp may change the predicted arrival time between hops.
+    // Keep the outgoing alignment only for the same occurrence, not the next turn.
+    const bool same = candidate && lastPeak == source.constrain(candidate->position) &&
+                      std::abs(candidate->position - candidate->start - untilPeak) < attackSpan;
+    coherent = same && !source.loop && lastPeak > 0. && lastPeak < source.end - 1.;
+    if (!same)
+        forecast = speed;
+    unityIncoming = speed == 1. && !same;
+    if (candidate && !unityIncoming)
+    {
+        hop = attackHop;
+        incoming = same ? outgoing : candidate->start;
+        lastPeak = source.constrain(candidate->position);
+        untilPeak = (same ? untilPeak : candidate->position - candidate->start) - attackSpan;
+        if (first && source.loop)
+            outgoing = incoming;
+    }
+    else
+    {
+        lastPeak = -1.;
+        const auto span = hop * ratio;
+        const auto target = source.grainStart(position, speed, span);
+        incoming = unityIncoming ? position : align(source, outgoing, target, span);
+    }
+}
+
+// While both readers already coincide, use the spare reader to crossfade
+// to a revised arrival prediction. Finish before either can reach the attack.
+void KeyLock::retime(double position, double speed, double ratio) noexcept
+{
+    if (speed == forecast || speed < .4 || ratio < 1. / kMaxSampleRate || blendRemaining)
+        return;
+    // A 2 ms handover leaves at least 8 ms of native playback before
+    // the landmark, so nearby attacks stay inside the same grain.
+    const auto duration = std::max(1, hop / 10);
+    if (phase + duration > hop)
+        return;
+    const auto predicted = (lastPeak - position) / (speed * ratio);
+    const auto prior = (lastPeak - incoming) / ratio;
+    if (std::min(prior, predicted) <= duration * 5.)
+        return;
+    const auto step = (std::round(prior) - std::round(predicted)) * ratio;
+    if (step == 0.)
+        return;
+    forecast = speed;
+    untilPeak -= step;
+    incoming += step;
+    blendFrames = blendRemaining = duration;
+}
+
 auto KeyLock::next(const Track &track, double position, double ratio, double speed,
                    double loopStart, double loopEnd, bool reverse) noexcept -> Stereo
 {
@@ -213,7 +320,8 @@ auto KeyLock::next(const Track &track, double position, double ratio, double spe
     const bool bounded = loopStart >= 0 && loopEnd <= length && loopEnd > loopStart &&
                          std::floor(loopStart) == loopStart && std::floor(loopEnd) == loopEnd;
     const bool loop = bounded && position >= loopStart;
-    const Source source{track, loop ? loopStart : 0.0, bounded ? loopEnd : length, loop, reverse};
+    const KeySource source{track,   loop ? loopStart : 0.0, bounded ? loopEnd : length, loop,
+                           reverse, bounded && !loop};
     if (reverse)
         position = source.constrain(source.begin + source.end - 1. - position);
     if (speed == 1.0 && (hop == 0 || (phase == hop && unityIncoming)))
@@ -223,28 +331,17 @@ auto KeyLock::next(const Track &track, double position, double ratio, double spe
     }
 
     if (phase == hop)
-    {
-        outgoing = hop == 0 ? position : (loop ? source.constrain(incoming) : incoming);
-        phase = 0;
-        const auto desired = std::min(track.sampleRateHz * kHopSeconds, length * 0.25);
-        hop = static_cast<int>(
-            std::clamp(std::round(desired / ratio), 1.0, kMaxSampleRate * kHopSeconds));
-        const auto span = hop * ratio;
-        const auto target = source.grainStart(position, speed, span);
-        unityIncoming = speed == 1.0;
-        // A loop may contain intentional repetitions. Preserve its original grain search.
-        const auto start = !bounded && !unityIncoming
-                               ? attackStart(source, {position, span, speed, ratio})
-                               : std::nullopt;
-        if (start)
-            incoming = *start;
-        else
-            incoming = unityIncoming ? position : align(source, outgoing, target, span);
-    }
+        beginGrain(source, position, ratio, speed);
 
-    const auto x = static_cast<float>(phase) / static_cast<float>(hop);
+    if (coherent)
+        retime(position, speed, ratio);
+    const auto x = blendRemaining > 0
+                       ? 1.F - static_cast<float>(blendRemaining) / static_cast<float>(blendFrames)
+                       : static_cast<float>(phase) / static_cast<float>(hop);
     const auto result =
         blend(source.read(outgoing), source.read(incoming), x * x * (3.0F - 2.0F * x));
+    if (blendRemaining && --blendRemaining == 0)
+        outgoing = incoming;
     outgoing += ratio;
     incoming += ratio;
     ++phase;
