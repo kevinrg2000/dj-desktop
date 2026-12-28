@@ -72,11 +72,13 @@ auto waitFor(const audio::test::Hardware *hardware, app::Session &session, const
     throw std::runtime_error(action);
 }
 
-inline void capture(juce::Component &component, const juce::File &folder, const juce::String &name)
+inline void capture(juce::Component &component, const juce::File &folder, const juce::String &name,
+                    int scale = 1)
 {
-    const auto image = component.createComponentSnapshot(component.getLocalBounds());
-    check(image.isValid() && image.getWidth() == component.getWidth() &&
-              image.getHeight() == component.getHeight(),
+    const auto image = component.createComponentSnapshot(component.getLocalBounds(), true,
+                                                         static_cast<float>(scale));
+    check(image.isValid() && image.getWidth() == scale * component.getWidth() &&
+              image.getHeight() == scale * component.getHeight(),
           "expected cabin dimensions");
     if (folder == juce::File{})
         return;

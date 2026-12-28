@@ -57,6 +57,7 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
         temporary,
         catalog,
         favorites,
+        upNext,
         issues,
         playlist,
         folder,
@@ -173,6 +174,7 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
         std::string identity;
         std::int64_t size{}, modified{};
         int row{};
+        std::uint64_t selectionEpoch{};
         bool operator==(const TrackMenuTarget &) const = default;
     };
     void trackMenu(juce::Component *anchor = nullptr, juce::Rectangle<int> area = {});
@@ -180,6 +182,9 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     [[nodiscard]] auto trackMenuTarget() const -> std::optional<TrackMenuTarget>;
     [[nodiscard]] auto canReanalyze(const TrackMenuTarget &, const library::Track *) const -> bool;
     void chooseTrackAction(const TrackMenuTarget &, int choice);
+    [[nodiscard]] auto canEnqueue(const TrackMenuTarget &, const library::Track *) const -> bool;
+    void applyQueueReceipt();
+    void chooseQueueAction(const TrackMenuTarget &, bool enqueue);
     void manageSource();
     void addToList();
     void locateTrack();
@@ -237,7 +242,15 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
         favorite, up, down, previousPage, nextPage, savedSession;
     bool ordering{}, docked{}, isExpanded{}, scanning{}, limited{}, unavailable{};
     int pendingRow{-1};
-    bool updatingRows{};
+    bool updatingRows{}, wideNotice{};
+    std::uint64_t selectionEpoch{}, seenQueueReceipt{};
+    struct QueueRemoval
+    {
+        std::uint64_t ticket{}, epoch{};
+        library::Id item{};
+        int index{};
+    };
+    std::optional<QueueRemoval> queueRemoval;
     bool showingTemporaryResult{};
     std::uint64_t displayedSuggestion{};
     library::Id movingItem{};

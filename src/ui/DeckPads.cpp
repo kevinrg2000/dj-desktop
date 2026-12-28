@@ -32,7 +32,7 @@ void selected(juce::TextButton &button, bool active, juce::Colour accent, bool h
     button.setColour(juce::TextButton::textColourOnId, held ? style::kWell : accent);
     button.setToggleState(active, juce::dontSendNotification);
 }
-constexpr std::array kModeIds{"hot", "auto", "cuts", "sampler"};
+constexpr std::array kModeIds{"hot", "auto", "cuts", "sampler", "jump"};
 constexpr std::array kShortcutIds{"stutter", "previous", "back5", "forward5"};
 
 auto formatBeats(double beats) -> juce::String
@@ -167,7 +167,8 @@ DeckPads::DeckPads(app::LiveControls &sessionControls, audio::Deck deckId,
     bendUp.setTitle(tr("Acelerar tempo momentáneamente") + suffix);
     keyLock.setTitle(tr("Mantener tonalidad al variar el tempo") + suffix);
 
-    const std::array modeLabels{tr("Hot Cue"), tr("Auto Loop"), tr("Cuts"), tr("Sampler")};
+    const std::array modeLabels{tr("Hot Cue"), tr("Auto Loop"), tr("Cuts"), tr("Sampler"),
+                                tr("Beat Jump")};
     for (std::size_t i = 0; i < modeLabels.size(); ++i)
         mode.addItem(modeLabels[i], static_cast<int>(i + 1));
     mode.setTitle(tr("Modo de pads") + suffix);
@@ -229,7 +230,7 @@ void DeckPads::showShortcuts()
     juce::PopupMenu menu;
     const std::array labels{tr("Stutter"), tr("Anterior"), tr("−5 s"), tr("+5 s")};
     for (std::size_t i = 0; i < labels.size(); ++i)
-        menu.addItem(static_cast<int>(i + 1), labels[i], i == 1 || pads[0].isEnabled());
+        menu.addItem(static_cast<int>(i + 1), labels[i], i == 1 || jog.isEnabled());
     menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(shortcuts),
                        [safe = SafePointer<DeckPads>{this}](int choice)
                        {
@@ -271,7 +272,44 @@ void DeckPads::show(bool hasTrack, const audio::DeckSnapshot &snapshot, const ju
     selected(keyLock, state.sound.keyLock, accent);
     selected(cue, state.audition, accent);
     loop.setToggleState(hasTrack && state.sound.loop, juce::dontSendNotification);
+    showBank(state, hasTrack, snapshot);
+    for (auto *control :
+         std::array<juce::Component *, 7>{&jog, &cue, &loop, &half, &twice, &sync, &tap})
+        control->setEnabled(hasTrack);
+    jog.show(snapshot, state, state.vinylHeld ? tr("Retenido") : caption);
+}
+
+void DeckPads::showJumpPads(const app::DeckControls &state, bool hasTrack)
+{
+    const bool missingTempo = hasTrack && !state.performanceGrid().bpm100;
+    const bool enabled = hasTrack && state.trackReady && !missingTempo;
+    const auto help = missingTempo ? tr("Falta el BPM. Usa Rejilla o Tap.") : juce::String{};
+    mode.setTooltip(help);
+    mode.setDescription(help);
+    for (std::size_t i = 0; i < pads.size(); ++i)
+    {
+        const auto jump = app::DeckControls::kJumpPads[i];
+        const auto count = juce::String{std::abs(jump)};
+        pads[i].setButtonText((jump < 0 ? tr("−") : juce::String{"+"}) + count);
+        const auto title = tr("Deck") + " " + style::deckLetter(deck) + " · " +
+                           (jump < 0 ? tr("Retroceder") : tr("Avanzar")) + " " + count +
+                           (std::abs(jump) == 1 ? tr(" tiempo") : tr(" tiempos"));
+        pads[i].setTitle(title);
+        pads[i].setDescription(help);
+        pads[i].setTooltip(missingTempo ? help : title);
+        selected(pads[i], enabled && state.activePad(i), accent, true);
+        pads[i].setEnabled(enabled);
+    }
+}
+
+void DeckPads::showBank(const app::DeckControls &state, bool hasTrack,
+                        const audio::DeckSnapshot &snapshot)
+{
     mode.setSelectedItemIndex(static_cast<int>(state.mode), juce::dontSendNotification);
+    if (state.mode == app::PadMode::jump)
+        return showJumpPads(state, hasTrack && state.generation == snapshot.loadGeneration);
+    mode.setTooltip({});
+    mode.setDescription({});
     for (std::size_t i = 0; i < pads.size(); ++i)
     {
         const auto number = juce::String{static_cast<int>(i + 1)};
@@ -293,6 +331,7 @@ void DeckPads::show(bool hasTrack, const audio::DeckSnapshot &snapshot, const ju
         if (savedSample)
             padTitle += heldSample ? tr(" · En reproducción") : tr(" · Punto guardado");
         pads[i].setTitle(padTitle);
+        pads[i].setDescription({});
         pads[i].setTooltip(state.mode == app::PadMode::sampler
                                ? padTitle +
                                      tr(". Mantén para repetir. Suelta para parar. Mayús borra.")
@@ -300,10 +339,6 @@ void DeckPads::show(bool hasTrack, const audio::DeckSnapshot &snapshot, const ju
         selected(pads[i], state.activePad(i), accent, heldSample);
         pads[i].setEnabled(hasTrack);
     }
-    for (auto *control :
-         std::array<juce::Component *, 7>{&jog, &cue, &loop, &half, &twice, &sync, &tap})
-        control->setEnabled(hasTrack);
-    jog.show(snapshot, state, state.vinylHeld ? tr("Retenido") : caption);
 }
 
 void DeckPads::resized()

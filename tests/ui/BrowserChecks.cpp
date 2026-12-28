@@ -1,4 +1,5 @@
 #include "../audio/devices/TestBackend.h"
+#include "BrowserMenuFixture.h"
 #include "SilentCabin.h"
 #include "app/LiveControls.h"
 #include "features/library/TrackBrowser.h"
@@ -9,10 +10,6 @@
 #include <chrono>
 #include <stdexcept>
 #include <thread>
-
-#if JUCE_MAC
-#include <CoreFoundation/CFRunLoop.h>
-#endif
 
 namespace
 {
@@ -333,65 +330,8 @@ void checkReanalysisPresentation()
 }
 
 #if JUCE_MAC
-void flushMenuChoice()
-{
-    const auto dispatched = std::make_shared<bool>();
-    expect(juce::MessageManager::callAsync([dispatched] { *dispatched = true; }),
-           "enqueue barrier after menu completion");
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(1);
-    while (!*dispatched && std::chrono::steady_clock::now() < until)
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, .01, true);
-    expect(*dispatched, "dispatch native menu completion");
-}
-
-void secondaryClick(juce::TableListBox &table, int row, int modifiers, bool twice = false)
-{
-    auto *component = table.getComponentForRowNumber(row);
-    expect(component != nullptr, "visible JUCE table row");
-    const auto now = juce::Time::getCurrentTime();
-    constexpr juce::Point<float> where{20.F, 6.F};
-    const juce::MouseEvent event{juce::Desktop::getInstance().getMainMouseSource(),
-                                 where,
-                                 juce::ModifierKeys{modifiers},
-                                 0.F,
-                                 0.F,
-                                 0.F,
-                                 0.F,
-                                 0.F,
-                                 component,
-                                 component,
-                                 now,
-                                 where,
-                                 now,
-                                 twice ? 2 : 1,
-                                 false};
-    if (twice)
-        component->mouseDoubleClick(event);
-    else
-    {
-        component->mouseDown(event);
-        component->mouseUp(event);
-    }
-}
-
-void useTrackMenu(bool confirm, bool screenshot = false)
-{
-    auto *menu = juce::Component::getCurrentlyModalComponent();
-    expect(menu != nullptr && menu->getNumChildComponents() >= 1, "JUCE track popup visible");
-    if (screenshot)
-    {
-        const auto folder =
-            juce::File::getCurrentWorkingDirectory().getChildFile("reanalysis-screens");
-        expect(folder.createDirectory().wasOk(), "track popup screenshots folder");
-        dj::fixture::capture(*menu, folder, "reanalizar-pista-menu");
-    }
-    if (confirm)
-        expect(menu->keyPressed({juce::KeyPress::downKey, {}, 0}), "select the first popup item");
-    expect(
-        menu->keyPressed({confirm ? juce::KeyPress::returnKey : juce::KeyPress::escapeKey, {}, 0}),
-        "choose or dismiss the native track popup");
-    flushMenuChoice();
-}
+using dj::fixture::secondaryClick;
+using dj::fixture::useTrackMenu;
 
 void checkTrackMenu()
 {
@@ -536,10 +476,15 @@ void checkProtectedBrowser()
     expect(table.keyPressed({juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0}),
            "protected row can open the native context menu");
     auto *menu = juce::Component::getCurrentlyModalComponent();
-    expect(menu && menu->getNumChildComponents() >= 2,
+    expect(menu && menu->getNumChildComponents() >= 3,
            "display the unavailable action and its reason");
     auto *action = menu->getChildComponent(0)->getAccessibilityHandler();
-    auto *reason = menu->getChildComponent(1)->getAccessibilityHandler();
+    auto *queueAction = menu->getChildComponent(1)->getAccessibilityHandler();
+    auto *reason = menu->getChildComponent(2)->getAccessibilityHandler();
+    expect(queueAction &&
+               queueAction->getTitle() == juce::String::fromUTF8("Añadir a continuación") &&
+               !queueAction->getActions().contains(juce::AccessibilityActionType::press),
+           "a protected track cannot be enqueued");
     expect(action && action->getTitle() == "Reanalizar esta pista" &&
                !action->getActions().contains(juce::AccessibilityActionType::press) && reason &&
                reason->getTitle() == "Archivo protegido (DRM)",

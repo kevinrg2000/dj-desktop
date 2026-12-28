@@ -126,6 +126,8 @@ void TrackBrowser::resizedDocked()
         selection.setBounds(actions.reduced(8, 0));
     }
 
+    if (notice.isVisible() && wideNotice)
+        notice.setBounds(area.removeFromBottom(22).reduced(edge, 0));
     auto sidebar = area.removeFromLeft(sidebarWidth);
     if (previousPage.isVisible())
     {
@@ -133,7 +135,7 @@ void TrackBrowser::resizedDocked()
         dockButton(pagination, previousPage, pagination.getWidth() / 2);
         dockButton(pagination, nextPage, pagination.getWidth());
     }
-    if (notice.isVisible())
+    if (notice.isVisible() && !wideNotice)
         notice.setBounds(sidebar.removeFromBottom(22).reduced(8, 0));
     sources.setBounds(sidebar);
     table.setBounds(area);
@@ -205,10 +207,11 @@ void TrackBrowser::actionsMenu()
     menu.addItem(18, tr("Sugerir siguiente con B"), canSuggest(audio::Deck::b));
     if (query.playlist && (query.playlistSort || query.descending))
         menu.addItem(15, tr("Restaurar orden de la lista"));
-    menu.addItem(4, manage.getButtonText(),
-                 manage.isEnabled() &&
-                     (source.kind == Origin::playlist || source.kind == Origin::temporary ||
-                      libraryModel.importing || analysisBusy()));
+    const auto preparing = libraryModel.importing || analysisBusy();
+    if (source.kind != Origin::upNext || preparing)
+        menu.addItem(4, manage.getButtonText(),
+                     manage.isEnabled() && (source.kind == Origin::playlist ||
+                                            source.kind == Origin::temporary || preparing));
     if (!savedSession.isVisible())
         menu.addItem(5, savedSession.getButtonText(), libraryModel.ready);
     menu.addSeparator();
@@ -221,7 +224,8 @@ void TrackBrowser::actionsMenu()
     menu.addItem(7, favorite.getButtonText(), track && !canLocate);
     menu.addItem(8, tr("Localizar…"), canLocate);
     menu.addItem(9, append.getButtonText(), append.isEnabled() && !canLocate);
-    menu.addItem(10, tr("Gestionar pista…"), track != nullptr);
+    menu.addItem(10, tr("Gestionar pista…"),
+                 track || (source.kind == Origin::temporary && selectedFile() != juce::File{}));
     if (track && track->item)
     {
         menu.addItem(11, tr("Subir"), up.isEnabled());
@@ -229,8 +233,7 @@ void TrackBrowser::actionsMenu()
     }
     menu.showMenuAsync(
         juce::PopupMenu::Options{}.withTargetComponent(options),
-        [safe = SafePointer<TrackBrowser>{this}, origin = source,
-         preparing = libraryModel.importing || analysisBusy(), row = table.selected(),
+        [safe = SafePointer<TrackBrowser>{this}, origin = source, preparing, row = table.selected(),
          id = track ? track->id : 0, item = track ? track->item : 0,
          file = selectedFile()](int choice)
         {

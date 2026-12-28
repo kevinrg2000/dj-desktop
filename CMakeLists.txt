@@ -131,7 +131,7 @@ if(DJ_BUILD_DESKTOP AND (NOT DJ_ENABLE_COVERAGE OR APPLE)
         install(TARGETS dj_catalog_copy RUNTIME DESTINATION .)
     endif()
     if(BUILD_TESTING)
-        set(DJ_TEST_HEADERS tests/audio/devices/TestBackend.h tests/ui/SilentCabin.h tests/ui/OutputPreferencesChecks.h)
+        set(DJ_TEST_HEADERS tests/audio/devices/TestBackend.h tests/ui/SilentCabin.h tests/ui/BrowserMenuFixture.h tests/ui/OutputPreferencesChecks.h)
     endif()
     set(DJ_APP_HEADERS src/ui/TempoText.h src/app/GridStudio.h src/features/grid/GridPanel.h
         src/app/MasterStudio.h src/features/recording/MasterPanel.h

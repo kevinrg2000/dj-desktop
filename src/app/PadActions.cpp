@@ -1,4 +1,5 @@
 #include "LiveControls.h"
+#include "Text.h"
 
 #include <algorithm>
 
@@ -94,6 +95,19 @@ void LiveControls::pad(Deck id, std::size_t index, bool down)
         return;
     switch (d.mode)
     {
+    case PadMode::jump:
+    {
+        if (wasHeld || !tempoDeckReady(id, session.snapshot()))
+            return;
+        auto timing = d.performanceGrid();
+        if (!timing.bpm100)
+            return inform(tr("Falta el BPM. Usa Rejilla o Tap."));
+        if (d.sound.loop && d.fixedLoopFallback)
+            timing.beatFrames.reset();
+        if (!session.beatJump(id, d.generation, DeckControls::kJumpPads[index], timing))
+            inform(tr("No se pudo saltar. Vuelve a intentarlo."));
+        return;
+    }
     case PadMode::hot:
         if (!tempoDeckReady(id, session.snapshot()))
             return;

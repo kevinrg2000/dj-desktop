@@ -173,6 +173,8 @@ auto Library::update(const app::ViewState &view) -> bool
         else if (wasAnalyzing && analyzed == analysisTotal)
             notice = juce::String(analyzed - analysisErrors) + tr(" listas · ") +
                      juce::String(analysisErrors) + tr(" errores");
+        if (queueEditing() && (!ready || result->queue.ticket == queueTicket))
+            receiveQueue(ready ? result->queue : QueueReceipt{.ticket = queueTicket});
         impl->dirty = true;
     }
     for (std::size_t i = 0; i < names.size(); ++i)
@@ -296,18 +298,6 @@ void Library::append(Id list, Id id)
                {
                    db.append(list, id);
                    return "Pista añadida a la lista.";
-               });
-}
-void Library::enqueue(std::vector<TrackRef> tracks)
-{
-    if (tracks.empty())
-        return;
-    impl->edit(*this,
-               [tracks = std::move(tracks)](Catalog &db)
-               {
-                   db.enqueue(tracks);
-                   return tracks.size() == 1 ? "Pista añadida a continuación."
-                                             : "Pistas añadidas a continuación.";
                });
 }
 void Library::move(Id item, int delta)

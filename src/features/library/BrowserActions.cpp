@@ -69,7 +69,7 @@ void TrackBrowser::filterMenu()
                  !query.genre.empty());
     menu.addSeparator();
     const std::array orders{tr("Título"), tr("Artista"), tr("Duración"), tr("Fecha de alta")};
-    const bool orderable = source.kind != Origin::temporary && source.kind != Origin::playlist;
+    const bool orderable = source.kind != Origin::temporary && query.playlist == 0;
     for (std::size_t i = 0; i < orders.size(); ++i)
         menu.addItem(static_cast<int>(i) + 2, orders[i], orderable,
                      orderable && static_cast<std::size_t>(query.sort) == i);

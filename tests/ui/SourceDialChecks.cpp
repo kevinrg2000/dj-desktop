@@ -78,7 +78,12 @@ void selectSavedFolder(Rig &rig, juce::ListBox &sources, juce::TableListBox &tab
     check(selected().startsWith("Todas"), "shifted press picks current sidebar source");
     rig.browser.browse(1);
     check(selected().startsWith("Favoritas"), "one source per dial step");
-    rig.browser.browse(2);
+    rig.browser.browse(1);
+    check(selected().startsWith(juce::String::fromUTF8("A continuación")),
+          "queue appears after favorites on the source dial");
+    rig.browser.browse(1);
+    check(selected().startsWith("Por revisar"), "issues follow the queue");
+    rig.browser.browse(1);
     check(selected().startsWith(juce::String::fromUTF8("Preparación")),
           "dial skips playlist heading");
     rig.browser.browse(1);
@@ -244,7 +249,9 @@ void checkSourceDial()
         {
             return rig.browser.library().ready &&
                    table->getTableListBoxModel()->getNumRows() == 1 &&
-                   sources->getListBoxModel()->getNumRows() == 7;
+                   sources->getListBoxModel()->getNumRows() == 8 &&
+                   sources->getListBoxModel()->getNameForRow(2).startsWith(
+                       juce::String::fromUTF8("A continuación"));
         },
         "prepare catalog and saved origins");
     checkSavedFolderFlow(rig, *sources, *table, folder, onlyLocal.file);

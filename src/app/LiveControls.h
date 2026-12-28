@@ -22,7 +22,8 @@ enum class PadMode
     hot,
     automatic,
     cuts,
-    sampler
+    sampler,
+    jump
 };
 struct DeckControls
 {
@@ -73,6 +74,7 @@ struct DeckControls
     }
     std::optional<std::pair<double, double>> savedLoop;
     PadMode mode{};
+    static constexpr std::array kJumpPads{-1, -2, -4, -8, 1, 2, 4, 8};
     static constexpr std::array kLoopPads{1., 2., 4., 8., .125, .25, .5, 16.};
     static constexpr std::array kCutPads{0.F, 1.F / 3, 2.F / 3, 1.F, .1F, .25F, .5F, .75F};
     std::array<std::optional<double>, 8> marks{};

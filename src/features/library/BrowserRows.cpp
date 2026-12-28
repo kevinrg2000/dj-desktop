@@ -195,6 +195,7 @@ void TrackBrowser::updatePage(const app::ViewState &view)
     if (libraryModel.searching)
         return;
     query.offset = libraryModel.page.offset;
+    applyQueueReceipt();
     if (!wasSearching && !libraryModel.suggestion.ticket && followSelection())
         return;
     const auto lastOffset = std::max(0, libraryModel.page.total - 1) / 100 * 100;
@@ -253,8 +254,9 @@ void TrackBrowser::movePlaylist(int delta)
 {
     const auto *track = selectedTrack();
     const auto target = query.offset + table.selected() + delta;
-    if (!track || !track->item || (query.playlistSort || query.descending) || !query.text.empty() ||
-        !query.genre.empty() || query.available || target < 0 || target >= libraryModel.page.total)
+    if (libraryModel.queueEditing() || !track || !track->item ||
+        (query.playlistSort || query.descending) || !query.text.empty() || !query.genre.empty() ||
+        query.available || target < 0 || target >= libraryModel.page.total)
         return;
     movingItem = track->item;
     moveOrigin = query.offset;

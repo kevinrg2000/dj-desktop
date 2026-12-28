@@ -47,12 +47,14 @@ void BrowserSources::setDocked(bool enabled)
 void BrowserSources::show(std::vector<SourceRow> sources, int current)
 {
     const juce::ScopedValueSetter guard(updating, true);
+    const auto previous = list.getSelectedRow();
     rows = std::move(sources);
     list.updateContent();
-    if (current >= 0)
-        list.selectRow(current, true);
-    else
-        list.deselectAllRows();
+    if (!juce::isPositiveAndBelow(current, getNumRows()))
+        return list.deselectAllRows();
+    list.selectRow(current, true);
+    if (current != previous)
+        list.scrollToEnsureRowIsOnscreen(current);
 }
 
 void BrowserSources::preview(int row, bool focus)
@@ -78,13 +80,18 @@ void BrowserSources::resized()
     {
         list.setBounds(getLocalBounds().reduced(5, 4));
         list.setRowHeight(getWidth() < 200 ? 27 : getWidth() < 300 ? 30 : 34);
-        return;
     }
-    title.setBounds(area.removeFromTop(48).reduced(7, 0));
-    folders.setBounds(area.removeFromBottom(35));
-    create.setBounds(area.removeFromBottom(35));
-    list.setBounds(area);
-    list.setRowHeight(getWidth() >= 220 ? 33 : 30);
+    else
+    {
+        title.setBounds(area.removeFromTop(48).reduced(7, 0));
+        folders.setBounds(area.removeFromBottom(35));
+        create.setBounds(area.removeFromBottom(35));
+        list.setBounds(area);
+        list.setRowHeight(getWidth() >= 220 ? 33 : 30);
+    }
+    const auto selected = list.getSelectedRow();
+    if (selected >= 0)
+        list.scrollToEnsureRowIsOnscreen(selected);
 }
 
 void BrowserSources::paint(juce::Graphics &g)
@@ -165,6 +172,8 @@ auto TrackBrowser::sourceTitle() const -> juce::String
         return batchRoot() ? tr("Lote temporal") : activeFolder.getFileName();
     case Origin::favorites:
         return tr("Favoritas");
+    case Origin::upNext:
+        return tr("A continuación");
     case Origin::issues:
         return tr("Por revisar");
     case Origin::folder:
@@ -201,7 +210,10 @@ void TrackBrowser::changeSource(int index)
     query.descending = false;
     query.playlistSort = false;
     ordering = false;
-    query.playlist = source.kind == Origin::playlist ? source.id : 0;
+    query.playlist =
+        source.kind == Origin::playlist || source.kind == Origin::upNext ? source.id : 0;
+    if (source.kind == Origin::upNext)
+        query.genre.clear();
     query.folder = source.kind == Origin::folder ? source.folder : std::string{};
     query.issues = source.kind == Origin::issues;
     query.favorites = source.kind == Origin::favorites;

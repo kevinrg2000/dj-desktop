@@ -48,7 +48,11 @@ class Library final
     void rename(Id list, juce::String);
     void erase(Id list);
     void append(Id list, Id track);
-    void enqueue(std::vector<TrackRef>);
+    auto enqueue(const Track &) -> std::uint64_t;
+    auto dropFromQueue(Id item) -> std::uint64_t;
+    [[nodiscard]] auto queueEditing() const -> bool { return queueTicket != 0; }
+    QueueReceipt queueReceipt;
+    juce::String queueMessage;
     void move(Id item, int delta);
     void drop(Id item);
     void beginSessionReview();
@@ -68,7 +72,9 @@ class Library final
   private:
     const app::LiveControls *live{};
     std::array<std::shared_ptr<const Track>, 2> loaded{};
-    std::uint64_t suggestionTicket{};
+    std::uint64_t suggestionTicket{}, nextQueueTicket{}, queueTicket{};
+    auto commitQueue(std::function<int(Catalog &)>) -> std::uint64_t;
+    void receiveQueue(const QueueReceipt &);
     auto worker() -> CatalogWorker &;
     void onImport(bool accepted);
     struct Impl;

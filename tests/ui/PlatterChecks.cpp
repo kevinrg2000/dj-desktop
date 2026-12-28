@@ -1,7 +1,9 @@
+#include "BrowserMenuFixture.h"
 #include "SilentCabin.h"
 #include "app/LiveControls.h"
 #include "features/midi/MidiBindings.h"
 #include "features/midi/MixtrackInput.h"
+#include "ui/DeckView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1389,6 +1391,189 @@ void verifyTempoPlus()
     check(a.bend == 0, "output loss cancels a held push");
 }
 
+struct JumpDeck
+{
+    explicit JumpDeck(Deck side) : id(side) {}
+
+    Deck id;
+    Desk desk;
+    TempoMidi midi{desk};
+    ui::DeckView view{desk.session, id, desk.live};
+
+    auto index() const -> std::size_t { return static_cast<std::size_t>(id); }
+
+    auto state() const -> const app::DeckControls & { return desk.live.decks[index()]; }
+
+    auto bank() -> ui::DeckPads &
+    {
+        for (auto *child : view.getChildren())
+            if (auto *found = dynamic_cast<ui::DeckPads *>(child))
+                return *found;
+        throw std::runtime_error("Beat Jump pads in the real deck");
+    }
+
+    auto pad(int number) -> juce::TextButton &
+    {
+        auto *button =
+            dynamic_cast<juce::TextButton *>(bank().findChildWithID("pad" + juce::String(number)));
+        check(button, "find Beat Jump pad");
+        return *button;
+    }
+
+    auto mode() -> juce::ComboBox &
+    {
+        auto *combo = dynamic_cast<juce::ComboBox *>(bank().findChildWithID("mode"));
+        check(combo && combo->getNumItems() == 5, "Beat Jump appended to the pad modes");
+        return *combo;
+    }
+
+    auto tick() -> audio::DeckSnapshot
+    {
+        desk.tick();
+        const auto current = desk.session.poll();
+        const auto &snapshot = current.engine.decks[index()];
+        view.show(snapshot, current.tracks[index()], true);
+        return snapshot;
+    }
+};
+
+void verifyBeatJumpKeyboard(JumpDeck &deck)
+{
+    auto &positive = deck.pad(5);
+    check(positive.getTitle().contains(juce::String::fromUTF8("Avanzar 1 tiempo")),
+          "accessible forward pad name includes the singular distance");
+    juce::Component &focusedPad = positive;
+    const std::array keys{juce::KeyPress::spaceKey, juce::KeyPress::returnKey};
+    for (const auto code : keys)
+    {
+        const juce::KeyPress key{code, {}, 0};
+        const auto before = deck.tick();
+        check(focusedPad.keyPressed(key) && focusedPad.keyPressed(key),
+              "Space and Return are handled by the jump pad");
+        const auto next = deck.tick();
+        check(std::abs(next.positionSeconds - before.positionSeconds - .5) < 1.e-8 &&
+                  next.state == State::paused && positive.getToggleState(),
+              "keyboard repeat gives one jump and lights only the held pad");
+        if (code == juce::KeyPress::spaceKey)
+        {
+            const auto folder =
+                juce::File::getCurrentWorkingDirectory().getChildFile("jump-screens");
+            check(folder.createDirectory().wasOk(), "held Beat Jump screenshots folder");
+            capture(deck.view, folder, deck.id == Deck::a ? "held-A" : "held-B", 2);
+        }
+        check(focusedPad.keyStateChanged(false), "key release returns the pad to idle");
+        check(deck.tick().positionSeconds == next.positionSeconds && !positive.getToggleState(),
+              "key release does not jump again");
+    }
+}
+
+void verifyBeatJumpMidi(JumpDeck &deck)
+{
+    const auto channel = 5 + static_cast<int>(deck.index());
+    const auto before = deck.tick();
+    deck.midi.enqueue(channel, 20, true);
+    deck.midi.enqueue(channel, 20, true);
+    deck.midi.enqueue(channel, 20, false);
+    deck.midi.enqueue(channel, 20, true);
+    deck.midi.enqueue(channel, 20, false);
+    deck.midi.poll();
+    const auto next = deck.tick();
+    check(std::abs(next.positionSeconds - before.positionSeconds + 1.) < 1.e-8 &&
+              next.state == State::paused,
+          "duplicate MIDI notes do not jump and two presses accumulate before one block");
+    check(!deck.pad(1).getToggleState(), "MIDI release leaves Beat Jump unlit");
+}
+
+#if JUCE_MAC
+void verifyJumpShortcutsWithoutTempo(JumpDeck &deck)
+{
+    auto *shortcuts =
+        dynamic_cast<juce::TextButton *>(deck.bank().findChildWithID("pad-shortcuts"));
+    check(shortcuts && shortcuts->onClick, "transport shortcuts open independently of Beat Jump");
+    deck.desk.session.seek(deck.id, 6.);
+    deck.tick();
+    shortcuts->onClick();
+    useTrackMenu(true, false, 3);
+    check(std::abs(deck.tick().positionSeconds - 1.) < 1.e-8,
+          "the native minus-five-seconds shortcut works with no BPM in Beat Jump mode");
+}
+#endif
+
+void verifyBeatJumpPads(Deck id)
+{
+    JumpDeck deck{id};
+    deck.view.setSize(350, 363);
+    deck.mode().setSelectedId(5, juce::sendNotificationSync);
+    deck.tick();
+    check(deck.state().mode == app::PadMode::jump && !deck.pad(5).isEnabled(),
+          "Beat Jump is discoverable on an empty deck");
+
+    deck.desk.load(id, 0.);
+    deck.mode().setSelectedId(1, juce::sendNotificationSync);
+    deck.mode().setSelectedId(5, juce::sendNotificationSync);
+    deck.tick();
+    check(!deck.pad(5).isEnabled() && deck.mode().getTooltip().contains("Rejilla o Tap"),
+          "missing BPM disables jumps and explains the recovery");
+#if JUCE_MAC
+    verifyJumpShortcutsWithoutTempo(deck);
+#endif
+    deck.desk.live.gridTempo(id, 120.);
+    deck.desk.session.play(id);
+    deck.desk.session.pause(id);
+    deck.desk.session.seek(id, 3.);
+    deck.tick();
+    check(deck.mode().getText() == "Beat Jump", "approved selector caption");
+    constexpr std::array labels{"−1", "−2", "−4", "−8", "+1", "+2", "+4", "+8"};
+    for (std::size_t i = 0; i < labels.size(); ++i)
+    {
+        const auto &pad = deck.pad(static_cast<int>(i + 1));
+        check(pad.isEnabled() && pad.getButtonText() == juce::String::fromUTF8(labels[i]) &&
+                  pad.getWidth() > 0 && pad.getHeight() > 0,
+              "all eight signed pads fit in the compact deck");
+    }
+    verifyBeatJumpKeyboard(deck);
+    verifyBeatJumpMidi(deck);
+    if (id == Deck::a)
+    {
+        const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile("jump-screens");
+        check(folder.createDirectory().wasOk(), "Beat Jump screenshots folder");
+        for (const int width : {350, 493, 770})
+        {
+            deck.view.setSize(width, 363);
+            capture(deck.view, folder, "beat-jump-" + juce::String(width));
+        }
+    }
+}
+
+void verifyBeatJumpGrid()
+{
+    Desk desk;
+    library::Analysis cache{48000 * 8, 48000, 12000, 0, 0};
+    cache.beatFrames = {0, 24000, 48000, 76800, 110400, 148800, 192000, 230400, 268800};
+    desk.load(Deck::a, 120., &cache);
+    desk.session.seek(Deck::a, 1.3);
+    desk.tick();
+    desk.live.dispatch("a.jump", 1.F);
+    desk.click(5, 24);
+    check(std::abs(desk.tick().positionSeconds - 1.95) < 1.e-8,
+          "the application uses the measured grid and preserves fractional phase");
+
+    desk.session.seek(Deck::a, 1.3);
+    desk.tick();
+    desk.click(5, 13);
+    desk.click(5, 23);
+    desk.tick();
+    const auto &controls = desk.live.decks[0];
+    const auto begin = controls.sound.loopStart, end = controls.sound.loopEnd;
+    check(controls.fixedLoopFallback && controls.sound.loop,
+          "loop beyond the measured map retains its fixed duration");
+    desk.live.dispatch("a.jump", 1.F);
+    desk.click(5, 27);
+    check(std::abs(desk.tick().positionSeconds - begin) < 1.e-8 &&
+              controls.sound.loopStart == begin && controls.sound.loopEnd == end,
+          "eight beats wrap exactly once in a fallback loop without editing the interval");
+}
+
 struct ReverseLoopRig
 {
     static constexpr auto kBlockSeconds = 128. / 48000.;
@@ -1694,6 +1879,11 @@ void checkPlatter()
         for (int frames : {128, 256, 512})
             verifyBendClock(rate, frames);
     verifyTempoPlus();
+    verifyBeatJumpPads(Deck::a);
+    verifyBeatJumpPads(Deck::b);
+    verifyBeatJumpGrid();
+    std::cout << "PASS: eight Beat Jump pads, keyboard and MIDI repeats, decks and loop timing"
+              << std::endl;
     std::cout << "PASS: progressive Tempo + on both decks, engine clock, release and resets"
               << std::endl;
     progressiveBend(desk);

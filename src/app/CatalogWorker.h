@@ -73,8 +73,15 @@ struct SuggestionResult
     double referenceBpm{};
     std::optional<Suggestion> match{};
 };
+struct QueueReceipt
+{
+    std::uint64_t ticket{};
+    int position{};
+    bool saved{};
+};
 struct CatalogResult
 {
+    QueueReceipt queue;
     std::array<GridReceipt, 2> receipts{};
     Page page;
     SuggestionResult suggestion;
@@ -104,6 +111,7 @@ class CatalogWorker final
     auto identify(ActivePaths) -> bool;
     auto saveGrid(std::size_t, const Track &, std::optional<grid::BeatGrid>) -> std::uint64_t;
     auto submit(Change) -> bool;
+    auto submitQueue(std::uint64_t ticket, std::function<int(Catalog &)>) -> bool;
     auto add(std::vector<std::string>) -> bool;
     auto addFolder(std::string path) -> bool;
     auto addSelection(ImportSelection) -> bool;

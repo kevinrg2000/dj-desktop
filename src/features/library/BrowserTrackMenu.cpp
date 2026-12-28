@@ -5,12 +5,13 @@
 #include "infrastructure/MediaInfo.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace dj::ui
 {
 namespace
 {
-constexpr int kReanalyze = 1, kDrop = 2, kRemove = 3;
+constexpr int kReanalyze = 1, kDrop = 2, kRemove = 3, kEnqueue = 4, kDropQueue = 5;
 }
 
 auto TrackBrowser::trackMenuRecord(const juce::File &file) const -> const library::Track *
@@ -36,9 +37,9 @@ auto TrackBrowser::trackMenuTarget() const -> std::optional<TrackMenuTarget>
     const auto local =
         record ? library::Track{} : library::inspect(file.getFullPathName().toStdString(), false);
     const auto &stamp = record ? *record : local;
-    return TrackMenuTarget{source,     file,           stamp.id,
-                           stamp.item, stamp.revision, stamp.identity,
-                           stamp.size, stamp.modified, table.selected()};
+    return TrackMenuTarget{source,           file,           stamp.id,   stamp.item,
+                           stamp.revision,   stamp.identity, stamp.size, stamp.modified,
+                           table.selected(), selectionEpoch};
 }
 
 auto TrackBrowser::canReanalyze(const TrackMenuTarget &target, const library::Track *record) const
@@ -53,6 +54,14 @@ auto TrackBrowser::canReanalyze(const TrackMenuTarget &target, const library::Tr
            !libraryModel.searching && folderAnalysis.finished() == folderAnalysis.total();
 }
 
+auto TrackBrowser::canEnqueue(const TrackMenuTarget &target, const library::Track *record) const
+    -> bool
+{
+    return source.kind != Origin::temporary && !libraryModel.queueEditing() && libraryModel.ready &&
+           record && record->status == library::Status::available && !target.identity.empty() &&
+           target.file.existsAsFile();
+}
+
 void TrackBrowser::trackMenu(juce::Component *anchor, juce::Rectangle<int> area)
 {
     const auto target = trackMenuTarget();
@@ -64,13 +73,20 @@ void TrackBrowser::trackMenu(juce::Component *anchor, juce::Rectangle<int> area)
     const auto *record = trackMenuRecord(target->file);
     const auto enabled = canReanalyze(*target, record);
     menu.addItem(kReanalyze, tr("Reanalizar esta pista"), enabled);
+    if (source.kind == Origin::temporary)
+        menu.addSectionHeader(tr("Guarda la pista en Biblioteca para añadirla a la cola"));
+    else
+        menu.addItem(kEnqueue, tr("Añadir a continuación"), canEnqueue(*target, record));
+    if (source.kind == Origin::upNext)
+        menu.addItem(kDropQueue, tr("Quitar de la cola"),
+                     target->item != 0 && !libraryModel.queueEditing());
     if (!enabled)
         menu.addSectionHeader(selectedProtected() ? protectedFileText()
                               : !target->file.existsAsFile() ||
                                       (record && record->status != library::Status::available)
                                   ? tr("Archivo no disponible")
                                   : tr("Espera a que termine la preparación"));
-    if (source.kind != Origin::temporary)
+    if (source.kind != Origin::temporary && source.kind != Origin::upNext)
     {
         menu.addSeparator();
         menu.addItem(kDrop, tr("Quitar de esta lista…"), target->item != 0);
@@ -100,6 +116,8 @@ void TrackBrowser::chooseTrackAction(const TrackMenuTarget &target, int choice)
         }
         return;
     }
+    if (choice == kEnqueue || choice == kDropQueue)
+        return chooseQueueAction(target, choice == kEnqueue);
     auto safe = SafePointer<TrackBrowser>{this};
     if (choice == kReanalyze)
     {
@@ -144,6 +162,38 @@ void TrackBrowser::chooseTrackAction(const TrackMenuTarget &target, int choice)
                                        safe->libraryModel.remove(id);
                                });
 }
+void TrackBrowser::chooseQueueAction(const TrackMenuTarget &target, bool enqueue)
+{
+    if (enqueue)
+    {
+        const auto *record = trackMenuRecord(target.file);
+        if (source.kind != Origin::temporary && record &&
+            record->status == library::Status::available)
+            libraryModel.enqueue(*record);
+    }
+    else if (source.kind == Origin::upNext && target.item)
+    {
+        const auto ticket = libraryModel.dropFromQueue(target.item);
+        if (ticket)
+            queueRemoval =
+                QueueRemoval{ticket, selectionEpoch, target.item, query.offset + target.row};
+    }
+    updateFooter();
+}
+
+void TrackBrowser::applyQueueReceipt()
+{
+    if (!queueRemoval || queueRemoval->ticket != libraryModel.queueReceipt.ticket)
+        return;
+    const auto removal = *std::exchange(queueRemoval, std::nullopt);
+    if (!libraryModel.queueReceipt.saved || source.kind != Origin::upNext ||
+        selectionEpoch != removal.epoch || table.selectionKey() != removal.item || sourceCursor ||
+        libraryModel.page.total == 0)
+        return;
+    const auto target = std::min(removal.index, libraryModel.page.total - 1);
+    pendingRow = target % 100;
+}
+
 auto BrowserTable::isMarked(const BrowserRow &row) const -> bool
 {
     return row.markPath.isNotEmpty() && markedPaths.contains(row.markPath);

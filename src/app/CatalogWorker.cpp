@@ -116,6 +116,25 @@ auto CatalogWorker::submit(Change change) -> bool
     return true;
 }
 
+auto CatalogWorker::submitQueue(std::uint64_t ticket, std::function<int(Catalog &)> change) -> bool
+{
+    return submit(
+        [this, ticket, change = std::move(change)](Catalog &db) -> std::string
+        {
+            cache.queue = {.ticket = ticket};
+            try
+            {
+                cache.queue.position = change(db);
+                cache.queue.saved = true;
+            }
+            catch (const std::runtime_error &)
+            {
+                // Keep transaction failures associated with their published catalog snapshot.
+            }
+            return {};
+        });
+}
+
 auto CatalogWorker::reanalyzeOne(const Track &target) -> bool
 {
     const std::scoped_lock lock(mutex);

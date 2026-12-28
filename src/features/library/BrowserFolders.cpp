@@ -131,9 +131,11 @@ auto TrackBrowser::recentLibraryNotice() -> bool
 {
     constexpr double kNoticeMs = 4000.;
     const auto now = juce::Time::getMillisecondCounterHiRes();
-    if (seenLibraryNotice != libraryModel.notice)
+    const auto queueTicket = libraryModel.queueReceipt.ticket;
+    if (seenLibraryNotice != libraryModel.notice || seenQueueReceipt != queueTicket)
     {
         seenLibraryNotice = libraryModel.notice;
+        seenQueueReceipt = queueTicket;
         libraryNoticeUntil = now + kNoticeMs;
     }
     return seenLibraryNotice.isNotEmpty() && now < libraryNoticeUntil;

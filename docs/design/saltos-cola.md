@@ -1,6 +1,6 @@
 # Saltos por tiempos y cola de preparación
 
-Propuesta de diseño para Mac. Requiere aprobación antes de modificar la interfaz. Se conserva la disposición de la cabina y la biblioteca. Se aplicó la guía local Impeccable en modo Operate mediante lectura directa. La instalación incluye `SKILL.md` y `reference/operate.md`, pero carece del lanzador de contexto y de `shape.md`. No se ejecutó una auditoría de JUCE.
+Diseño aprobado por Kevin para la integración en Mac. Se conserva la disposición de la cabina y la biblioteca. Se aplicó la guía local Impeccable en modo Operate mediante lectura directa. La instalación incluye `SKILL.md` y `reference/operate.md`, pero carece del lanzador de contexto y de `shape.md`. No se ejecutó una auditoría de JUCE.
 
 ## Saltar en el deck
 

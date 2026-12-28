@@ -148,7 +148,7 @@ void LiveControls::update(const ViewState &view)
         if (!view.engine.connected)
         {
             d.audition = false;
-            if (d.previousLevel || (d.mode == PadMode::sampler &&
+            if (d.previousLevel || ((d.mode == PadMode::sampler || d.mode == PadMode::jump) &&
                                     std::ranges::any_of(d.pads, [](bool held) { return held; })))
                 releasePads(id);
         }
@@ -365,7 +365,7 @@ void LiveControls::press(Deck id, const String &name)
         // A touch can arrive before the mode button in the same MIDI batch.
         return beginVinylHold(id);
     }
-    constexpr std::array modes{"hot", "auto", "cuts", "sampler"};
+    constexpr std::array modes{"hot", "auto", "cuts", "sampler", "jump"};
     const auto mode = std::ranges::find_if(modes, [&](const char *key) { return name == key; });
     if (mode != modes.end())
     {
@@ -375,6 +375,8 @@ void LiveControls::press(Deck id, const String &name)
             noteManualTrackControl(session, id, d);
             releasePads(id);
             d.mode = requested;
+            if (requested == PadMode::jump && d.trackReady && !d.performanceGrid().bpm100)
+                inform(tr("Falta el BPM. Usa Rejilla o Tap."));
         }
         return;
     }

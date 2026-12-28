@@ -3,6 +3,7 @@
 #include "app/Text.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace dj::ui
 {
@@ -114,7 +115,10 @@ void TrackBrowser::configureControls()
     table.onSelection = [this](int)
     {
         if (!updatingRows)
+        {
+            ++selectionEpoch;
             clearSuggestion();
+        }
         updateFooter();
     };
     table.onBrowse = [this](int delta) { browse(delta); };
@@ -166,6 +170,7 @@ void TrackBrowser::updateFooter()
     validateLoadConfirmation(protectedContent ? juce::File{} : file);
     const auto *track = selectedTrack();
     const auto temporary = source.kind == Origin::temporary;
+    const auto queue = source.kind == Origin::upNext;
     const auto open = docked || expanded();
     const auto direct = expanded();
     const auto total = temporary ? static_cast<int>(visible.size()) : libraryModel.page.total;
@@ -184,8 +189,8 @@ void TrackBrowser::updateFooter()
     const auto countText = marked ? juce::String(marked) + tr(" marc.")
                                   : juce::String{total} + (limited && temporary ? "+" : "");
     heading.setText(sourceCursor ? tr("Elegir origen")
-                    : docked     ? (temporary ? title : tr("Biblioteca")) + " · " + countText
-                                 : title,
+                    : docked ? (temporary || queue ? title : tr("Biblioteca")) + " · " + countText
+                             : title,
                     juce::dontSendNotification);
     heading.setTooltip(temporary && !batchRoot() ? activeFolder.getFullPathName()
                        : source.kind == Origin::folder
@@ -195,16 +200,17 @@ void TrackBrowser::updateFooter()
     const auto busy = temporary ? scanning : libraryModel.searching;
     const auto noRows =
         temporary ? visible.empty() && visibleFolders.empty() : libraryModel.page.rows.empty();
-    const auto emptyText = busy                       ? tr("Buscando pistas…")
-                           : unavailable && temporary ? tr("Carpeta no disponible")
-                           : !temporary && !libraryModel.ready
-                               ? tr("Biblioteca no disponible. Puedes explorar una carpeta.")
-                           : search.getText().isNotEmpty() || (!temporary && !query.genre.empty())
-                               ? tr("Sin coincidencias")
-                           : temporary ? tr("No hay pistas compatibles")
-                           : source.kind == Origin::playlist
-                               ? tr("Lista vacía")
-                               : tr("Añade referencias para preparar tu biblioteca");
+    const auto emptyText =
+        busy                       ? tr("Buscando pistas…")
+        : unavailable && temporary ? tr("Carpeta no disponible")
+        : !temporary && !libraryModel.ready
+            ? tr("Biblioteca no disponible. Puedes explorar una carpeta.")
+        : search.getText().isNotEmpty() || (!temporary && (!query.genre.empty() || query.available))
+            ? tr("Sin coincidencias")
+        : temporary ? tr("No hay pistas compatibles")
+        : queue     ? tr("Cola vacía. En Biblioteca, elige una pista y pulsa Añadir a continuación")
+        : source.kind == Origin::playlist ? tr("Lista vacía")
+                                          : tr("Añade referencias para preparar tu biblioteca");
     empty.setText(emptyText, juce::dontSendNotification);
     const auto progress = folderProgress();
     const auto libraryPriority = recentLibraryNotice();
@@ -219,6 +225,9 @@ void TrackBrowser::updateFooter()
             ? tr("Carpeta parcial. Usa Filtros para elegir archivos adicionales.")
         : docked && !expanded() ? (busy ? tr("Buscando pistas…") : juce::String{})
                                 : tr("⌘ / Ctrl + F para buscar · Flechas para seleccionar");
+    const auto queueFeedback =
+        libraryModel.queueMessage.isNotEmpty() && status == libraryModel.queueMessage;
+    const auto noticeLayoutChanged = std::exchange(wideNotice, queueFeedback) != queueFeedback;
     notice.setText(status, juce::dontSendNotification);
     const auto summary =
         progress.isNotEmpty()
@@ -252,20 +261,21 @@ void TrackBrowser::updateFooter()
     show(empty, open && (noRows || (!docked && busy)));
     const auto preparing = libraryModel.importing || analysisBusy();
     show(manage, direct && (playlist || temporary || preparing));
-    show(options, docked || (open && track != nullptr));
+    show(options, docked || (open && (track || (temporary && file != juce::File{}))));
     const auto canLocate = track && !protectedContent &&
                            track->status != library::Status::available &&
                            track->status != library::Status::pending;
     show(locate, direct && canLocate);
     show(favorite, direct && track && !canLocate);
-    show(up, direct && playlist && track);
-    show(down, direct && playlist && track);
+    show(up, direct && query.playlist != 0 && track);
+    show(down, direct && query.playlist != 0 && track);
     show(append, direct && !canLocate);
     show(previousPage, open && !temporary && total > 100);
     show(nextPage, previousPage.isVisible());
     show(savedSession, open && (!docked || getWidth() >= 1100));
-    const auto moveAllowed = !query.playlistSort && !query.descending && query.text.empty() &&
-                             query.genre.empty() && !query.available;
+    const auto moveAllowed = !libraryModel.queueEditing() && !query.playlistSort &&
+                             !query.descending && query.text.empty() && query.genre.empty() &&
+                             !query.available;
     up.setEnabled(moveAllowed && table.selected() + query.offset > 0);
     down.setEnabled(moveAllowed && table.selected() + query.offset + 1 < total);
     previousPage.setEnabled(!busy && query.offset > 0);
@@ -301,7 +311,7 @@ void TrackBrowser::updateFooter()
                                   : docked  ? tr("Buscar título, artista o álbum")
                                             : tr("Buscar pistas, artistas y más"),
                                   style::kSecondary);
-    if (layoutChanged)
+    if (layoutChanged || noticeLayoutChanged)
         resized();
     updateReanalysis();
 }

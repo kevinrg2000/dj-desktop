@@ -4,6 +4,14 @@ Arrastra una o varias carpetas y canciones a Biblioteca. También puedes elegir 
 
 El pie de Orígenes muestra la búsqueda, el avance y los errores. La tabla muestra BPM, tono y ganancia cuando están disponibles. Las mediciones de una ubicación temporal se conservan mientras navegas por sus subcarpetas. Cambiar de origen o abrir otro grupo reemplaza el trabajo temporal. La importación y el análisis de la biblioteca guardada tienen prioridad. Si falla el catálogo aún puedes explorar y analizar temporalmente.
 
+## La cola A continuación
+
+En una pista guardada, abre el menú con clic derecho o Mayús + F10 y elige **Añadir a continuación**. También puedes entrar por **Acciones → Gestionar pista…** en la biblioteca acoplada. El pie confirma la posición una vez guardada. Si estás en un lote temporal, guarda primero la pista en Biblioteca. Las pistas inaccesibles o protegidas no se pueden añadir.
+
+En **Orígenes → A continuación**, el contador incluye las repeticiones. Para mover una aparición, vuelve al orden manual y quita los filtros y la búsqueda. Usa las flechas de la lista para subirla o bajarla. **Quitar de la cola** actúa solo sobre la aparición elegida, incluso si ya no se encuentra el archivo. Mantienes la canción en Biblioteca, en tus listas y en las otras posiciones de la cola.
+
+Cerrar y abrir la app conserva el orden. Cargar en A o B deja la canción en la cola. La cola nunca inicia una reproducción por sí sola.
+
 ## Marcar y guardar
 
 En la tabla temporal, **⌘ + clic** en Mac o **Ctrl + clic** en Windows alterna una marca. **Mayús + clic** añade un rango, **⌘/Ctrl + A** incluye las filas visibles y **Esc** limpia las marcas. El check indica qué se va a guardar. Las marcas se conservan aunque cambies el orden, entres en otra carpeta del mismo lote o apliques un filtro. El cursor de Browse elige una sola canción para Load.
@@ -102,19 +110,19 @@ Un mapa de pulsos dañado queda pendiente de medición al volver a abrir la bibl
 
 ## Copiar la biblioteca o recuperar una copia
 
-En Mac, el paquete KeyLoop incluye `dj_catalog_copy` al lado de la aplicación. Esta herramienta de Terminal crea un catálogo independiente dentro de **una carpeta que aún no exista**. Elige un destino privado en un disco local compatible con enlaces duros. El respaldo conserva el esquema 9 o 10 del original.
+En Mac, el paquete SaltosCola incluye `dj_catalog_copy` al lado de la aplicación. Esta herramienta de Terminal crea un catálogo independiente dentro de **una carpeta que aún no exista**. Elige un destino privado en un disco local compatible con enlaces duros. El respaldo conserva el esquema 9 o 10 del original.
 
 Para guardar el estado de tu biblioteca, ejecuta el siguiente ejemplo desde la raíz del proyecto. Puedes cambiar el nombre de la carpeta de destino en cada ocasión.
 
 ```sh
 base="$HOME/Library/Application Support/DJ Desktop"
-build/package/KeyLoop/dj_catalog_copy "$base/Library/catalog.sqlite3" "$base/Respaldo 01"
+build/package/SaltosCola/dj_catalog_copy "$base/Library/catalog.sqlite3" "$base/Respaldo 01"
 ```
 
 Para recuperar ese respaldo en una carpeta nueva y comprobarlo sin reemplazar la biblioteca activa, usa el mismo programa con el archivo de la copia como origen.
 
 ```sh
-build/package/KeyLoop/dj_catalog_copy "$base/Respaldo 01/catalog.sqlite3" "$base/Library recuperada"
+build/package/SaltosCola/dj_catalog_copy "$base/Respaldo 01/catalog.sqlite3" "$base/Library recuperada"
 ```
 
 Para recuperar el estado anterior a la actualización, puedes usar el archivo `library.sqlite3` de `catalog.sqlite3.before-v10` como origen. El resultado se llama `catalog.sqlite3`. La herramienta comprueba la estructura, las referencias y la integridad de SQLite. No activa la copia por sí sola. Si decides cambiar de biblioteca, cierra DJ Desktop, conserva la carpeta Library actual completa con otro nombre y solo entonces cambia el nombre de la carpeta recuperada a Library. Al abrir, una base antigua se actualizará al esquema actual.

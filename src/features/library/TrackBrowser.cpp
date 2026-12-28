@@ -103,6 +103,9 @@ void TrackBrowser::rebuildSources()
     const auto &catalog = libraryModel.sources;
     insert({Origin::catalog, 0, {}}, tr("Todas"), juce::String{catalog.total});
     insert({Origin::favorites, 0, {}}, tr("Favoritas"), juce::String{catalog.favorites});
+    if (catalog.upNext.id)
+        insert({Origin::upNext, catalog.upNext.id, {}}, tr("A continuación"),
+               juce::String{catalog.upNext.count});
     insert({Origin::issues, 0, {}}, tr("Por revisar"), juce::String{catalog.issues});
     if (multiple || activeFolder != juce::File{})
         insert({Origin::temporary, 0, activeFolder.getFullPathName().toStdString()},
@@ -133,6 +136,7 @@ void TrackBrowser::searchPage(bool reset)
     table.setSort(query.sort, query.descending, query.playlist != 0 && !query.playlistSort);
     if (reset)
     {
+        ++selectionEpoch;
         query.offset = 0;
         pendingRow = -1;
         movingItem = 0;
