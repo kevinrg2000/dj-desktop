@@ -27,6 +27,10 @@ class Catalog
                  const std::function<bool()> &cancelled = {},
                  const std::function<bool(const Track &)> &available = {})
         -> std::optional<Suggestion>;
+    auto suggestions(const Query &, const SuggestionReference &,
+                     const std::function<bool()> &cancelled = {},
+                     const std::function<bool(const Track &)> &available = {})
+        -> std::optional<std::vector<Suggestion>>;
     auto sources() -> Sources;
     auto find(const std::string &path) -> std::optional<Track>;
     auto analysisCount() -> int;
@@ -51,6 +55,10 @@ class Catalog
     void save(const Memory &);
 
   private:
+    auto rankSuggestions(const Query &, const SuggestionReference &,
+                         const std::function<bool()> &cancelled,
+                         const std::function<bool(const Track &)> &available, std::size_t limit)
+        -> std::optional<std::vector<Suggestion>>;
     static constexpr const char *kTrackColumns =
         "t.id,t.revision,t.path,t.identity,t.title,t.artist,t.album,t.genre,t.size,t.modified,"
         "t.seconds,t.rate,CASE WHEN t.protected_content=1 THEN 6 ELSE t.status END,t.favorite,"

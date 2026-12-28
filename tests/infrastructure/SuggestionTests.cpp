@@ -5,6 +5,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <iostream>
 #include <limits>
 #include <string>
 
@@ -209,6 +211,13 @@ TEST_CASE("Suggestion searches every page and retains the first eligible playlis
     REQUIRE(inList);
     CHECK(inList->track.item == first->item);
     CHECK(inList->track.id == winner->id);
+    const auto alternatives = catalog.suggestions(query, fromDecks);
+    REQUIRE(alternatives);
+    REQUIRE(alternatives->size() == 3);
+    CHECK(alternatives->front().track.item == inList->track.item);
+    CHECK(!sameTrack(alternatives->at(0).track, alternatives->at(1).track));
+    CHECK(!sameTrack(alternatives->at(0).track, alternatives->at(2).track));
+    CHECK(!sameTrack(alternatives->at(1).track, alternatives->at(2).track));
     query.descending = true;
     const auto reversed = catalog.suggest(query, fromDecks);
     REQUIRE(reversed);
@@ -219,6 +228,10 @@ TEST_CASE("Suggestion searches every page and retains the first eligible playlis
     const auto favorite = catalog.suggest(query, fromDecks);
     REQUIRE(favorite);
     CHECK(favorite->track.item == reversed->track.item);
+    const auto reversedAlternatives = catalog.suggestions(query, fromDecks);
+    REQUIRE(reversedAlternatives);
+    REQUIRE(reversedAlternatives->size() == 1);
+    CHECK(reversedAlternatives->front().track.item == reversed->track.item);
     query.text = "Unmatched";
     CHECK(!catalog.suggest(query, fromDecks));
 
@@ -227,6 +240,116 @@ TEST_CASE("Suggestion searches every page and retains the first eligible playlis
     int checks{};
     CHECK(!catalog.suggest(query, fromDecks, [&] { return ++checks >= 120; }));
     CHECK(checks == 120);
+}
+TEST_CASE("Alternatives validate only competitive candidates and discard partial results",
+          "[suggestion]")
+{
+    LocalSuggestions local;
+    Catalog catalog(local.folder / "catalog.sqlite");
+    std::vector<Track> rows;
+    const std::array tempos{102., 101., 101.5, 103., 100., 100.5, 99.};
+    for (std::size_t index = 0; index < tempos.size(); ++index)
+    {
+        auto track = row(local.child(std::to_string(index) + ".wav"), tempos[index], 0);
+        track.identity = "identity-" + std::to_string(index);
+        rows.push_back(std::move(track));
+    }
+    REQUIRE(catalog.add(rows) == static_cast<int>(rows.size()));
+    std::vector<Id> ids;
+    for (const auto &track : rows)
+    {
+        const auto saved = catalog.find(track.path);
+        REQUIRE(saved);
+        catalog.saveAnalysis(*saved, *track.analysis);
+        ids.push_back(saved->id);
+    }
+    std::vector<Id> checked;
+    Query query;
+    query.sort = Sort::title;
+    const auto result = catalog.suggestions(query, {100., 0}, {},
+                                            [&](const Track &track)
+                                            {
+                                                checked.push_back(track.id);
+                                                return track.id != ids[5];
+                                            });
+    REQUIRE(result);
+    REQUIRE(result->size() == 3);
+    CHECK(result->at(0).track.id == ids[4]);
+    CHECK(result->at(1).track.id == ids[1]);
+    CHECK(result->at(2).track.id == ids[6]);
+    CHECK((checked == std::vector{ids[0], ids[1], ids[2], ids[4], ids[5], ids[6]}));
+
+    bool cancel{};
+    const auto interrupted = catalog.suggestions(
+        query, {100., 0}, [&] { return cancel; },
+        [&](const Track &track)
+        {
+            cancel = track.id == ids[4];
+            return true;
+        });
+    CHECK(!interrupted.has_value());
+
+    query.text = "unmatched";
+    const auto empty = catalog.suggestions(query, {100., 0});
+    REQUIRE(empty);
+    CHECK(empty->empty());
+}
+
+TEST_CASE("Alternatives distinguish an invalid catalog from an empty catalog", "[suggestion]")
+{
+    LocalSuggestions local;
+    const auto database = local.folder / "catalog.sqlite";
+    {
+        std::ofstream corrupted(database, std::ios::binary);
+        REQUIRE(corrupted.is_open());
+        corrupted << "not a catalog";
+    }
+    CHECK_THROWS(Catalog(database));
+}
+
+TEST_CASE("Rank alternatives over 10000 synthetic references", "[.suggestion-scale]")
+{
+    LocalSuggestions local;
+    Catalog catalog(":memory:");
+    constexpr int kCount = 10000, kBatch = 1000;
+    for (int offset = 0; offset < kCount; offset += kBatch)
+    {
+        std::vector<Track> items;
+        items.reserve(kBatch);
+        for (int index = offset; index < offset + kBatch; ++index)
+        {
+            auto candidate = row(local.child(std::to_string(index) + ".wav"),
+                                 index >= kCount - 3 ? 100. : 120., 0);
+            candidate.identity = "track-" + std::to_string(index);
+            items.push_back(std::move(candidate));
+        }
+        REQUIRE(catalog.add(items) == kBatch);
+        for (const auto &track : items)
+        {
+            const auto saved = catalog.find(track.path);
+            REQUIRE(saved);
+            catalog.saveAnalysis(*saved, *track.analysis);
+        }
+    }
+    int validations{};
+    Query query;
+    query.sort = Sort::title;
+    const auto start = std::chrono::steady_clock::now();
+    const auto result = catalog.suggestions(query, {100., 0}, {},
+                                            [&](const Track &)
+                                            {
+                                                ++validations;
+                                                return true;
+                                            });
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    std::cout << "suggestions,10000," << validations << ","
+              << std::chrono::duration<double, std::milli>(elapsed).count() << " ms\n";
+    REQUIRE(result);
+    REQUIRE(result->size() == 3);
+    CHECK(result->at(0).track.path == local.child("9997.wav"));
+    CHECK(result->at(1).track.path == local.child("9998.wav"));
+    CHECK(result->at(2).track.path == local.child("9999.wav"));
+    CHECK(validations == 6);
 }
 } // namespace
 } // namespace dj::library
