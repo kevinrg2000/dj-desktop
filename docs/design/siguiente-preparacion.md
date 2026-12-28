@@ -1,6 +1,6 @@
 # Preparar una transición
 
-Propuesta conjunta para Kevin, pendiente de aprobación visual. Continúa el [benchmark de Mac](../BENCHMARK.md) después de las [tres vistas de los decks](vistas-decks.html). La idea es poder ver dónde cambia una pista, marcar la entrada y la salida y elegir qué canción poner después. Todas las acciones se hacen en la cabina actual, con el mismo mezclador central.
+Kevin aprobó el diseño conjunto de las cuatro mejoras para Mac el 27 de diciembre de 2026. La integración está pendiente. Continúa el [benchmark de Mac](../BENCHMARK.md) después de las [tres vistas de los decks](vistas-decks.html). La idea es poder ver dónde cambia una pista, marcar la entrada y la salida y elegir qué canción poner después. Todas las acciones se hacen en la cabina actual, con el mismo mezclador central.
 
 ## Una pasada por la cabina
 
