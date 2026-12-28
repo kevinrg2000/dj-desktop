@@ -36,7 +36,7 @@ En la cabina, elige **Sampler** en el deck de destino. Mantén el pad pulsado pa
 1. Carga una pista autorizada en A o B. Reproduce el deck y abre **Compases**. Puedes controlar la reproducción desde el propio panel.
 2. Pulsa **Nuevo proyecto…** e introduce el nombre y el BPM. El tempo queda fijo al crear el proyecto. Se admiten de 60 a 200 BPM, con hasta dos decimales, en 4/4. El proyecto inicial usa 120 BPM.
 3. Elige **Deck A**, **Deck B** o **Máster** como fuente. Selecciona 1, 2, 4 u 8 compases. Máster incluye la mezcla de salida y excluye la preescucha PFL. La captura requiere una salida activa a 44,1 o 48 kHz.
-4. Mientras suena la fuente, pulsa **Marcar 1** en el primer tiempo del compás. Pulsa **Grabar desde el próximo 1**. La captura empieza en el siguiente primer tiempo calculado desde la marca y se guarda al terminar. **Cancelar captura** descarta la toma en curso.
+4. Mientras suena la fuente, pulsa **Marcar 1** en el primer tiempo del compás. Pulsa **Grabar desde el próximo 1**. La captura empieza en el siguiente primer tiempo calculado desde la marca y se guarda al terminar. **Cancelar captura** descarta una toma mientras espera o graba. Si el motor ya terminó de grabar, la toma se guarda en el Banco aunque la pantalla aún muestre el botón de cancelar.
 
 Si cambia la fuente o se interrumpe la salida, la captura puede cancelarse. Comprueba la fuente y vuelve a marcar antes de intentarlo de nuevo. La marca es manual y el BPM debe coincidir con la fuente para mantener la cuadrícula alineada.
 

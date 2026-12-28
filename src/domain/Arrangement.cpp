@@ -30,27 +30,6 @@ auto validPrefix(unsigned char lead, unsigned char second) -> bool
     }
 }
 
-auto validName(std::string_view name) -> bool
-{
-    if (name.empty() || name.size() > 120)
-        return false;
-    for (std::size_t i = 0; i < name.size();)
-    {
-        const auto lead = static_cast<unsigned char>(name[i++]);
-        if (lead < 0x20 || lead == 0x7f)
-            return false;
-        if (lead < 0x80)
-            continue;
-        const std::size_t count = lead < 0xe0 ? 1 : lead < 0xf0 ? 2 : 3;
-        if (count > name.size() - i || !validPrefix(lead, static_cast<unsigned char>(name[i])))
-            return false;
-        for (std::size_t j = 0; j < count; ++j)
-            if ((static_cast<unsigned char>(name[i++]) & 0xc0) != 0x80)
-                return false;
-    }
-    return true;
-}
-
 auto validClip(const Clip &clip, int bpm100) -> bool
 {
     if (!validId(clip.id) || !validName(clip.name) || clip.source < 0 || clip.source > 3)
@@ -125,6 +104,27 @@ auto validPattern(const std::vector<Clip> &clips, int id, std::string_view title
                                { return inBounds(clips, bars, part) && occupy(occupied, part); });
 }
 } // namespace
+
+auto validName(std::string_view name) -> bool
+{
+    if (name.empty() || name.size() > 120)
+        return false;
+    for (std::size_t i = 0; i < name.size();)
+    {
+        const auto lead = static_cast<unsigned char>(name[i++]);
+        if (lead < 0x20 || lead == 0x7f)
+            return false;
+        if (lead < 0x80)
+            continue;
+        const std::size_t count = lead < 0xe0 ? 1 : lead < 0xf0 ? 2 : 3;
+        if (count > name.size() - i || !validPrefix(lead, static_cast<unsigned char>(name[i])))
+            return false;
+        for (std::size_t j = 0; j < count; ++j)
+            if ((static_cast<unsigned char>(name[i++]) & 0xc0) != 0x80)
+                return false;
+    }
+    return true;
+}
 
 auto validId(std::string_view id) -> bool
 {

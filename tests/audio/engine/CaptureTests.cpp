@@ -322,4 +322,52 @@ TEST_CASE("Repeated control cancellation and rearming coexist with a single rend
     audio.join();
     CHECK(safe);
 }
+
+TEST_CASE("Cancellation against the last frame yields one complete take or none", "[capture]")
+{
+    detail::Capture capture;
+    capture.configure(48000, 0);
+    Snapshot snapshot;
+    snapshot.decks[1].state = State::playing;
+    constexpr auto kLength = 57600;
+    constexpr auto kPasses = 32;
+    std::barrier boundary(2);
+    std::thread audio(
+        [&]
+        {
+            for (int pass = 0; pass < kPasses; ++pass)
+            {
+                boundary.arrive_and_wait();
+                if (capture.begin(kLength, kLength))
+                {
+                    for (int i = 0; i < kLength; ++i)
+                        capture.write(i, {}, {.25F, -.5F}, {});
+                    capture.validate(snapshot.decks[0], snapshot.decks[1]);
+                }
+                boundary.arrive_and_wait();
+                capture.finish();
+                boundary.arrive_and_wait();
+            }
+        });
+    bool valid = true;
+    for (int pass = 0; pass < kPasses; ++pass)
+    {
+        valid = capture.arm({CaptureSource::b, 0, 20000, 1}, snapshot) && valid;
+        boundary.arrive_and_wait();
+        boundary.arrive_and_wait();
+        capture.cancel();
+        boundary.arrive_and_wait();
+        const auto state = capture.status(2 * kLength).state;
+        const auto take = capture.take();
+        if (take)
+            valid = valid && state == CaptureState::complete && take->left.size() == kLength &&
+                    take->right.size() == kLength && take->left.front() == .25F &&
+                    take->right.back() == -.5F;
+        else
+            valid = valid && state == CaptureState::cancelled;
+        valid = !capture.take() && valid;
+    }
+    audio.join();
+    CHECK(valid);
+}
 } // namespace dj::audio

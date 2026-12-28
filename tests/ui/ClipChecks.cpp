@@ -127,6 +127,127 @@ void checkHalfProgress(ui::ClipPanel &editor)
               image.getPixelAt(image.getWidth() * 52 / 100, centre) == empty,
           "capture bar matches sample clock at halfway without timer delays");
 }
+void startCaptureSource(Setup &s, const juce::File &input)
+{
+    check(s.session.load(Deck::a, input) != 0, "load source for capture completion checks");
+    s.settle();
+    s.session.play(Deck::a);
+    s.tick();
+}
+void captureThroughFinalBlock(Setup &s, bool stopBeforeFinalBlock = false)
+{
+    const auto range = s.studio.status();
+    check(range.state == audio::CaptureState::waiting && range.end > range.start,
+          "capture has a bounded window before rendering");
+    const auto limit = range.end - (stopBeforeFinalBlock ? 128U : 0U);
+    for (auto clock = range.clock; clock < limit; clock += 128)
+        renderSilentBlock(s.hardware);
+    check(s.studio.status().state == (stopBeforeFinalBlock ? audio::CaptureState::recording
+                                                           : audio::CaptureState::complete),
+          "engine reaches capture boundary without a studio update");
+}
+void checkCancelledCaptures(Setup &s)
+{
+    using enum audio::CaptureState;
+    auto &store = s.studio;
+    store.mark(0);
+    store.arm(0, 1, "Antes del final");
+    captureThroughFinalBlock(s, true);
+    store.cancel();
+    store.cancel();
+    s.settle();
+    check(store.project().clips.empty() && store.status().state == idle,
+          "repeated cancellation before the final block discards the take once");
+}
+void checkInterruptedCapture(const std::filesystem::path &path, const juce::File &input)
+{
+    using enum audio::CaptureState;
+    Setup s(path);
+    startCaptureSource(s, input);
+    auto &store = s.studio;
+    store.mark(0);
+    store.arm(0, 1, "Salida interrumpida");
+    check(store.status().state == waiting, "arm capture before interrupting the route");
+    s.hardware.callback->audioDeviceStopped();
+    store.update(s.session.poll());
+    check(!store.busy() && store.status().state == idle && store.project().clips.empty(),
+          "interrupted route cleans up the take without saving it");
+}
+void checkRecreatedStudio(const std::filesystem::path &path, const juce::File &input)
+{
+    using enum audio::CaptureState;
+    auto backend = std::make_unique<audio::test::TestBackend>();
+    const auto &hw = backend->hw;
+    app::Session session(std::move(backend));
+    check(session.load(Deck::a, input) != 0, "load source for same-session recreation");
+    waitFor(
+        &hw, session,
+        [](const auto &v) { return !v.tracks[0].loading && !v.engine.decks[0].commandPending; },
+        "confirm source before closing studio");
+    session.play(Deck::a);
+    for (int pass = 0; pass < 3; ++pass)
+    {
+        if (pass == 1)
+            renderSilentBlock(hw);
+        app::ClipStudio studio(session, path);
+        waitFor(
+            &hw, session,
+            [&](const auto &v)
+            {
+                studio.update(v);
+                return studio.ready() && !studio.busy();
+            },
+            "open studio on retained session");
+        check(studio.status().state == idle && studio.project().clips.empty(),
+              "retained session clears abandoned cancellation without rearming");
+        studio.mark(0);
+        studio.arm(0, 1);
+        check(studio.status().state == waiting, "explicit arm after reopening studio");
+    }
+}
+void checkCaptureCompletion(const std::filesystem::path &path, const juce::File &input)
+{
+    const auto unicode = juce::String::fromUTF8("á");
+    const auto maxName = juce::String::repeatedString(unicode, 60);
+    {
+        Setup s(path);
+        startCaptureSource(s, input);
+        checkCancelledCaptures(s);
+        auto &store = s.studio;
+        store.mark(0);
+        for (const auto &invalid : {juce::String("Dos\nlineas"), maxName + unicode})
+        {
+            store.arm(0, 1, invalid);
+            check(!store.busy() && store.status().state == audio::CaptureState::idle,
+                  "invalid names are rejected before arming capture");
+        }
+        store.arm(0, 1, maxName);
+        captureThroughFinalBlock(s);
+        const auto previous = store.notice();
+        store.cancel();
+        store.cancel();
+        check(store.notice() == previous, "late cancellation does not show a cancellation notice");
+        s.settle();
+        check(store.project().clips.size() == 1 &&
+                  store.project().clips.front().name == maxName.toStdString(),
+              "late cancellation preserves the completed take with its Unicode name once");
+    }
+    {
+        Setup s(path);
+        check(s.studio.project().clips.size() == 1 && s.studio.wave(0),
+              "late cancellation preserves take across reopen");
+        startCaptureSource(s, input);
+        s.studio.mark(0);
+        s.studio.arm(0, 1, "Antes de cerrar");
+        captureThroughFinalBlock(s);
+    }
+    Setup reopened(path);
+    check(reopened.studio.project().clips.size() == 2 &&
+              reopened.studio.project().clips.back().name == "Antes de cerrar" &&
+              reopened.studio.wave(1) &&
+              reopened.studio.status().state == audio::CaptureState::idle,
+          "close before studio update preserves completed take and reopen stays idle");
+}
 void record(Setup &s, const juce::File &input)
 {
     auto &store = s.studio;
@@ -1062,6 +1183,10 @@ void checkClips()
     const auto base = std::filesystem::path(sandbox.dir.getFullPathName().toStdString());
     const auto path = base / "Compases";
     SilentFile silence(sandbox.dir, "Source", 44100, 16);
+    checkCaptureCompletion(base / "CaptureCompletion", silence.file);
+    checkInterruptedCapture(base / "InterruptedCapture", silence.file);
+    checkRecreatedStudio(base / "Recreated", silence.file);
+    std::cout << "PASS: Compases capture completion, cancellation, names and teardown" << std::endl;
     {
         Setup s(path);
         record(s, silence.file);

@@ -58,6 +58,7 @@ struct BarRange
     int first{}, last{};
 };
 auto validId(std::string_view) -> bool;
+auto validName(std::string_view) -> bool;
 auto valid(const Project &) -> bool;
 auto switchPattern(Project &, int id) -> bool;
 // A missing pattern has id == -1.

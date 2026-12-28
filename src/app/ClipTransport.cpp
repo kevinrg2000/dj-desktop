@@ -70,9 +70,15 @@ void ClipStudio::arm(int source, int bars, juce::String name)
     name = name.trim();
     if (name.isEmpty())
         name = tr("Toma ") + juce::String(static_cast<int>(project().clips.size()) + 1);
-    if (project().clips.size() >= 256 || name.getNumBytesAsUTF8() > 120)
+    if (project().clips.size() >= clips::kMaxBankSize)
     {
-        impl->say(tr("Usa un nombre más corto o inicia otro proyecto si ya tienes 256 tomas."));
+        impl->say(tr("Banco lleno. Crea otro proyecto."));
+        return;
+    }
+    auto title = name.toStdString();
+    if (!clips::validName(title))
+    {
+        impl->say(tr("Usa un nombre corto y sin caracteres de control."));
         return;
     }
     const auto at = impl->anchors[static_cast<std::size_t>(source)]->clock;
@@ -82,15 +88,18 @@ void ClipStudio::arm(int source, int bars, juce::String name)
         impl->say(tr("No se pudo armar. Comprueba la fuente, la salida y la duración."));
         return;
     }
-    impl->recording = Impl::Recording{source, bars, name.toStdString()};
+    impl->recording = Impl::Recording{source, bars, std::move(title)};
     impl->cancelling = false;
     impl->say(tr("Mantén la fuente en marcha hasta terminar la toma."));
 }
 void ClipStudio::cancel()
 {
-    if (!impl->recording)
+    if (!impl->recording || impl->cancelling)
         return;
     impl->session.cancelCapture();
+    const auto state = status().state;
+    if (state == CaptureState::complete || state == CaptureState::failed)
+        return;
     impl->cancelling = true;
     impl->say(tr("Cancelando toma…"));
 }
@@ -102,7 +111,7 @@ void ClipStudio::Impl::finishCapture()
     const auto take = std::move(*recording);
     recording.reset();
     auto pcm = session.takeCapture();
-    if (!pcm || cancelling)
+    if (!pcm)
     {
         say(cancelling ? tr("Toma cancelada.")
                        : tr("Se interrumpió la captura. Revisa la fuente y la salida."));

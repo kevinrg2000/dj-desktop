@@ -59,9 +59,10 @@ ClipStudio::~ClipStudio()
     cancelSamplerRender();
     if (impl->recording)
     {
+        // Resolve the race with the last block before collecting its decision.
+        // A completed take remains available even if the UI never polled it.
+        impl->session.cancelCapture();
         impl->finishCapture();
-        if (impl->recording)
-            impl->session.cancelCapture();
     }
     // The worker owns copies of its inputs. Its future joins before destruction.
 }
@@ -208,6 +209,14 @@ void ClipStudio::update(const ViewState &view)
         impl->accept(impl->worker.get());
     if (impl->recording)
         impl->finishCapture();
+    else
+    {
+        // The previous studio may have closed before the audio thread acknowledged
+        // its cancellation. Release only an aborted slot, never a completed take.
+        const auto state = status().state;
+        if (state == audio::CaptureState::cancelled || state == audio::CaptureState::failed)
+            (void)impl->session.takeCapture();
+    }
     if (impl->generation)
         impl->acknowledge(view);
     for (int i = 0; i < 3; ++i)
