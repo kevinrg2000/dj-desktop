@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-DESTINATION = ROOT / "build/package/KeyLoop/DJ-Desktop-source.zip"
+DESTINATION = ROOT / "build/package/SaltosCola/DJ-Desktop-source.zip"
 FILES = (
     "AGENTS.md", "README.md", ".clang-format", ".clang-tidy", ".editorconfig", ".gitignore",
     "CMakeLists.txt", "CMakePresets.json", "cmake/Desktop.cmake", "cmake/SQLite.cmake",
@@ -14,7 +14,7 @@ FILES = (
     "docs/PLAN_MIXTRACK_RESPUESTA.md", "docs/PLAN_NAVEGACION.md", "docs/AUDITORIA_AUDIO.md",
     "docs/PLAN_PREPARACION.md", "docs/PLAN_REANALISIS.md", "docs/PLAN_METRO.md", "docs/PLAN_AUDIFONOS_USB.md", "docs/PLAN_SALIDA_GUARDADA.md", "docs/design/decks-usb.html",
     "docs/PLAN_ZOOM_ONDA.md", "docs/PLAN_LINEAS_COMPAS.md", "docs/design/lineas-compas.html", "docs/PLAN_INERCIA.md", "docs/PLAN_EQ.md", "docs/design/analisis-carpeta.md",
-    "docs/BENCHMARK.md", "docs/PLAN_SALTOS_COLA.md", "docs/design/saltos-cola.md", "docs/PLAN_RESPALDO.md", "docs/PLAN_ANALISIS.md",
+    "docs/BENCHMARK.md", "docs/PLAN_SALTOS_COLA.md", "docs/design/saltos-cola.md", "docs/design/siguiente-cabina.md", "docs/PLAN_RESPALDO.md", "docs/PLAN_ANALISIS.md",
     "docs/PLAN_REJILLA.md", "docs/REJILLA.md", "docs/design/beatgrid.html",
     "docs/PLAN_TEMPO.md", "docs/GRABACION_MASTER.md", "docs/PLAN_GRABACION_MASTER.md", "docs/design/grabacion-master.html",
     "docs/BIBLIOTECA.md", "docs/COMPASES.md", "docs/PLAN_COMPASES.md", "docs/PLAN_ESTUDIO_COMPASES.md", "docs/design/estudio-compases.html", "docs/design/compases.html", "docs/design/compases-crear.html",

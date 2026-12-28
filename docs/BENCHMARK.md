@@ -10,16 +10,16 @@ Esta actualización del 27 de diciembre de 2026 contrasta el código y las prueb
 | Sync y fase | Sync puntual con pulsos medidos y ajuste al tempo más cercano a mitad, igual o doble | Seguimiento continuo y control de deriva |
 | Hot Cues y loops | Ocho marcas y un loop guardado por pista. Auto Loop respeta los pulsos medidos y el punto de entrada | Varios loops nombrados |
 | Rejilla y primer golpe | Pulsos de tempo variable, rejilla manual y recuperación de mapas dañados | Correcciones por secciones y referencia musical anotada |
-| Próxima canción | Una sugerencia por BPM y tonalidad dentro del filtro | Ordenar varias alternativas y valorar energía |
+| Próxima canción | El botón elige una pista por BPM y tonalidad dentro del filtro. El catálogo ya clasifica tres distintas en pruebas | [Recorrer las alternativas](design/siguiente-cabina.md) y valorar energía |
 | Grabar por compases | Captura con inicio manual en A, B o máster | Capturar a partir del siguiente «1» confirmado |
 | Montar y escuchar | Cuatro carriles, edición, PFL, secuencia, WAV y envío en pausa | Verificar desconexión y ausencia de fugas con dispositivos reales |
 | Ondas | Selección de decks y canales, zoom, pulso, compás, cues y loop activo | Color por bandas y loop guardado inactivo |
-| Pads y saltos | Ocho pads por modo. Motor de Beat Jump probado, pendiente el selector | Validar acceso a saltos y añadir Roll |
+| Pads y saltos | Beat Jump en los ocho pads de cada deck, con saltos de ±1, 2, 4 y 8 tiempos | [Roll momentáneo](design/siguiente-cabina.md) |
 | Mezcla armónica | Tonalidad, sugerencias y [bloqueo de tono con protección de golpes aislados](#medición-de-key-lock) | Comprobar la calidad percibida y evaluar la transposición |
 | Sampler | Ocho pads por deck mientras se mantienen pulsados | Bancos persistentes, nivel por muestra y tomas de Compases |
 | Efectos | Selección de efecto, duración y Wet/Dry | Encadenamiento y memorias. Escucha de Echo y Reverb |
 | Crossfader | Mezcla y cortes momentáneos por pads | Curvas configurables |
-| Cola e historial | Persistencia y reordenación de cola probadas en SQLite, acceso visual pendiente | Integración en Biblioteca e historial de sesión |
+| Cola e historial | [A continuación](BIBLIOTECA.md#la-cola-a-continuación) permite preparar, repetir, mover y quitar canciones en Biblioteca | Historial de sesión |
 | Automix | Pendiente | Transición manualmente interrumpible y sin arranque involuntario |
 | Listas inteligentes | Listas manuales, favoritas, orden y búsqueda | Guardar condiciones dinámicas |
 | Stems | Pendiente | Evaluar calidad, coste y licencia sin descargar modelos |
@@ -109,10 +109,32 @@ Se comparó el motor con la versión Ataques. El detector busca dentro de la reg
 
 Estos valores se refieren a impulsos digitales en memoria. La transición de salida y la detección dentro del loop se comprobaron por separado. Una señal densa, los efectos y las variaciones de interpretación musical requieren otras referencias.
 
-### Cambios rápidos de velocidad
+### Cambios rápidos de velocidad en KeyLoop
 
 Durante una rampa, si ambos lectores coinciden y hay al menos 10 ms de margen antes de un ataque aislado, Key actualiza el instante previsto mediante un fundido de unos 2 ms. Deja los últimos 8 ms para reproducir el ataque. Esta corrección se aplica fuera de loops. La referencia de error es el momento en el que la posición real del transporte cruza la muestra del ataque.
 
 - El barrido de QA de 15.360 rampas mantuvo una respuesta por impulso a 32, 44,1 y 48 kHz en ambos sentidos, con error máximo de 3,064 ms. Los 640 casos de salida del motor completo llegaron a 2,526 ms.
-- Los pares durante rampas son una comprobación adicional. Se conservaron ambos golpes y su orden. En la matriz independiente, 8 de 17.280 casos superaron 4 ms de error y llegaron a 4,168 ms. En otra matriz con tasas mixtas, 60 de 20.160 superaron 4 ms, con máximo de 4,644 ms al pasar de 1× a 0,84× con dos ataques separados por 5 u 8 ms. Queda pendiente afinar el tiempo del segundo golpe en esas condiciones.
+- Los pares durante rampas son una comprobación adicional. Se conservaron ambos golpes y su orden. En la matriz independiente, 8 de 17.280 casos superaron 4 ms de error y llegaron a 4,168 ms. En otra matriz con tasas mixtas, 60 de 20.160 superaron 4 ms, con máximo de 4,644 ms al pasar de 1× a 0,84× con dos ataques separados por 5 u 8 ms. Estas cifras corresponden a la revisión anterior a SaltosCola.
 - Las pruebas no acreditan una mejora perceptiva sobre música. Quedan pendientes la escucha comparativa, la auditoría de sonido especializada y el hardware físico.
+
+### Segundo ataque durante el cambio de tempo
+
+Sobre `4aac569`, comprobar los dos ataques del mismo grupo frente al instante en el que el transporte cruza cada posición del archivo. Repetir los 17.280 pares del ensayo de QA y los 20.160 de tasas mixtas, con separaciones de 2, 5 y 8 ms en rampas fuera de loop. Objetivo de una respuesta por ataque, mismo orden y polaridad y un error máximo de 4 ms por golpe. Mantener los ensayos de ataques aislados, silencios, loops, firmas sostenidas, memoria acotada y el presupuesto de render. El cambio se limita a la lectura de Key, sin modificar el transporte ni la interfaz. Si alguna variante empeora la reproducción, conservar la implementación previa.
+
+### Resultados en SaltosCola
+
+En una rampa fuera de loop, al salir de la velocidad normal, el motor puede completar un fundido inicial en 2 ms. Una corrección posterior emplea 1 ms. La ventana protegida antes del ataque dura 8 ms cuando hay señal previa relevante y 4 ms si esa señal está más de 40 dB por debajo del pico. Se aprovecha la exploración que ya hacía el procesador. El reloj, la duración de los loops y la selección de tempo siguen igual.
+
+| Prueba numérica en memoria | Casos | Mayor error temporal |
+|---|---:|---:|
+| Ataque aislado en rampa | 15.360 | 1,467 ms |
+| Dos ataques y distintas amplitudes | 17.280 | 2,256 ms |
+| Pares a tasas de entrada y salida distintas | 20.160 | 2,639 ms |
+| Pares con posición inicial fraccionaria | 46.080 | 2,907 ms |
+| Pares con ataques previos débiles | 20.736 | 2,832 ms |
+
+El límite era 4 ms. Pasaron los 119.616 casos sin pérdidas ni duplicaciones. La prueba fraccionaria detectó 1.568 casos fuera de margen en la versión anterior, 68 en la primera corrección y cero tras el ajuste. Estas medidas corresponden al posicionamiento de muestras en pruebas offline. La escucha comparativa y la latencia física siguen pendientes.
+
+### Uso y comprobación de la biblioteca
+
+[Beat Jump y A continuación](USO.md#preparar-la-cola) se integraron en `b7d1925`. El ensayo de cabina comprueba las ocho distancias firmadas por deck, la restauración de la cola, dos apariciones de una misma pista, el cambio de página y la carga explícita de una pista en pausa. La prueba aislada de la siguiente tarea usa `build/release/dj_tests '[.suggestion-scale]'` para clasificar 10.000 referencias sintéticas y comprobar las tres candidatas. El recorrido entre ellas en la cabina queda pendiente.
