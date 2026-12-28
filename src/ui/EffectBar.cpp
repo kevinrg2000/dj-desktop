@@ -2,17 +2,42 @@
 #include "app/Text.h"
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace dj::ui
 {
 namespace
 {
+constexpr std::array kEffectIds{"hpf", "lpf", "flanger", "echo", "reverb", "phaser"};
+constexpr std::array kEffectNames{"HPF", "LPF", "Flanger", "Echo", "Reverb", "Phaser"};
+constexpr std::array kLayoutIds{"deck-layout-basic", "deck-layout-pads", "deck-layout-full"};
+constexpr std::array kLayoutNames{"Básica", "Pads + FX", "Completa"};
+constexpr std::array kLayouts{app::DeckLayout::basic, app::DeckLayout::pads, app::DeckLayout::full};
+
 void tint(juce::TextButton &button, juce::Colour colour)
 {
     button.setColour(juce::TextButton::buttonOnColourId, colour);
     button.setColour(juce::TextButton::textColourOnId, style::kWell);
     button.setColour(juce::TextButton::buttonColourId, style::kPanel);
     button.setColour(juce::TextButton::textColourOffId, style::kText);
+}
+void configureChoice(juce::ComboBox &box, const juce::String &id, const juce::String &title)
+{
+    box.setComponentID(id);
+    box.setTitle(title);
+    box.setTooltip(title);
+    box.setColour(juce::ComboBox::backgroundColourId, style::kPanel);
+}
+
+auto beatsIndex(float beats) -> int { return juce::roundToInt(std::log2(beats)) + 4; }
+
+void showChoice(juce::ComboBox &box, int &shown, int current)
+{
+    // JUCE exposes the selection before dispatching onChange. Preserve a pending user edit.
+    if (box.getSelectedId() != shown || current == shown)
+        return;
+    shown = current;
+    box.setSelectedId(current, juce::dontSendNotification);
 }
 } // namespace
 
@@ -36,8 +61,14 @@ auto EffectBar::HoldButton::keyStateChanged(bool down) -> bool
 
 void EffectBar::HoldButton::focusLost(FocusChangeType cause)
 {
-    setKeyboardHeld(false);
+    release();
     juce::TextButton::focusLost(cause);
+}
+
+void EffectBar::HoldButton::release()
+{
+    setKeyboardHeld(false);
+    setState(juce::Button::buttonNormal);
 }
 
 void EffectBar::HoldButton::setKeyboardHeld(bool enabled)
@@ -51,149 +82,269 @@ void EffectBar::HoldButton::setKeyboardHeld(bool enabled)
 
 EffectBar::EffectBar(app::LiveControls &controller) : live(controller)
 {
-    setTitle(tr("Efectos"));
+    setTitle(tr("Efectos y vista de los decks"));
     setFocusContainerType(FocusContainerType::focusContainer);
-    eq.setComponentID("eq-mode");
-    eq.setTitle(tr("Modo de ecualización global"));
+    configureEq();
+    configureViews();
+    for (std::size_t i = 0; i < decks.size(); ++i)
+        configureDeck(i);
+    setLayout(selected);
+    show();
+}
+
+EffectBar::~EffectBar()
+{
+    for (auto &deck : decks)
+    {
+        deck.hold.release();
+        deck.hold.onStateChange = {};
+    }
+}
+
+void EffectBar::configureEq()
+{
+    configureChoice(eq, "eq-mode", tr("Modo de ecualización global"));
     eq.setTooltip(tr("EQ Clásico conserva el ajuste manual. EQ Adaptativo añade los recortes del "
                      "análisis de cada pista."));
-    eq.setColour(juce::ComboBox::backgroundColourId, style::kPanel);
-    eq.setExplicitFocusOrder(1);
+    eq.setExplicitFocusOrder(9);
     eq.addItem(tr("EQ Clásico"), 1);
     eq.addItem(tr("EQ Adaptativo"), 2);
     shownAdaptive = live.adaptiveEq();
     eq.setSelectedId(shownAdaptive ? 2 : 1, juce::dontSendNotification);
     eq.onChange = [this]
     {
-        if (const auto selected = eq.getSelectedId(); selected == 1 || selected == 2)
-            live.setAdaptiveEq(selected == 2);
+        if (const auto choice = eq.getSelectedId(); choice == 1 || choice == 2)
+            live.setAdaptiveEq(choice == 2);
     };
     addAndMakeVisible(eq);
-    style::describeLabel(section, style::font(12.F), style::kSecondary,
-                         juce::Justification::centred);
-    style::describeLabel(wetLabel, style::font(12.F), style::kText,
-                         juce::Justification::centredRight);
-    section.setText("FX", juce::dontSendNotification);
-    wetLabel.setText(tr("Wet/Dry"), juce::dontSendNotification);
-    section.setAccessible(false);
-    wetLabel.setAccessible(false);
-    addAndMakeVisible(section);
-    addAndMakeVisible(wetLabel);
-    constexpr std::array ids{"hpf", "lpf", "flanger", "echo", "reverb", "phaser"};
-    constexpr std::array names{"HPF", "LPF", "Flanger", "Echo", "Reverb", "Phaser"};
-    for (std::size_t i = 0; i < choices.size(); ++i)
+}
+
+void EffectBar::configureViews()
+{
+    for (std::size_t i = 0; i < layouts.size(); ++i)
     {
-        auto &button = choices[i];
-        button.setButtonText(names[i]);
-        button.setTitle(tr("Efecto ") + names[i]);
-        button.setExplicitFocusOrder(4 + static_cast<int>(i));
+        auto &button = layouts[i];
+        const auto name = tr(kLayoutNames[i]);
+        button.setComponentID(kLayoutIds[i]);
+        button.setButtonText(name);
+        button.setTitle(tr("Vista de ambos decks · ") + name);
+        button.setTooltip(button.getTitle());
+        button.setExplicitFocusOrder(6 + static_cast<int>(i));
+        button.setClickingTogglesState(true);
+        button.setRadioGroupId(701, juce::dontSendNotification);
         tint(button, style::kText);
-        button.onClick = [this, id = ids[i]] { live.dispatch(id, 1); };
+        const auto left = i == 0 ? 0 : juce::Button::ConnectedOnLeft;
+        const auto right = i + 1 == layouts.size() ? 0 : juce::Button::ConnectedOnRight;
+        button.setConnectedEdges(left | right);
+        button.onClick = [this, layout = kLayouts[i]]
+        {
+            if (layout == selected)
+                return;
+            setLayout(layout);
+            if (onLayout)
+                onLayout(layout);
+        };
         addAndMakeVisible(button);
     }
-    for (std::size_t i = 0; i < 2; ++i)
-    {
-        const juce::String prefix = i == 0 ? "a." : "b.";
-        const juce::String tag = i == 0 ? "A" : "B";
-        const auto ink = style::deckColour(static_cast<audio::Deck>(i));
-        tint(hold[i], ink);
-        tint(latch[i], ink);
-        hold[i].setColour(juce::TextButton::textColourOffId, ink);
-        hold[i].setExplicitFocusOrder(i == 0 ? 2 : 13);
-        latch[i].setExplicitFocusOrder(i == 0 ? 3 : 12);
-        hold[i].setButtonText(tr("Mantén"));
-        hold[i].setTitle(tr("Mantener FX en ") + tag);
-        hold[i].setTooltip(tr("Mantén pulsado para aplicar el efecto a este deck."));
-        hold[i].onStateChange = [this, i, prefix]
-        {
-            const bool down = hold[i].held();
-            if (down == holding[i])
-                return;
-            holding[i] = down;
-            live.dispatch(prefix + "fxHold", down ? 1.F : 0.F);
-        };
-        latch[i].setButtonText(tr("Fijar ") + tag);
-        latch[i].setTitle(tr("Fijar efecto en ") + tag);
-        latch[i].onClick = [this, prefix] { live.dispatch(prefix + "fxLock", 1); };
-        addAndMakeVisible(hold[i]);
-        addAndMakeVisible(latch[i]);
-    }
-    wet.connect(live, "wet", tr("Wet/Dry"), .4F, style::kText);
-    wet.setComponentID("fx-wet");
-    wet.setPresentation(ConsoleKnob::Presentation::horizontal);
-    wet.setExplicitFocusOrder(11);
-    addAndMakeVisible(wet);
-    beats.setTitle(tr("Duración del efecto en beats"));
-    beats.setExplicitFocusOrder(10);
-    beats.addItemList({"1/16", "1/8", "1/4", "1/2", "1 beat", "2 beats", "4 beats", "8 beats"}, 1);
-    beats.setColour(juce::ComboBox::backgroundColourId, style::kPanel);
-    beats.onChange = [this]
-    {
-        const auto old = juce::roundToInt(std::log2(live.decks[0].sound.beats)) + 4;
-        live.dispatch("beats", static_cast<float>(beats.getSelectedItemIndex() - old));
-    };
-    addAndMakeVisible(beats);
 }
+
+void EffectBar::configureDeck(std::size_t i)
+{
+    auto &d = decks[i];
+    const auto deck = static_cast<audio::Deck>(i);
+    const auto tag = style::deckLetter(deck);
+    const juce::String suffix = i == 0 ? "-a" : "-b";
+    style::describeLabel(d.section, style::font(11.F, true), style::deckColour(deck),
+                         juce::Justification::centredLeft);
+    d.section.setText("FX " + tag, juce::dontSendNotification);
+    style::describeLabel(d.wetLabel, style::font(10.F), style::kText, juce::Justification::centred);
+    d.wetLabel.setText(tr("Wet/Dry"), juce::dontSendNotification);
+    d.section.setAccessible(false);
+    d.wetLabel.setAccessible(false);
+    configureParameters(i, tag, suffix);
+    configureSwitches(i, tag, suffix);
+    auto order = i == 0 ? 1 : 10;
+    for (auto *control :
+         std::array<juce::Component *, 5>{&d.choice, &d.beats, &d.wet, &d.hold, &d.latch})
+    {
+        control->setExplicitFocusOrder(order++);
+        addAndMakeVisible(*control);
+    }
+    addAndMakeVisible(d.section);
+    addAndMakeVisible(d.wetLabel);
+}
+
+void EffectBar::configureParameters(std::size_t i, const juce::String &tag,
+                                    const juce::String &suffix)
+{
+    auto &d = decks[i];
+    const auto shared = tr(" compartido · Deck ") + tag;
+    configureChoice(d.choice, "fx-choice" + suffix, tr("Efecto") + shared);
+    configureChoice(d.beats, "fx-beats" + suffix, tr("Tiempo del efecto") + shared);
+    for (std::size_t index = 0; index < kEffectNames.size(); ++index)
+        d.choice.addItem(kEffectNames[index], static_cast<int>(index + 1));
+    d.beats.addItemList({"1/16", "1/8", "1/4", "1/2", "1 beat", "2 beats", "4 beats", "8 beats"},
+                        1);
+    d.choice.onChange = [this, i]
+    {
+        auto &target = decks[i];
+        const auto index = target.choice.getSelectedItemIndex();
+        if (juce::isPositiveAndBelow(index, static_cast<int>(kEffectIds.size())))
+        {
+            target.shownEffect = index + 1;
+            live.dispatch(kEffectIds[static_cast<std::size_t>(index)], 1.F);
+            show();
+        }
+    };
+    d.beats.onChange = [this, i]
+    {
+        auto &target = decks[i];
+        const auto index = target.beats.getSelectedItemIndex();
+        if (juce::isPositiveAndBelow(index, target.beats.getNumItems()))
+        {
+            target.shownBeats = index + 1;
+            live.dispatch("beats",
+                          static_cast<float>(index - beatsIndex(live.decks[0].sound.beats)));
+            show();
+        }
+    };
+    d.wet.connect(live, "wet", tr("Wet/Dry"), .4F, style::kText);
+    d.wet.setComponentID(i == 0 ? "fx-wet" : "fx-wet-b");
+    d.wet.setTitle(tr("Wet/Dry") + shared);
+    d.wet.setTooltip(d.wet.getTitle() +
+                     tr(" · Arrastra para ajustar. Doble clic para restablecer."));
+    d.wet.setPresentation(ConsoleKnob::Presentation::horizontal);
+}
+
+void EffectBar::configureSwitches(std::size_t i, const juce::String &tag,
+                                  const juce::String &suffix)
+{
+    auto &d = decks[i];
+    const juce::String prefix = i == 0 ? "a." : "b.";
+    const auto ink = style::deckColour(static_cast<audio::Deck>(i));
+    for (auto *button : std::array<juce::TextButton *, 2>{&d.hold, &d.latch})
+    {
+        tint(*button, ink);
+        button->setColour(juce::TextButton::textColourOffId, ink);
+    }
+    d.hold.setComponentID("fx-hold" + suffix);
+    d.latch.setComponentID("fx-latch" + suffix);
+    d.hold.setButtonText(tr("Mantén"));
+    d.hold.setTitle(tr("Mantener FX en ") + tag);
+    d.hold.setTooltip(tr("Mantén pulsado para aplicar el efecto a este deck."));
+    d.hold.onStateChange = [this, i, prefix]
+    {
+        auto &target = decks[i];
+        const bool down = target.hold.held();
+        if (down != std::exchange(target.holding, down))
+            live.dispatchFromUi(prefix + "fxHold", down ? 1.F : 0.F);
+    };
+    d.latch.setButtonText(tr("Fijar ") + tag);
+    d.latch.setTitle(tr("Fijar efecto en ") + tag);
+    d.latch.onClick = [this, prefix] { live.dispatch(prefix + "fxLock", 1.F); };
+}
+
 void EffectBar::show()
 {
-    // A native ComboBox sends its change asynchronously. Preserve a pending choice on redraw.
     if (shownAdaptive != live.adaptiveEq())
     {
         shownAdaptive = live.adaptiveEq();
         eq.setSelectedId(shownAdaptive ? 2 : 1, juce::dontSendNotification);
     }
+    for (std::size_t i = 0; i < decks.size(); ++i)
+        showDeck(i);
+}
+
+void EffectBar::showDeck(std::size_t i)
+{
+    auto &d = decks[i];
     const auto &fx = live.decks[0].sound;
-    wet.show(fx.wet);
-    beats.setSelectedItemIndex(juce::roundToInt(std::log2(fx.beats)) + 4,
-                               juce::dontSendNotification);
-    for (std::size_t i = 0; i < choices.size(); ++i)
-        choices[i].setToggleState(static_cast<std::size_t>(fx.effect) == i,
-                                  juce::dontSendNotification);
-    for (std::size_t i = 0; i < 2; ++i)
+    showChoice(d.choice, d.shownEffect, static_cast<int>(fx.effect) + 1);
+    showChoice(d.beats, d.shownBeats, beatsIndex(fx.beats) + 1);
+    d.wet.show(fx.wet);
+    const auto &state = live.decks[i];
+    d.latch.setToggleState(state.locked || state.paddleUp, juce::dontSendNotification);
+    d.hold.setToggleState(state.held || state.paddleDown, juce::dontSendNotification);
+}
+
+void EffectBar::visibilityChanged()
+{
+    if (!isVisible())
+        for (auto &deck : decks)
+            deck.hold.release();
+}
+
+void EffectBar::setLayout(app::DeckLayout layout)
+{
+    selected = layout;
+    for (std::size_t i = 0; i < layouts.size(); ++i)
+        layouts[i].setToggleState(kLayouts[i] == layout, juce::dontSendNotification);
+}
+
+void EffectBar::setMixerWidth(int width)
+{
+    if (std::exchange(mixerWidth, width) != width)
     {
-        latch[i].setToggleState(live.decks[i].locked || live.decks[i].paddleUp,
-                                juce::dontSendNotification);
-        hold[i].setToggleState(live.decks[i].held || live.decks[i].paddleDown,
-                               juce::dontSendNotification);
+        resized();
+        repaint();
     }
 }
+
+auto EffectBar::centreWidth() const -> int
+{
+    if (mixerWidth > 0)
+        return mixerWidth;
+    const auto width = getWidth();
+    if (width <= 1280)
+        return juce::jmap(std::clamp(width, 960, 1280), 960, 1280, 232, 294);
+    return juce::jmap(std::min(width, 1920), 1280, 1920, 294, 380);
+}
+
 void EffectBar::paint(juce::Graphics &g)
 {
     g.fillAll(style::kPanel);
     g.setColour(style::kRule);
     g.fillRect(0, 0, getWidth(), 1);
     g.fillRect(0, getHeight() - 1, getWidth(), 1);
+    const auto cut = (getWidth() - centreWidth()) / 2;
+    g.fillRect(cut, 0, 1, getHeight());
+    g.fillRect(cut + centreWidth(), 0, 1, getHeight());
 }
+
 void EffectBar::resized()
 {
-    auto r = getLocalBounds().reduced(8, 2);
-    const auto width = std::min(r.getWidth(), std::clamp(getWidth() * 7 / 10, 944, 1170));
-    r = r.withSizeKeepingCentre(std::min(r.getWidth(), width + 44), std::min(40, r.getHeight()));
-    eq.setBounds(r.removeFromLeft(136).reduced(0, 4));
-    r.removeFromLeft(8);
-    const int w = std::clamp(width / 14, 54, 82);
-    hold[0].setBounds(r.removeFromLeft(w).reduced(1, 0));
-    latch[0].setBounds(r.removeFromLeft(w).reduced(1, 0));
-    hold[1].setBounds(r.removeFromRight(w).reduced(1, 0));
-    latch[1].setBounds(r.removeFromRight(w).reduced(1, 0));
-    r.removeFromRight(getWidth() <= 960 ? 8 : 12);
-    section.setBounds(r.removeFromLeft(24));
-    if (width < 1000)
-    {
-        auto compactWet = r.removeFromRight(96);
-        wetLabel.setJustificationType(juce::Justification::centred);
-        wetLabel.setBounds(compactWet.removeFromTop(15));
-        wet.setBounds(compactWet);
-    }
-    else
-    {
-        wetLabel.setJustificationType(juce::Justification::centredRight);
-        wet.setBounds(r.removeFromRight(std::clamp(width / 10, 72, 112) + 32));
-        wetLabel.setBounds(r.removeFromRight(53));
-    }
-    beats.setBounds(r.removeFromRight(std::clamp(width / 11, 96, 106)).reduced(3, 4));
-    for (std::size_t i = 0; i < choices.size(); ++i)
-        choices[i].setBounds(
-            r.removeFromLeft(r.getWidth() / static_cast<int>(choices.size() - i)).reduced(1, 0));
+    auto area = getLocalBounds();
+    const auto centre = std::min(centreWidth(), area.getWidth());
+    layoutDeck(decks[0], area.removeFromLeft((area.getWidth() - centre) / 2));
+    layoutCentre(area.removeFromLeft(centre));
+    layoutDeck(decks[1], area);
+}
+
+void EffectBar::layoutDeck(DeckEffects &d, juce::Rectangle<int> area)
+{
+    auto row = area.reduced(6, 3);
+    const auto extra = std::max(0, row.getWidth() - 352);
+    d.section.setBounds(row.removeFromLeft(25 + std::min(extra / 6, 8)));
+    d.choice.setBounds(row.removeFromLeft(62 + extra / 5));
+    row.removeFromLeft(4);
+    d.beats.setBounds(row.removeFromLeft(54 + extra / 6));
+    row.removeFromLeft(4);
+    const auto buttonWidth = 46 + extra / 6;
+    d.latch.setBounds(row.removeFromRight(buttonWidth));
+    row.removeFromRight(4);
+    d.hold.setBounds(row.removeFromRight(buttonWidth));
+    row.removeFromRight(8);
+    d.wetLabel.setBounds(row.removeFromTop(12));
+    d.wet.setBounds(row);
+}
+
+void EffectBar::layoutCentre(juce::Rectangle<int> area)
+{
+    auto row = area.reduced(4, 3);
+    eq.setBounds(row.removeFromRight(std::clamp(row.getWidth() * 3 / 11, 42, 106)));
+    row.removeFromRight(5);
+    layouts[0].setBounds(row.removeFromLeft(row.getWidth() * 28 / 100));
+    layouts[1].setBounds(row.removeFromLeft(row.getWidth() / 2));
+    layouts[2].setBounds(row);
 }
 } // namespace dj::ui

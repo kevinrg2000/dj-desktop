@@ -41,6 +41,8 @@ struct DeckControls
     std::optional<double> lastTap, gridTempo;
     grid::BeatGrid measuredGrid;
     double sourceRate{};
+    // UI and MIDI may hold the same button. Only the last release ends the action.
+    std::array<unsigned, 13> buttonContacts{};
     bool tappedTempo{}, fixedLoopFallback{};
     void useWaveform(const TrackInfo &);
     [[nodiscard]] auto performanceGrid() const -> grid::BeatGrid;
@@ -125,6 +127,7 @@ class LiveControls final
     void update(const ViewState &view);
     void updatePlatters();
     void dispatch(const juce::String &id, float value);
+    void dispatchFromUi(const juce::String &id, float value);
     void release();
     void releaseRolls();
     void triggerRoll(audio::Deck, unsigned slot);
@@ -150,6 +153,12 @@ class LiveControls final
   private:
     using Deck = audio::Deck;
     using String = juce::String;
+    enum class Contact : unsigned
+    {
+        ui = 1,
+        midi = 2
+    };
+    auto blockedByOtherContact(const String &, float value, Contact) -> bool;
     struct Pickup
     {
         float value{};

@@ -1,4 +1,5 @@
 #pragma once
+#include "DeckLayout.h"
 #include "MasterRun.h"
 #include "PadShelf.h"
 #include "audio/engine/Engine.h"
@@ -99,6 +100,8 @@ class Session final
     auto pendingMarks() noexcept -> io::MarkQueue * { return memory.get(); }
     void cancelPhase();
     auto syncPhase(audio::Deck, const audio::PhaseGrid &) -> std::uint64_t;
+    [[nodiscard]] auto deckLayout() const -> DeckLayout;
+    void setDeckLayout(DeckLayout layout);
     void setAdaptiveEq(bool enabled);
     [[nodiscard]] auto adaptiveEq() const -> bool;
     void setAutomaticGain(bool);

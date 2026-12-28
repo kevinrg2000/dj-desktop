@@ -1,4 +1,5 @@
 #pragma once
+#include "DeckLayout.h"
 
 #include <juce_core/juce_core.h>
 
@@ -17,6 +18,8 @@ class OutputPreferences final
   public:
     explicit OutputPreferences(const juce::File &target) : file(target) {}
     static auto location() -> juce::File;
+    [[nodiscard]] auto deckLayout() const -> DeckLayout;
+    [[nodiscard]] auto saveDeckLayout(DeckLayout) const -> bool;
     [[nodiscard]] auto curve() const -> audio::CrossfaderCurve;
     [[nodiscard]] auto saveCurve(audio::CrossfaderCurve) const -> bool;
     [[nodiscard]] auto adaptiveEq() const -> bool;

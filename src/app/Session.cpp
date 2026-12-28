@@ -31,6 +31,7 @@ struct Session::Impl
     std::array<TrackInfo, 2> tracks;
     audio::StereoOutput output;
     OutputPreferences preferences;
+    DeckLayout layout{preferences.deckLayout()};
     struct Pending
     {
         juce::File file;
@@ -196,6 +197,19 @@ auto Session::syncPhase(Deck id, const audio::PhaseGrid &grid) -> std::uint64_t
 {
     return impl->engine.syncPhase(id, grid);
 }
+auto Session::deckLayout() const -> DeckLayout { return impl->layout; }
+
+void Session::setDeckLayout(DeckLayout layout)
+{
+    impl->layout = layout;
+    if (!impl->preferences.saveDeckLayout(layout))
+    {
+        impl->rejected =
+            tr("Vista aplicada solo en esta sesión. Revisa el espacio y los permisos.");
+        impl->rejectedAt = juce::Time::getMillisecondCounter();
+    }
+}
+
 auto Session::adaptiveEq() const -> bool { return impl->engine.adaptiveEq(); }
 
 void Session::setAdaptiveEq(bool enabled)

@@ -155,10 +155,78 @@ auto CabinLookAndFeel::getTextButtonFont(juce::TextButton &, int height) -> juce
     return style::font(height >= 50 ? 16.0F : height <= 32 ? 13.F : 14.0F, true);
 }
 
+namespace
+{
+auto stripCombo(const juce::ComboBox &box) -> bool
+{
+    const auto &id = box.getComponentID();
+    return id == "eq-mode" || id.startsWith("fx-");
+}
+
+auto compactEq(const juce::ComboBox &box) -> bool
+{
+    return box.getComponentID() == "eq-mode" && box.getWidth() < 90;
+}
+
+void drawStripButton(juce::Graphics &g, juce::TextButton &button)
+{
+    const auto colour = button.getToggleState() ? juce::TextButton::textColourOnId
+                                                : juce::TextButton::textColourOffId;
+    g.setColour(button.findColour(colour).withMultipliedAlpha(button.isEnabled() ? 1.F : .5F));
+    g.setFont(style::font(button.getWidth() < 60 ? 12.F : 13.F, true));
+    g.drawFittedText(button.getButtonText(), button.getLocalBounds().reduced(2, 0),
+                     juce::Justification::centred, 1);
+}
+} // namespace
+
+void CabinLookAndFeel::drawComboBox(juce::Graphics &g, int width, int height, bool down,
+                                    int buttonX, int buttonY, int buttonWidth, int buttonHeight,
+                                    juce::ComboBox &box)
+{
+    if (!stripCombo(box))
+        return juce::LookAndFeel_V4::drawComboBox(g, width, height, down, buttonX, buttonY,
+                                                  buttonWidth, buttonHeight, box);
+    const auto bounds = box.getLocalBounds().toFloat().reduced(.5F);
+    g.setColour(box.findColour(juce::ComboBox::backgroundColourId));
+    g.fillRoundedRectangle(bounds, 4.F);
+    g.setColour(box.findColour(juce::ComboBox::outlineColourId));
+    g.drawRoundedRectangle(bounds, 4.F, 1.F);
+    const auto x = static_cast<float>(width - 9);
+    const auto y = static_cast<float>(height) / 2.F;
+    juce::Path chevron;
+    chevron.startNewSubPath(x - 3.5F, y - 1.5F);
+    chevron.lineTo(x, y + 2.F);
+    chevron.lineTo(x + 3.5F, y - 1.5F);
+    g.setColour(
+        box.findColour(juce::ComboBox::arrowColourId).withAlpha(box.isEnabled() ? .9F : .2F));
+    g.strokePath(chevron, juce::PathStrokeType(1.5F));
+    if (compactEq(box))
+    {
+        g.setColour(box.findColour(juce::ComboBox::textColourId));
+        g.setFont(style::font(10.F, true));
+        auto caption = box.getLocalBounds().withTrimmedRight(14).reduced(1, 3);
+        g.drawFittedText("EQ", caption.removeFromTop(caption.getHeight() / 2),
+                         juce::Justification::centred, 1);
+        const auto mode = box.getText().fromFirstOccurrenceOf(" ", false, false);
+        g.drawFittedText(mode, caption, juce::Justification::centred, 1, .8F);
+    }
+}
+
+void CabinLookAndFeel::positionComboBoxText(juce::ComboBox &box, juce::Label &label)
+{
+    if (!stripCombo(box))
+        return juce::LookAndFeel_V4::positionComboBoxText(box, label);
+    label.setAlpha(compactEq(box) ? 0.F : 1.F);
+    label.setBounds(box.getLocalBounds().withTrimmedRight(15).reduced(1, 1));
+    label.setFont(style::font(box.getWidth() < 90 ? 12.F : 13.F));
+}
+
 void CabinLookAndFeel::drawButtonText(juce::Graphics &graphics, juce::TextButton &button,
                                       bool hovered, bool pressed)
 {
     const auto icon = button.getComponentID();
+    if (icon.startsWith("fx-") || icon.startsWith("deck-layout-"))
+        return drawStripButton(graphics, button);
     if (icon != "clips-toggle" && icon != "recording-toggle" && !icon.startsWith("grid-open-") &&
         (icon.isEmpty() || icon.startsWith("library-") || icon.startsWith("clips-") ||
          icon.startsWith("recording-") || icon.startsWith("grid-")))
@@ -194,7 +262,7 @@ auto CabinLookAndFeel::getSliderThumbRadius(juce::Slider &slider) -> int
     {
         return 13;
     }
-    if (slider.getComponentID() == "fx-wet")
+    if (slider.getComponentID() == "fx-wet" || slider.getComponentID() == "fx-wet-b")
         return 11; // ConsoleKnob draws an 18 pt thumb.
     return slider.getComponentID() == "crossfader" ? 12 : 4;
 }

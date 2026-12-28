@@ -17,11 +17,11 @@ Esta actualización del 27 de diciembre de 2026 contrasta el código y las prueb
 | Pads y saltos | Beat Jump de ±1, 2, 4 y 8 tiempos y [Roll momentáneo de 1/32 a 4](USO.md#hacer-un-roll-sin-perder-el-tiempo) | Comprobar pulsaciones simultáneas en la consola |
 | Mezcla armónica | Tonalidad, sugerencias y [bloqueo de tono con protección de golpes aislados](#medición-de-key-lock) | Comprobar la calidad percibida y evaluar la transposición |
 | Sampler | Ocho pads por deck. [Montajes de Compases persistentes](COMPASES.md#guardar-un-montaje-en-sampler) | Varios bancos y nivel por muestra |
-| Efectos | Selección de efecto, duración y Wet/Dry | Encadenamiento y memorias. Escucha de Echo y Reverb |
+| Efectos | [Tres vistas](USO.md#cambiar-la-vista-de-los-decks) con selección compartida de efecto, duración y Wet/Dry. Activación por deck | Encadenamiento y memorias. Escucha de Echo y Reverb |
 | Crossfader | [Lineal, Potencia constante y Corte](USO.md#curva-del-crossfader), además de cortes por pads | Probar con la consola física |
 | Cola e historial | [A continuación](BIBLIOTECA.md#la-cola-a-continuación) y [registro opcional tras diez segundos en máster](BIBLIOTECA.md#historial-de-sesión) | Verificar con dos salidas físicas |
 | Automix | Pendiente | Transición manualmente interrumpible y sin arranque involuntario |
-| Listas inteligentes | [Reglas persistentes](BIBLIOTECA.md#listas-inteligentes) por BPM, tono, género, favoritas y disponibilidad | Medir en catálogos grandes |
+| Listas inteligentes | [Reglas persistentes](BIBLIOTECA.md#listas-inteligentes) por BPM, tono, género, favoritas y disponibilidad | [Recuentos con 50.000 pistas](#recuento-de-listas-inteligentes). Probar sesiones reales con almacenamiento externo |
 | Stems | Pendiente | Evaluar calidad, coste y licencia sin descargar modelos |
 | Copias y traslado | Copia previa a la actualización y [copia y recuperación del catálogo](BIBLIOTECA.md) en una carpeta nueva | Preferencias, marcas y proyectos por separado |
 | Audio y preescucha | Rutas de máster y PFL separadas, memoria del dispositivo y par | Verificar con salidas físicas y desconexión |
@@ -146,3 +146,22 @@ La [guía de uso de Roll](USO.md#hacer-un-roll-sin-perder-el-tiempo) y la [selec
 Se verificó el regreso a la posición de mezcla tras una repetición, con cambios de pad, reversa, Key Lock y loops de límites fraccionarios. La primera prueba encontró que al acelerar a 1,16× en 1/32 se podía perder un impulso al cerrar una vuelta de 689,0625 muestras. La versión corregida conserva la duración musical y reparte la fracción entre las lecturas. QA comprobó 16.960 ventanas de impulso, 1.944 duraciones de dos vueltas, 1.152 casos dentro de un loop de igual duración y 144 transiciones. Los datos de prueba son numéricos y las mediciones no certifican calidad percibida ni latencia física.
 
 La biblioteca conserva la primera opción de la clasificación anterior, señala la posición y permite volver al inicio. Se probaron ambos decks, lista de 102 apariciones, filtros, borrado de archivos de prueba, recuperación de error de SQLite, aviso de carga protegida y confirmación de la cola.
+
+## Recuento de listas inteligentes
+
+Con varias reglas, SQLite ahora calcula una vez por consulta el BPM efectivo y la tonalidad de cada pista. Conserva la prioridad de la rejilla corregida y las listas sin coincidencias. El [ensayo reproducible](BUILD.md#medir-las-listas-inteligentes) compara el recuento con la consulta individual y el total de cada lista, antes y después de guardar análisis.
+
+Medianas de siete repeticiones en Mac arm64, Release y base sintética en memoria. Las dos primeras columnas de tiempo miden `Catalog::sources()` en `3517823` y en la entrega Vistas. La última incluye una escritura de análisis antes del recuento.
+
+| Pistas | Reglas | Antes (ms) | Vistas (ms) | Escritura y recuento en Vistas (ms) |
+|---:|---:|---:|---:|---:|
+| 10.000 | 0 | 2,141 | 2,002 | 2,145 |
+| 10.000 | 10 | 40,412 | 12,680 | 12,791 |
+| 10.000 | 50 | 209,743 | 36,156 | 36,044 |
+| 50.000 | 0 | 15,266 | 11,856 | 12,031 |
+| 50.000 | 10 | 220,297 | 64,864 | 64,820 |
+| 50.000 | 50 | 1.015,338 | 178,216 | 179,236 |
+
+Con 50.000 pistas y 50 reglas el tiempo bajó un 82,4 %. Las mediciones de cero reglas varían entre ejecuciones. El ensayo excluye lectura de medios, análisis de audio, latencia de disco y presentación en pantalla.
+
+También repetimos el mismo ensayo con SQLite en una carpeta local nueva y exclusiva por ejecución, sustituyendo `":memory:"` por `std::to_string(tracks) + ".sqlite3"` en el constructor del arnés. Con 50.000 referencias y 50 reglas medimos 1.620,554 ms antes y 195,504 ms después. Había otras compilaciones simultáneas, así que la comparación en disco es orientativa. [Datos anteriores](../build/benchmark/vistas/smart/disk-before.csv) y [datos actuales](../build/benchmark/vistas/smart/disk-after.csv).

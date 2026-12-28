@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/DeckLayout.h"
 #include "ui/CabinetStyle.h"
 
 #include <array>
@@ -35,6 +36,7 @@ class DeckPads final : public juce::Component, private juce::KeyListener
   public:
     DeckPads(app::LiveControls &, audio::Deck, juce::TextButton &start, juce::TextButton &play,
              DeckSurfaceLookAndFeel &);
+    void setLayout(app::DeckLayout);
     void show(bool hasTrack, const audio::DeckSnapshot &, const juce::String &caption);
     void resized() override;
     void paint(juce::Graphics &) override;
@@ -62,6 +64,7 @@ class DeckPads final : public juce::Component, private juce::KeyListener
         auto keyStateChanged(bool down) -> bool override;
         void focusLost(FocusChangeType cause) override;
         void enablementChanged() override;
+        void visibilityChanged() override;
 
       private:
         void setHeld(bool down);
@@ -72,6 +75,12 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     {
       public:
         explicit Jog(DeckPads &parent) : controls(parent) {}
+        void place(juce::Rectangle<int> bounds)
+        {
+            if (mouseHeld)
+                previous += (getPosition() - bounds.getPosition()).toFloat();
+            setBounds(bounds);
+        }
         void show(const audio::DeckSnapshot &, const app::DeckControls &, const juce::String &);
         void paint(juce::Graphics &) override;
         void mouseDown(const juce::MouseEvent &) override;
@@ -104,6 +113,7 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     void showPadHeading(const juce::String &);
     void layoutWheel(juce::Rectangle<int> area);
     void layoutPitch(juce::Rectangle<int> area);
+    void layoutBasicLoop(juce::Rectangle<int> area);
     void layoutPads(juce::Rectangle<int> area);
     void configureFinePitch();
     void refreshFinePitch();
@@ -114,6 +124,7 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     const audio::Deck deck;
     const juce::Colour accent{style::deckColour(deck)};
     const juce::String prefix{deck == audio::Deck::a ? "a." : "b."};
+    app::DeckLayout layout{app::DeckLayout::full};
     juce::TextButton &start, &play;
     Jog jog{*this};
     ActionButton shift, scratch, sync, tap, cue, loop, half, twice, bendDown, bendUp, range,

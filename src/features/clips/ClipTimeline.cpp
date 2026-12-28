@@ -123,7 +123,7 @@ void ClipTimeline::refreshSelection()
                                          project.parts[static_cast<std::size_t>(i)].clip)]
                                      .name);
     if (selectionCount() > 1)
-        description += " · " + selectionStatus();
+        description += tr(" · ") + selectionStatus();
     setDescription(description);
     refreshMixControls();
     if (onSelection)

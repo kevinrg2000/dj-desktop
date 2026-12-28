@@ -3,28 +3,12 @@
 #include "app/LiveControls.h"
 #include "app/Text.h"
 
-#include <algorithm>
-#include <cmath>
 #include <utility>
 
 namespace dj::ui
 {
 namespace
 {
-template <typename Button, std::size_t count>
-void placeRow(juce::Rectangle<int> area, const std::array<Button *, count> &buttons)
-{
-    constexpr int kGap{4};
-    const auto width = std::max(0, area.getWidth() - kGap * static_cast<int>(count - 1));
-    for (std::size_t i = 0; i < count; ++i)
-    {
-        const auto before = width * static_cast<int>(i) / static_cast<int>(count);
-        const auto after = width * static_cast<int>(i + 1) / static_cast<int>(count);
-        buttons[i]->setBounds(area.removeFromLeft(after - before));
-        area.removeFromLeft(kGap);
-    }
-}
-
 constexpr std::array kModeIds{"hot", "auto", "cuts", "sampler", "jump", "roll"};
 constexpr std::array kShortcutIds{"stutter", "previous", "back5", "forward5"};
 
@@ -43,13 +27,13 @@ void DeckPads::ActionButton::bind(std::function<void(bool)> callback, bool hold)
     {
         if (momentary && !juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::spaceKey) &&
             !juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::returnKey))
-            setHeld(isDown());
+            setHeld(isVisible() && isDown());
     };
 }
 
 void DeckPads::ActionButton::triggerClick()
 {
-    if (!isEnabled() || !send || (onAccessibleClick && onAccessibleClick()))
+    if (!isVisible() || !isEnabled() || !send || (onAccessibleClick && onAccessibleClick()))
         return;
     send(true);
     send(false);
@@ -57,7 +41,7 @@ void DeckPads::ActionButton::triggerClick()
 
 auto DeckPads::ActionButton::keyPressed(const juce::KeyPress &key) -> bool
 {
-    if (!isEnabled() ||
+    if (!isVisible() || !isEnabled() ||
         (!key.isKeyCode(juce::KeyPress::spaceKey) && !key.isKeyCode(juce::KeyPress::returnKey)))
         return false;
     if (momentary)
@@ -92,6 +76,13 @@ void DeckPads::ActionButton::enablementChanged()
     juce::TextButton::enablementChanged();
 }
 
+void DeckPads::ActionButton::visibilityChanged()
+{
+    if (!isVisible())
+        setHeld(false);
+    juce::TextButton::visibilityChanged();
+}
+
 void DeckPads::ActionButton::setHeld(bool down)
 {
     if (held != down && send)
@@ -109,6 +100,7 @@ DeckPads::DeckPads(app::LiveControls &sessionControls, audio::Deck deckId,
             accent)
 {
     setLookAndFeel(&surfaceStyle);
+    setComponentID("deck-controls");
     setFocusContainerType(FocusContainerType::focusContainer);
     setTitle(tr("Controles del deck") + " " + style::deckLetter(deck));
     const auto setup =
@@ -203,10 +195,10 @@ void DeckPads::send(const juce::String &id, float value)
     const bool keyboard = id != "shift" && value != 0 && !held &&
                           juce::ModifierKeys::getCurrentModifiers().isShiftDown();
     if (keyboard)
-        controls.dispatch(prefix + "shift", 1);
-    controls.dispatch(prefix + id, value);
+        controls.dispatchFromUi(prefix + "shift", 1);
+    controls.dispatchFromUi(prefix + id, value);
     if (keyboard)
-        controls.dispatch(prefix + "shift", 0);
+        controls.dispatchFromUi(prefix + "shift", 0);
 }
 
 void DeckPads::showShortcuts()
@@ -221,87 +213,13 @@ void DeckPads::showShortcuts()
     menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(shortcuts),
                        [safe = SafePointer<DeckPads>{this}](int choice)
                        {
-                           if (!safe)
+                           if (!safe || !safe->shortcuts.isVisible())
                                return;
                            if (choice == kNamedLoops)
                                safe->showNamedLoops();
                            else if (choice > 0 && choice <= static_cast<int>(kShortcutIds.size()))
                                safe->send(kShortcutIds[static_cast<std::size_t>(choice - 1)], 1.F);
                        });
-}
-
-void DeckPads::resized()
-{
-    auto area = getLocalBounds();
-    const auto pitchWidth = std::clamp(area.getWidth() / 6, 60, 84);
-    const auto padWidth = std::clamp(area.getWidth() * 40 / 100, 136, 300);
-    const auto left = deck == audio::Deck::a;
-    auto pitchArea = left ? area.removeFromLeft(pitchWidth) : area.removeFromRight(pitchWidth);
-    auto padsArea = left ? area.removeFromRight(padWidth) : area.removeFromLeft(padWidth);
-    layoutPitch(pitchArea);
-    bankDivider = left ? padsArea.removeFromLeft(1) : padsArea.removeFromRight(1);
-    if (left)
-        padsArea.removeFromLeft(5);
-    else
-        padsArea.removeFromRight(5);
-    layoutPads(padsArea);
-    layoutWheel(area.reduced(4, 0));
-    layoutFinePitch();
-}
-
-void DeckPads::layoutPitch(juce::Rectangle<int> area)
-{
-    const auto row = std::clamp(area.getHeight() / 8, 22, 34);
-    tempoHeading = area.removeFromTop(14);
-    pitchValue.setBounds(area.removeFromTop(15));
-    keyLock.setBounds(area.removeFromBottom(row));
-    area.removeFromBottom(3);
-    tap.setBounds(area.removeFromBottom(row));
-    area.removeFromBottom(3);
-    placeRow(area.removeFromBottom(row), std::array{&bendDown, &bendUp});
-    area.removeFromBottom(3);
-    range.setBounds(area.removeFromBottom(row));
-    pitch.setBounds(area);
-}
-
-void DeckPads::layoutWheel(juce::Rectangle<int> area)
-{
-    const auto row = std::clamp(area.getHeight() / 9, 22, 33);
-    placeRow(area.removeFromTop(row), std::array<juce::TextButton *, 2>{&scratch, &start});
-    area.removeFromTop(3);
-    auto transport = area.removeFromBottom(row + 4);
-    auto platter = area.withTrimmedBottom(3);
-    const auto size = std::min({platter.getHeight(), platter.getWidth(), 244});
-    jog.setBounds(platter.withSizeKeepingCentre(size, size));
-    const auto width = std::max(0, transport.getWidth() - 8);
-    cue.setBounds(transport.removeFromLeft(width * 31 / 100));
-    transport.removeFromLeft(4);
-    sync.setBounds(transport.removeFromRight(width * 33 / 100));
-    play.setBounds(transport.withTrimmedRight(4));
-}
-
-void DeckPads::layoutPads(juce::Rectangle<int> area)
-{
-    constexpr int kGap{4};
-    const auto shortRow = std::clamp(area.getHeight() / 6, 24, 42);
-    loopHeading = area.removeFromTop(14);
-    auto row = area.removeFromTop(shortRow);
-    const auto edge = row.getWidth() / 5;
-    half.setBounds(row.removeFromLeft(edge));
-    twice.setBounds(row.removeFromRight(edge));
-    loop.setBounds(row.reduced(2, 0));
-    area.removeFromTop(std::clamp(area.getHeight() / 14, 6, 12));
-    padsHeading = area.removeFromTop(21);
-    shortcuts.setBounds(padsHeading.removeFromRight(58).reduced(0, 1));
-    padsHeading.removeFromRight(kGap);
-    row = area.removeFromTop(shortRow);
-    shift.setBounds(row.removeFromRight(row.getWidth() / 3));
-    mode.setBounds(row.withTrimmedRight(kGap));
-    area.removeFromTop(kGap);
-    placeRow(area.removeFromTop((area.getHeight() - kGap) / 2),
-             std::array{&pads[0], &pads[1], &pads[2], &pads[3]});
-    area.removeFromTop(kGap);
-    placeRow(area, std::array{&pads[4], &pads[5], &pads[6], &pads[7]});
 }
 
 } // namespace dj::ui

@@ -134,7 +134,7 @@ if(DJ_BUILD_DESKTOP AND (NOT DJ_ENABLE_COVERAGE OR APPLE)
     if(BUILD_TESTING)
         set(DJ_TEST_HEADERS tests/audio/devices/TestBackend.h tests/ui/SilentCabin.h tests/ui/BrowserMenuFixture.h tests/ui/PadFixture.h tests/ui/OutputPreferencesChecks.h)
     endif()
-    set(DJ_APP_HEADERS src/ui/TempoText.h src/app/GridStudio.h src/features/grid/GridPanel.h
+    set(DJ_APP_HEADERS src/app/DeckLayout.h src/ui/TempoText.h src/app/GridStudio.h src/features/grid/GridPanel.h
         src/app/MasterStudio.h src/features/recording/MasterPanel.h
         src/app/SessionText.h src/app/ClipJobs.h src/app/ClipStudio.h
         src/features/clips/StudioForms.h src/features/clips/ClipForm.h src/features/clips/ClipTimeline.h src/features/clips/ClipPanel.h src/app/PadShelf.h src/app/Library.h src/app/LiveControls.h src/app/WheelMotion.h
@@ -148,10 +148,14 @@ if(BUILD_TESTING AND NOT DJ_ENABLE_COVERAGE AND NOT DJ_ENABLE_SANITIZERS AND NOT
     add_executable(dj_benchmark ${DJ_BENCHMARK})
     target_link_libraries(dj_benchmark PRIVATE dj_engine)
     dj_set_project_warnings(dj_benchmark)
+    set(DJ_SMART_BENCHMARK tests/infrastructure/SmartBenchmark.cpp)
+    add_executable(dj_smart_benchmark ${DJ_SMART_BENCHMARK})
+    target_link_libraries(dj_smart_benchmark PRIVATE dj_infrastructure)
+    dj_set_project_warnings(dj_smart_benchmark)
 endif()
 
 set(DJ_OWN_SOURCES ${DJ_COPY_SOURCE} ${DJ_DOMAIN_SOURCES} ${DJ_ENGINE_SOURCES} ${DJ_IO_SOURCES} ${DJ_TEST_SOURCES}
-    ${DJ_APP_CPP} ${DJ_HARNESS_SOURCES} ${DJ_DEVICE_TESTS} ${DJ_APP_HEADERS} ${DJ_TEST_HEADERS} ${DJ_BENCHMARK})
+    ${DJ_APP_CPP} ${DJ_HARNESS_SOURCES} ${DJ_DEVICE_TESTS} ${DJ_APP_HEADERS} ${DJ_TEST_HEADERS} ${DJ_BENCHMARK} ${DJ_SMART_BENCHMARK})
 set(DJ_CORE_CPP src/audio/devices/CueBridge.cpp src/domain/BeatGrid.cpp ${DJ_RECORDING_CPP} src/audio/engine/MasterRecorder.cpp
     src/domain/Arrangement.cpp src/domain/ArrangementEdits.cpp src/domain/Sequence.cpp src/audio/dsp/ClipSound.cpp src/audio/engine/Capture.cpp src/audio/engine/ArrangementRender.cpp
     src/infrastructure/ClipFiles.cpp src/infrastructure/ClipStore.cpp src/infrastructure/ClipSchema.cpp ${DJ_CATALOG_CPP} src/audio/dsp/DeckProcessor.cpp src/audio/dsp/KeyLock.cpp src/features/waveform/Waveform.cpp src/features/waveform/HarmonicGrid.cpp src/features/waveform/PhraseGrid.cpp src/features/waveform/SpectralPulse.cpp src/features/waveform/BeatPath.cpp src/features/waveform/PatternMeter.cpp src/features/waveform/BarGrid.cpp src/features/waveform/TempoConsensus.cpp src/features/waveform/SpectralTempo.cpp src/features/waveform/PercussionTempo.cpp src/features/waveform/PulseGrid.cpp src/domain/OutputConfiguration.cpp src/audio/engine/Engine.cpp src/audio/engine/Voice.cpp src/audio/engine/Roll.cpp
@@ -176,7 +180,7 @@ if(DJ_CLANG_TIDY)
     endif()
     add_custom_target(lint
         COMMAND "${DJ_CLANG_TIDY}" -p "${CMAKE_CURRENT_BINARY_DIR}" ${dj_lint_options}
-            ${DJ_CORE_CPP} ${DJ_COPY_SOURCE} ${DJ_TEST_SOURCES} ${DJ_APP_CPP} ${DJ_HARNESS_SOURCES} ${DJ_DEVICE_TESTS} ${DJ_BENCHMARK}
+            ${DJ_CORE_CPP} ${DJ_COPY_SOURCE} ${DJ_TEST_SOURCES} ${DJ_APP_CPP} ${DJ_HARNESS_SOURCES} ${DJ_DEVICE_TESTS} ${DJ_BENCHMARK} ${DJ_SMART_BENCHMARK}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         VERBATIM)
 endif()

@@ -3,9 +3,11 @@
 #include "audio/devices/StereoOutput.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <string_view>
 
 namespace dj::app
 {
@@ -202,6 +204,32 @@ auto OutputPreferences::location() -> juce::File
     // Keep the established path so old and new builds inspect the same versioned settings.
     return root.getChildFile("DJ Desktop/Settings/output-v1.json");
 #endif
+}
+
+auto OutputPreferences::deckLayout() const -> DeckLayout
+{
+    if (file == juce::File{})
+        return DeckLayout::full;
+    const auto input = file.getSiblingFile("deck-layout-v1.txt");
+    if (input.isSymbolicLink() || !input.existsAsFile() || input.getSize() > 5)
+        return DeckLayout::full;
+    juce::FileInputStream stream(input);
+    std::array<char, 6> bytes{};
+    const auto count = stream.read(bytes.data(), static_cast<int>(bytes.size()));
+    if (stream.getStatus().failed() || count < 4 || !stream.isExhausted())
+        return DeckLayout::full;
+    const std::string_view value(bytes.data(), static_cast<std::size_t>(count));
+    if (value == "basic")
+        return DeckLayout::basic;
+    return value == "pads" ? DeckLayout::pads : DeckLayout::full;
+}
+
+auto OutputPreferences::saveDeckLayout(DeckLayout value) const -> bool
+{
+    const auto text = value == DeckLayout::basic  ? "basic"
+                      : value == DeckLayout::pads ? "pads"
+                                                  : "full";
+    return file == juce::File{} || store(file.getSiblingFile("deck-layout-v1.txt"), text);
 }
 
 auto OutputPreferences::curve() const -> audio::CrossfaderCurve

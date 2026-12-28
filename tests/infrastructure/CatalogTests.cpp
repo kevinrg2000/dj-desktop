@@ -2097,6 +2097,64 @@ TEST_CASE("Smart lists apply effective BPM and temporary filters across pages",
     CHECK(db.sources().total == 104);
 }
 
+TEST_CASE("Smart source counts share the current catalog snapshot", "[catalog][smart-list]")
+{
+    LocalCatalog local;
+    Catalog db(local.path());
+    auto input = local.track("Prueba.wav");
+    input.identity = "synthetic-main";
+    input.genre = "Electrónica";
+    auto noAnalysis = local.track("Prueba incompleta.wav");
+    noAnalysis.identity = "synthetic-partial";
+    noAnalysis.genre = input.genre;
+    REQUIRE(db.add({input, noAnalysis}) == 2);
+    auto track = db.find(input.path).value();
+    const auto incomplete = db.find(noAnalysis.path).value();
+    const auto bpm = SmartRule{.minBpm100 = 12000,
+                               .maxBpm100 = 12400,
+                               .key = 5,
+                               .genre = input.genre,
+                               .favorites = true,
+                               .available = true};
+    const auto same = SmartRule{.genre = input.genre, .available = true};
+    const auto none = SmartRule{.key = 22};
+    const auto list = db.saveSmart(0, "Lista 2", bpm);
+    const auto duplicate = db.saveSmart(0, "Lista 10", bpm);
+    const auto genre = db.saveSmart(0, "Lista 11", same);
+    const auto empty = db.saveSmart(0, "Lista 12", none);
+    const auto verify = [&](const std::array<std::pair<Id, int>, 4> &expected)
+    {
+        const auto sources = db.sources();
+        REQUIRE(sources.smartLists.size() == expected.size());
+        for (std::size_t i = 0; i < expected.size(); ++i)
+        {
+            const auto &item = sources.smartLists[i];
+            CHECK(item.id == expected[i].first);
+            CHECK(item.count == expected[i].second);
+            CHECK(item.count == db.countSmart(item.rule));
+            CHECK(item.count == db.page(Query{.smartList = item.id}).total);
+        }
+    };
+
+    verify({{{list, 0}, {duplicate, 0}, {genre, 2}, {empty, 0}}});
+    db.saveAnalysis(track, {.frames = 4440000, .rate = 48000, .bpm100 = 12401, .key = 5});
+    db.favorite(track.id, true);
+    db.saveGrid(track, grid::BeatGrid{12400, 4000});
+    verify({{{list, 1}, {duplicate, 1}, {genre, 2}, {empty, 0}}});
+    track = db.find(input.path).value();
+    db.saveGrid(track, std::nullopt);
+    verify({{{list, 0}, {duplicate, 0}, {genre, 2}, {empty, 0}}});
+    db.saveAnalysis(track, {.frames = 4440000, .rate = 48000, .bpm100 = 12000, .key = 5});
+    db.status(incomplete.id, incomplete.revision, Status::protectedContent);
+    verify({{{list, 1}, {duplicate, 1}, {genre, 1}, {empty, 0}}});
+    db.status(track.id, track.revision, Status::missing);
+    verify({{{list, 0}, {duplicate, 0}, {genre, 0}, {empty, 0}}});
+    db.eraseSmart(duplicate);
+    REQUIRE(db.sources().smartLists.size() == 3);
+    db.clear();
+    CHECK(db.sources().smartLists.empty());
+}
+
 TEST_CASE("History reopens repeated deck appearances in first-play order", "[catalog][history]")
 {
     LocalCatalog local;

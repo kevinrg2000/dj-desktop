@@ -206,6 +206,7 @@ void Cabin::resized()
         return;
     effects.setBounds(bounds.removeFromBottom(fx));
     const auto mixerWidth = scale(getWidth(), 232, 294, 380, true);
+    effects.setMixerWidth(mixerWidth);
     deckA.setBounds(bounds.removeFromLeft((bounds.getWidth() - mixerWidth) / 2));
     mixer.setBounds(bounds.removeFromLeft(mixerWidth));
     deckB.setBounds(bounds);

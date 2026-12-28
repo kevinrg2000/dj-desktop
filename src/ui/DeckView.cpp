@@ -42,6 +42,7 @@ DeckView::DeckView(app::Session &activeSession, audio::Deck id, app::LiveControl
       play(tr("Reproducir")), seek(id), controls(live, id, start, play, surfaceStyle)
 {
     setOpaque(true);
+    setComponentID(deck == audio::Deck::a ? "deck-a" : "deck-b");
     setTitle(tr("Deck") + " " + letter);
     setFocusContainerType(FocusContainerType::focusContainer);
     setWantsKeyboardFocus(false);

@@ -89,6 +89,9 @@ class CabinLookAndFeel final : public juce::LookAndFeel_V4
                               bool pressed) override;
     void drawButtonText(juce::Graphics &, juce::TextButton &, bool hovered, bool pressed) override;
     auto getTextButtonFont(juce::TextButton &, int height) -> juce::Font override;
+    void drawComboBox(juce::Graphics &, int width, int height, bool down, int buttonX, int buttonY,
+                      int buttonWidth, int buttonHeight, juce::ComboBox &) override;
+    void positionComboBoxText(juce::ComboBox &, juce::Label &) override;
     auto getSliderThumbRadius(juce::Slider &) -> int override;
     void drawLinearSlider(juce::Graphics &, int x, int y, int width, int height, float position,
                           float minimumPosition, float maximumPosition, juce::Slider::SliderStyle,

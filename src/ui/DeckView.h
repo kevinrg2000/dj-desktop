@@ -26,6 +26,7 @@ class DeckView final : public juce::Component,
     void show(const audio::DeckSnapshot &, const app::TrackInfo &, bool connected);
     void setGrid(const grid::BeatGrid &next) { seek.setGrid(next); }
     void setZoom(int seconds) { zoomSeconds = seconds; }
+    void setLayout(app::DeckLayout layout) { controls.setLayout(layout); }
     void paint(juce::Graphics &) override;
     void resized() override;
     void focusGained(FocusChangeType) override;

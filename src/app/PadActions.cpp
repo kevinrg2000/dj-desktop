@@ -80,6 +80,7 @@ void LiveControls::release()
         if (d.audition)
             gesture(id, "cue", false);
         releasePads(id);
+        d.buttonContacts.fill(0);
         d.held = d.shift = d.paddleUp = d.paddleDown = false;
         releaseReverse(id);
         cancelTouch(id);

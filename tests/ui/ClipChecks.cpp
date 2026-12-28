@@ -351,7 +351,7 @@ void rejectClipMoves(Setup &s, ui::ClipPanel &panel, ui::ClipTimeline &line, juc
     auto outside = ClipGesture{line};
     outside.dragTo(9, 1);
     outside.dropAt(9, 1);
-    check(notice.getText().contains("no cabe en el patrón"),
+    check(notice.getText().contains(tr("no cabe en el patrón")),
           "out-of-bounds drop reports the pattern extent");
     auto focus = ClipGesture{line};
     focus.dragTo(5, 1);

@@ -237,12 +237,12 @@ auto ClipTimeline::dragStatus(const Drag &proposal) -> juce::String
                                .trimCharactersAtEnd("0")
                                .trimCharactersAtEnd(".")
                                .replaceCharacter('.', ',');
-        description += " · " + value + tr(" tiempos");
+        description += tr(" · ") + value + tr(" tiempos");
     }
     if (proposal.laneDelta)
     {
         const auto number = std::abs(proposal.laneDelta);
-        description += (proposal.laneDelta > 0 ? " · ↓ " : " · ↑ ") + juce::String(number) +
+        description += (proposal.laneDelta > 0 ? tr(" · ↓ ") : tr(" · ↑ ")) + juce::String(number) +
                        (number == 1 ? tr(" carril") : tr(" carriles"));
     }
     return description;

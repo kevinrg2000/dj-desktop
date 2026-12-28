@@ -2,6 +2,7 @@
 #include "Text.h"
 #include "features/midi/MidiBindings.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace dj::app
@@ -68,6 +69,30 @@ void LiveControls::rearm(const String &id)
     }
 }
 
+auto LiveControls::blockedByOtherContact(const String &id, float value, Contact source) -> bool
+{
+    if (!id.startsWith("a.") && !id.startsWith("b."))
+        return false;
+    constexpr std::array controls{"shift", "bendMinus", "bendPlus", "fxHold", "cue",
+                                  "pad1",  "pad2",      "pad3",     "pad4",   "pad5",
+                                  "pad6",  "pad7",      "pad8"};
+    const auto name = id.substring(2);
+    const auto it = std::ranges::find_if(controls, [&](const char *key) { return name == key; });
+    if (it == controls.end())
+        return false;
+    auto &held = decks[id.startsWith("a.") ? 0U : 1U]
+                     .buttonContacts[static_cast<std::size_t>(it - controls.begin())];
+    const auto mask = static_cast<unsigned>(source);
+    held = value > 0 ? held | mask : held & ~mask;
+    return (held & ~mask) != 0;
+}
+
+void LiveControls::dispatchFromUi(const String &id, float value)
+{
+    if (std::isfinite(value) && !blockedByOtherContact(id, value, Contact::ui))
+        dispatch(id, value);
+}
+
 void LiveControls::dispatchMidi(const midi::Action &action, float value,
                                 std::optional<double> receivedMs)
 {
@@ -88,7 +113,11 @@ void LiveControls::dispatchMidi(const midi::Action &action, float value,
         return jog(action.id == "a.jog" ? Deck::a : Deck::b, value,
                    receivedMs.value_or(wheelClock()));
     if (action.type != midi::Control::absolute)
-        return routeAction(action.id, value);
+    {
+        if (!blockedByOtherContact(action.id, value, Contact::midi))
+            routeAction(action.id, value);
+        return;
+    }
     const auto target = targetFor(action.id);
     if (!target || value < 0 || value > 1)
         return;

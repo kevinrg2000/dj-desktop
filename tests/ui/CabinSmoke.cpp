@@ -24,6 +24,7 @@ void checkMidi();
 void checkLive();
 void checkMarks();
 void checkCurves();
+void checkDeckLayouts();
 void checkPreparation();
 void checkPlatter();
 void checkGestures();
@@ -314,6 +315,7 @@ auto main(int argc, char **argv) -> int
             checkLive();
             checkMarks();
             checkCurves();
+            checkDeckLayouts();
             checkPreparation();
             checkPlatter();
             checkGestures();

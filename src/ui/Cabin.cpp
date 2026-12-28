@@ -67,6 +67,18 @@ Cabin::Cabin(app::Session &activeSession, bool useHardware, std::filesystem::pat
         browser.cancelLoadConfirmation();
         live.release();
     };
+    const auto showLayout = [this](app::DeckLayout layout)
+    {
+        deckA.setLayout(layout);
+        deckB.setLayout(layout);
+        effects.setLayout(layout);
+    };
+    showLayout(session.deckLayout());
+    effects.onLayout = [this, showLayout](app::DeckLayout layout)
+    {
+        showLayout(layout);
+        session.setDeckLayout(layout);
+    };
     configureZoom();
     waves.onEdit = [this](audio::Deck deck) { showGrid(deck); };
     gridPanel.onCollapse = [this] { showGrid(std::nullopt); };

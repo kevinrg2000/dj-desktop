@@ -98,15 +98,28 @@ auto Catalog::countSmart(const SmartRule &rule) -> int
 
 auto Catalog::smartLists() -> std::vector<SmartList>
 {
+    // Share the analysis and grid projection when multiple rules need it.
+    // The one-rule path can count directly without storing intermediate rows.
+    const auto hint = [this]
+    {
+        sql::Statement multiple(db.get(), "SELECT 1 FROM smart_lists LIMIT 1 OFFSET 1");
+        return multiple.step() ? "MATERIALIZED" : "NOT MATERIALIZED";
+    }();
     sql::Statement rows(
-        db.get(), "SELECT id,name,min_bpm,max_bpm,tone,genre,favorites,available FROM smart_lists "
-                  "ORDER BY name_key COLLATE dj_natural,id");
+        db.get(), std::string("WITH facts AS ") + hint +
+                      " (SELECT t.genre,t.favorite,t.status,t.protected_content,a.key_index," +
+                      catalogQuery::kBpm + " AS bpm FROM tracks t" + kGridJoin + analysisJoin() +
+                      ") SELECT id,name,min_bpm,max_bpm,tone,genre,favorites,available,"
+                      "(SELECT count(*) FROM facts t WHERE 1" +
+                      catalogQuery::smartCondition("t.bpm", "t.key_index") +
+                      ") FROM smart_lists s ORDER BY name_key COLLATE dj_natural,id");
     std::vector<SmartList> lists;
     while (rows.step())
     {
         SmartRule rule{readOptional(rows, 2), readOptional(rows, 3), readOptional(rows, 4),
                        rows.text(5),          rows.integer(6) != 0,  rows.integer(7) != 0};
-        const auto count = countSmart(rule);
+        validate(rule);
+        const auto count = static_cast<int>(rows.integer(8));
         lists.push_back({rows.integer(0), rows.text(1), std::move(rule), count});
     }
     return lists;

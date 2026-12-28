@@ -616,22 +616,52 @@ void checkSyncGeneration(Rig &rig, const juce::File &directory)
            "reject stale Sync without affecting pitch or transport");
 }
 
+template <typename Control> auto effectControl(ui::EffectBar &effects, const char *id) -> Control &
+{
+    auto *found = dynamic_cast<Control *>(effects.findChildWithID(id));
+    expect(found != nullptr, id);
+    return *found;
+}
+
 void checkWetDryBounds(ui::EffectBar &effects)
 {
-    auto *slider = dynamic_cast<juce::Slider *>(effects.findChildWithID("fx-wet"));
-    expect(slider && slider->isHorizontal() && slider->getWantsKeyboardFocus() &&
-               slider->getExplicitFocusOrder() == 11,
-           "Wet/Dry keeps its keyboard focus order");
+    constexpr std::array ids{"fx-wet", "fx-wet-b"};
+    constexpr std::array holds{"fx-hold-a", "fx-hold-b"};
+    for (std::size_t i = 0; i < ids.size(); ++i)
+    {
+        auto &slider = effectControl<juce::Slider>(effects, ids[i]);
+        auto &hold = effectControl<juce::TextButton>(effects, holds[i]);
+        expect(slider.isHorizontal() && slider.getWantsKeyboardFocus() &&
+                   slider.getExplicitFocusOrder() + 1 == hold.getExplicitFocusOrder(),
+               "Wet/Dry keeps its keyboard position before Hold on both decks");
+        expect(hold.getX() - slider.getRight() >= 8, "leave space after each Wet/Dry");
+        const auto minimum = slider.getPositionOfValue(0.);
+        const auto maximum = slider.getPositionOfValue(1.);
+        expect(minimum >= 11.F && maximum <= static_cast<float>(slider.getWidth()) - 11.F &&
+                   maximum - minimum >= 74.F,
+               "keep the entire Wet/Dry thumb visible and preserve its travel at both endpoints");
+    }
+}
+
+void checkEffectBounds(ui::EffectBar &effects)
+{
+    checkWetDryBounds(effects);
     const auto &children = effects.getChildren();
-    const auto latch = std::ranges::find_if(children, [](const auto *child)
-                                            { return child->getExplicitFocusOrder() == 12; });
-    expect(latch != children.end() && (*latch)->getX() - slider->getRight() >= 8,
-           "leave space between Wet/Dry and the deck B latch");
-    const auto minimum = slider->getPositionOfValue(0.);
-    const auto maximum = slider->getPositionOfValue(1.);
-    expect(minimum >= 11.F && maximum <= static_cast<float>(slider->getWidth()) - 11.F &&
-               maximum - minimum >= 74.F,
-           "show the whole Wet/Dry thumb and preserve usable travel at both endpoints");
+    for (const auto *component : children)
+    {
+        const auto bounds = component->getBounds();
+        expect(!bounds.isEmpty() && effects.getLocalBounds().contains(bounds),
+               "view and both FX control groups fit at every supported width");
+        for (const auto *other : children)
+            if (component != other)
+                expect(!bounds.intersects(other->getBounds()), "EQ, views and FX do not overlap");
+    }
+    auto &basic = effectControl<juce::TextButton>(effects, "deck-layout-basic");
+    auto &eq = effectControl<juce::ComboBox>(effects, "eq-mode");
+    auto &left = effectControl<juce::TextButton>(effects, "fx-latch-a");
+    auto &right = effectControl<juce::ComboBox>(effects, "fx-choice-b");
+    expect(left.getRight() < basic.getX() && eq.getRight() < right.getX(),
+           "the layout controls sit in the centre between A and B");
 }
 
 void checkEqSelector(Rig &rig)
@@ -639,35 +669,92 @@ void checkEqSelector(Rig &rig)
     ui::CabinLookAndFeel look;
     ui::EffectBar effects(rig.live);
     effects.setLookAndFeel(&look);
-    auto *mode = dynamic_cast<juce::ComboBox *>(effects.findChildWithID("eq-mode"));
-    expect(mode && mode->getWantsKeyboardFocus() && mode->getExplicitFocusOrder() == 1 &&
-               mode->getNumItems() == 2 && mode->getText() == juce::String::fromUTF8("EQ Clásico"),
+    auto &mode = effectControl<juce::ComboBox>(effects, "eq-mode");
+    expect(mode.getWantsKeyboardFocus() && mode.getExplicitFocusOrder() == 9 &&
+               mode.getNumItems() == 2 && mode.getText() == juce::String::fromUTF8("EQ Clásico"),
            "accessible global EQ selector starts classic");
     for (const auto width : {960, 1280, 1428, 1429, 1920})
     {
         effects.setSize(width, width == 960 ? 35 : 46);
-        checkWetDryBounds(effects);
-        const auto children = effects.getChildren();
-        for (const auto *item : children)
-        {
-            const auto bounds = item->getBounds();
-            expect(!bounds.isEmpty() && effects.getLocalBounds().contains(bounds) &&
-                       (item == mode || mode->getRight() <= bounds.getX()),
-                   "EQ and FX controls fit at every supported width");
-            for (const auto *other : children)
-                if (item != other)
-                    expect(!bounds.intersects(other->getBounds()), "EQ and FX do not overlap");
-        }
+        checkEffectBounds(effects);
     }
-    expect(mode->keyPressed(juce::KeyPress{juce::KeyPress::rightKey}), "move EQ with keyboard");
+    expect(mode.keyPressed(juce::KeyPress{juce::KeyPress::rightKey}), "move EQ with keyboard");
     effects.show();
-    expect(mode->getSelectedId() == 2, "redraw preserves pending EQ selection");
-    mode->onChange(); // Dispatch the native ComboBox callback without a modal event loop.
+    expect(mode.getSelectedId() == 2, "redraw preserves pending EQ selection");
+    mode.onChange();
     expect(rig.live.adaptiveEq(), "activate adaptive EQ by keyboard");
     effects.show();
     rig.live.setAdaptiveEq(false);
     effects.show();
-    expect(mode->getSelectedId() == 1, "reflect change from control state");
+    expect(mode.getSelectedId() == 1, "reflect change from control state");
+}
+
+void checkSharedEffects(ui::EffectBar &effects, Rig &rig)
+{
+    auto &choiceA = effectControl<juce::ComboBox>(effects, "fx-choice-a");
+    auto &choiceB = effectControl<juce::ComboBox>(effects, "fx-choice-b");
+    auto &timeA = effectControl<juce::ComboBox>(effects, "fx-beats-a");
+    auto &timeB = effectControl<juce::ComboBox>(effects, "fx-beats-b");
+    auto &wetA = effectControl<juce::Slider>(effects, "fx-wet");
+    auto &wetB = effectControl<juce::Slider>(effects, "fx-wet-b");
+    expect(choiceA.getTitle().contains("compartido") && choiceA.getNumItems() == 6 &&
+               choiceB.getNumItems() == 6,
+           "both menus announce six shared effects");
+    rig.click(rig.mapped("phaser"));
+    effects.show();
+    expect(choiceA.getSelectedId() == 6 && choiceB.getSelectedId() == 6, "MIDI updates both menus");
+    choiceB.setSelectedId(5, juce::sendNotificationAsync);
+    timeA.setSelectedId(7, juce::sendNotificationAsync);
+    effects.show();
+    expect(choiceB.getSelectedId() == 5 && timeA.getSelectedId() == 7,
+           "redraw keeps pending edits on either side");
+    choiceB.onChange();
+    timeA.onChange();
+    expect(choiceA.getSelectedId() == 5 && timeB.getSelectedId() == 7 &&
+               rig.live.decks[0].sound.effect == audio::Effect::reverb &&
+               rig.live.decks[1].sound.beats == 4.F,
+           "applying an edit mirrors both controls and updates the decks");
+    wetB.setValue(.9, juce::sendNotificationSync);
+    effects.show();
+    expect(juce::approximatelyEqual(wetA.getValue(), wetB.getValue()) &&
+               juce::approximatelyEqual(rig.live.decks[0].sound.wet, .9F) &&
+               rig.live.decks[0].sound.wet == rig.live.decks[1].sound.wet,
+           "Wet/Dry on B updates both decks and both sliders");
+}
+
+void checkEffectHolds()
+{
+    Rig rig;
+    ui::EffectBar effects(rig.live);
+    effects.setVisible(true);
+    auto &hold = effectControl<juce::TextButton>(effects, "fx-hold-a");
+    auto &latch = effectControl<juce::TextButton>(effects, "fx-latch-b");
+    auto &basic = effectControl<juce::TextButton>(effects, "deck-layout-basic");
+    auto &full = effectControl<juce::TextButton>(effects, "deck-layout-full");
+    const auto &a = rig.live.decks[0];
+    const auto &b = rig.live.decks[1];
+    std::optional<app::DeckLayout> chosen;
+    effects.onLayout = [&](app::DeckLayout layout) { chosen = layout; };
+    expect(full.getToggleState() && !basic.getToggleState(), "selected view starts Complete");
+    latch.onClick();
+    expect(!a.sound.fx && b.sound.fx && b.locked, "B latch affects only B");
+    expect(
+        static_cast<juce::Component &>(hold).keyPressed(juce::KeyPress{juce::KeyPress::spaceKey}) &&
+            a.sound.fx && a.held,
+        "holding by keyboard affects only the intended deck");
+    basic.onClick();
+    expect(chosen == app::DeckLayout::basic && basic.getToggleState() && !full.getToggleState() &&
+               a.held && b.locked,
+           "view selection retains live FX holds and latches");
+    rig.send(rig.mapped("a.fxHold"), 127);
+    effects.setVisible(false);
+    expect(a.held && b.locked, "hide drops the UI hold while preserving learned MIDI and latch");
+    rig.send(rig.mapped("a.fxHold"), 0);
+    expect(!a.held && b.locked, "after hiding, MIDI release ends A without ending B");
+    effects.setLayout(app::DeckLayout::full);
+    expect(full.getToggleState() && chosen == app::DeckLayout::basic,
+           "restoring a layout does not invoke the change callback");
+    checkSharedEffects(effects, rig);
 }
 
 void captureWetDry(app::Session &session)
@@ -1176,6 +1263,7 @@ void checkLive()
     Rig rig;
     loadTracks(rig, tracks.directory);
     checkEqSelector(rig);
+    checkEffectHolds();
     captureWetDry(rig.session);
     checkDeckIndicators(rig);
     checkPhaseSync(tracks.directory);
