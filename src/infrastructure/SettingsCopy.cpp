@@ -25,9 +25,10 @@ namespace fs = std::filesystem;
 struct Preference
 {
     const char *filename;
-    std::array<std::string_view, 3> values;
+    std::array<std::string_view, 4> values;
 };
 constexpr std::array kPreferences{Preference{"deck-layout-v1.txt", {"basic", "pads", "full"}},
+                                  Preference{"wave-v1.txt", {"00", "01", "10", "11"}},
                                   Preference{"eq-v1.txt", {"classic", "adaptive", {}}},
                                   Preference{"crossfader-v1.txt", {"linear", "power", "cut"}}};
 

@@ -295,6 +295,68 @@ TEST_CASE("Alternatives validate only competitive candidates and discard partial
     CHECK(empty->empty());
 }
 
+TEST_CASE("Energy reorders a complete tempo tie across pages", "[suggestion]")
+{
+    LocalSuggestions local;
+    Catalog catalog(local.folder / "catalog.sqlite");
+    std::vector<Track> inputs;
+    constexpr int kCount = 205;
+    for (int index = 0; index < kCount; ++index)
+    {
+        const auto isTie = index < 3 || index >= kCount - 2;
+        auto candidate = row(local.child(std::to_string(index) + ".wav"), isTie ? 100. : 101., 0);
+        candidate.identity = "synthetic-" + std::to_string(index);
+        candidate.analysis->energy = index == kCount - 2 || !isTie ? 0.5 : 0.1;
+        inputs.push_back(std::move(candidate));
+    }
+    REQUIRE(catalog.add(inputs) == kCount);
+    for (const auto &input : inputs)
+        catalog.saveAnalysis(catalog.find(input.path).value(), *input.analysis);
+
+    Query query;
+    query.sort = Sort::title;
+    SuggestionReference reference{100., 0, {}, 0.5};
+    const auto result = catalog.suggestions(query, reference);
+    REQUIRE(result);
+    REQUIRE(result->size() == 3);
+    CHECK(result->front().track.path == inputs[kCount - 2].path);
+    CHECK(result->front().reason.energy == 0.5);
+    CHECK(result->at(1).track.path == inputs[0].path);
+    CHECK(result->at(2).track.path == inputs[1].path);
+    REQUIRE(catalog.suggest(query, reference));
+    CHECK(catalog.suggest(query, reference)->track.path == inputs[kCount - 2].path);
+
+    bool cancelled{};
+    CHECK(!catalog.suggestions(
+        query, reference, [&] { return cancelled; },
+        [&](const Track &track)
+        {
+            if (track.path == inputs[kCount - 2].path)
+                cancelled = true;
+            return true;
+        }));
+    CHECK(cancelled);
+
+    auto unmeasured = *inputs.back().analysis;
+    unmeasured.energy.reset();
+    catalog.saveAnalysis(catalog.find(inputs.back().path).value(), unmeasured);
+    const auto fallback = catalog.suggestions(query, reference);
+    REQUIRE(fallback);
+    REQUIRE(fallback->size() == 3);
+    for (std::size_t index = 0; index < 3; ++index)
+        CHECK(fallback->at(index).track.path == inputs[index].path);
+
+    const auto absent = catalog.find(inputs.back().path)->id;
+    const auto localOnly = catalog.suggest(query, reference, {}, [absent](const Track &track)
+                                           { return track.id != absent; });
+    REQUIRE(localOnly);
+    CHECK(localOnly->track.path == inputs[kCount - 2].path);
+
+    reference.energy.reset();
+    REQUIRE(catalog.suggest(query, reference));
+    CHECK(catalog.suggest(query, reference)->track.path == inputs[0].path);
+}
+
 TEST_CASE("Alternatives distinguish an invalid catalog from an empty catalog", "[suggestion]")
 {
     LocalSuggestions local;
@@ -321,6 +383,7 @@ TEST_CASE("Rank alternatives over 10000 synthetic references", "[.suggestion-sca
             auto candidate = row(local.child(std::to_string(index) + ".wav"),
                                  index >= kCount - 3 ? 100. : 120., 0);
             candidate.identity = "track-" + std::to_string(index);
+            candidate.analysis->energy = index == kCount - 1 ? 0.5 : 0.125;
             items.push_back(std::move(candidate));
         }
         REQUIRE(catalog.add(items) == kBatch);
@@ -350,6 +413,23 @@ TEST_CASE("Rank alternatives over 10000 synthetic references", "[.suggestion-sca
     CHECK(result->at(1).track.path == local.child("9998.wav"));
     CHECK(result->at(2).track.path == local.child("9999.wav"));
     CHECK(validations == 6);
+    validations = 0;
+    const auto measuredStart = std::chrono::steady_clock::now();
+    const auto measured = catalog.suggestions(query, {100., 0, {}, 0.5}, {},
+                                              [&](const Track &)
+                                              {
+                                                  ++validations;
+                                                  return true;
+                                              });
+    const auto measuredElapsed = std::chrono::steady_clock::now() - measuredStart;
+    std::cout << "suggestions-with-energy,10000,"
+              << std::chrono::duration<double, std::milli>(measuredElapsed).count() << " ms\n";
+    CHECK(validations == 6);
+    REQUIRE(measured);
+    REQUIRE(measured->size() == 3);
+    CHECK(measured->at(0).track.path == local.child("9999.wav"));
+    CHECK(measured->at(1).track.path == local.child("9997.wav"));
+    CHECK(measured->at(2).track.path == local.child("9998.wav"));
 }
 } // namespace
 } // namespace dj::library

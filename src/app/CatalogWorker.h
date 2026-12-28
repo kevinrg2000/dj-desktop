@@ -71,6 +71,7 @@ struct SuggestionResult
     std::uint64_t ticket{};
     audio::Deck deck{};
     double referenceBpm{};
+    std::optional<double> referenceEnergy{};
     std::optional<Suggestion> match{};
     std::array<Id, 3> choices{};
     std::size_t count{}, index{};

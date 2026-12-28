@@ -37,6 +37,13 @@ class WaveDisplay::Lane final : public juce::Component
               const app::DeckControls *controls);
     void setZoom(int seconds, int percent);
     void setChannels(waveDrawing::Channels);
+    void setWaveOptions(bool colour, bool loops)
+    {
+        bands = colour;
+        savedLoops = loops;
+        plot.setTooltip({});
+        repaint(detail);
+    }
     void setGrid(const grid::BeatGrid &, bool editing, bool canEdit);
     [[nodiscard]] auto beat() const -> waveDrawing::Light { return activeBeat; }
     auto gridButton() -> CabinButton & { return edit; }
@@ -50,6 +57,7 @@ class WaveDisplay::Lane final : public juce::Component
       public:
         explicit Detail(Lane &lane);
         void paint(juce::Graphics &) override {}
+        void mouseMove(const juce::MouseEvent &) override;
         void mouseDown(const juce::MouseEvent &) override;
         void mouseDrag(const juce::MouseEvent &) override;
         void mouseUp(const juce::MouseEvent &) override;
@@ -88,7 +96,7 @@ class WaveDisplay::Lane final : public juce::Component
     int zoom{kDefaultWindowSeconds};
     waveDrawing::Light activeBeat;
     waveDrawing::Channels channels{waveDrawing::Channels::automatic};
-    bool mono{}, ended{};
+    bool mono{}, ended{}, bands{}, savedLoops{true};
 };
 
 WaveDisplay::Lane::Detail::Detail(Lane &owner)
@@ -103,6 +111,23 @@ WaveDisplay::Lane::Detail::Detail(Lane &owner)
     setComponentID(lane.deck == audio::Deck::a ? "wave-detail-a" : "wave-detail-b");
     textFromValueFunction = [](double value) { return secondsText(value); };
     onValueChange = [this] { lane.seek(getValue()); };
+}
+
+void WaveDisplay::Lane::Detail::mouseMove(const juce::MouseEvent &event)
+{
+    juce::Slider::mouseMove(event);
+    if (!lane.waveform || getWidth() <= 0)
+        return;
+    const auto scale = static_cast<double>(lane.zoom) / getWidth();
+    const auto at =
+        lane.position + (static_cast<double>(event.position.x) - getWidth() * .5) * scale;
+    auto visible = lane.marks;
+    if (!lane.savedLoops)
+    {
+        visible.savedLoop.reset();
+        visible.namedLoops = {};
+    }
+    setTooltip(waveDrawing::referenceHelp(visible, at, scale * 5.));
 }
 
 void WaveDisplay::Lane::Detail::mouseDown(const juce::MouseEvent &event)
@@ -348,7 +373,11 @@ void WaveDisplay::Lane::drawDetail(juce::Graphics &graphics)
     const auto window = static_cast<double>(zoom);
     const waveDrawing::Window visible{(dragGeneration != 0 ? dragPosition : position) -
                                           window / 2.0,
-                                      window, heightScale, channels};
+                                      window,
+                                      heightScale,
+                                      channels,
+                                      bands,
+                                      savedLoops};
     waveDrawing::detail(graphics, {*waveform, beatGrid, marks, visible, bounds, ink, duration, mono,
                                    hasPulseStrip()});
     if (plot.hasKeyboardFocus(false))
@@ -409,6 +438,12 @@ void WaveDisplay::setVisibleDecks(VisibleDecks next)
     laneA->setVisible(next != VisibleDecks::b);
     laneB->setVisible(next != VisibleDecks::a);
     resized();
+}
+
+void WaveDisplay::setWaveOptions(bool bands, bool savedLoops)
+{
+    laneA->setWaveOptions(bands, savedLoops);
+    laneB->setWaveOptions(bands, savedLoops);
 }
 
 void WaveDisplay::setChannels(waveDrawing::Channels channels)

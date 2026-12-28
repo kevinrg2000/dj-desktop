@@ -2,7 +2,7 @@
 
 [Comparación original de 21 tareas](benchmark-mezcla.html) · [Seguimiento de la mezcla](SEGUIMIENTO_MEZCLA.md) · [Propuesta de saltos y cola](design/saltos-cola.md)
 
-Esta actualización del 27 de diciembre de 2026 contrasta el código y las pruebas locales con las tareas de la comparación original. La tabla histórica de abajo corresponde a versiones anteriores. Las referencias externas no se han vuelto a evaluar.
+El [estado de las 21 tareas](ESTADO_TRANSICIONES.md) incluye las mejoras de preparación manual. Esta actualización del 28 de diciembre de 2026 contrasta el código y las pruebas locales con las tareas de la comparación original. La tabla histórica de abajo corresponde a versiones anteriores. Las referencias externas no se han vuelto a evaluar.
 
 | Tarea | Estado en Mac | Siguiente comprobación o mejora |
 |---|---|---|
@@ -10,10 +10,10 @@ Esta actualización del 27 de diciembre de 2026 contrasta el código y las prueb
 | Sync y fase | Sync puntual con pulsos medidos y ajuste al tempo más cercano a mitad, igual o doble | Seguimiento continuo y control de deriva |
 | Hot Cues y loops | Ocho marcas, último loop y [cuatro loops con nombre](USO.md#mis-loops) por pista. Auto Loop respeta los pulsos medidos y el punto de entrada | Revisar la recuperación con el controlador físico |
 | Rejilla y primer golpe | Pulsos de tempo variable, rejilla manual y recuperación de mapas dañados | Correcciones por secciones y referencia musical anotada |
-| Próxima canción | [Tres opciones por tempo y tonalidad](BIBLIOTECA.md#sugerir-la-siguiente-pista) en el filtro actual, sin carga automática | Valorar la energía de las pistas |
+| Próxima canción | [Tres opciones por tempo y tonalidad](BIBLIOTECA.md#sugerir-la-siguiente-pista) en el filtro actual con desempate por energía | Contrastar la actividad estimada con material autorizado |
 | Grabar por compases | Captura con inicio manual en A, B o máster | Capturar a partir del siguiente «1» confirmado |
 | Montar y escuchar | Cuatro carriles, grupos, Play por PFL o máster, secuencia, WAV y envío a deck o pad | Verificar desconexión y ausencia de fugas con dispositivos reales |
-| Ondas | Selección de decks y canales, zoom, pulso, compás, cues y loop activo | Color por bandas y loop guardado inactivo |
+| Ondas | Selección de decks y canales, zoom, pulso, compás, cues, bandas, entrada, salida y loops activos o guardados | Revisar legibilidad durante una mezcla real |
 | Pads y saltos | Beat Jump de ±1, 2, 4 y 8 tiempos y [Roll momentáneo de 1/32 a 4](USO.md#hacer-un-roll-sin-perder-el-tiempo) | Comprobar pulsaciones simultáneas en la consola |
 | Mezcla armónica | Tonalidad, sugerencias y [bloqueo de tono con protección de golpes aislados](#medición-de-key-lock) | Comprobar la calidad percibida y evaluar la transposición |
 | Sampler | Ocho pads por deck. [Montajes de Compases persistentes](COMPASES.md#guardar-un-montaje-en-sampler) | Varios bancos y nivel por muestra |

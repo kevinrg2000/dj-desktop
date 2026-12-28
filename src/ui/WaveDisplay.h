@@ -41,6 +41,7 @@ class WaveDisplay final : public juce::Component
     void setGrid(audio::Deck deck, const grid::BeatGrid &, bool editing, bool canEdit);
     void setZoom(int seconds, int percent);
     void setVisibleDecks(VisibleDecks);
+    void setWaveOptions(bool bands, bool savedLoops);
     void setChannels(waveDrawing::Channels);
     void resized() override;
 

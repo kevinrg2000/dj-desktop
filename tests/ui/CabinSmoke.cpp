@@ -25,6 +25,8 @@ void checkLive();
 void checkMarks();
 void checkCurves();
 void checkDeckLayouts();
+void checkWaveReferences();
+void checkTransitionMenu();
 void checkPreparation();
 void checkPlatter();
 void checkGestures();
@@ -316,6 +318,8 @@ auto main(int argc, char **argv) -> int
             checkMarks();
             checkCurves();
             checkDeckLayouts();
+            checkWaveReferences();
+            checkTransitionMenu();
             checkPreparation();
             checkPlatter();
             checkGestures();

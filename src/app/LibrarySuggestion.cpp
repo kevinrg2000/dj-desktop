@@ -6,6 +6,14 @@
 
 namespace dj::library
 {
+namespace
+{
+auto measuredActivity(const std::shared_ptr<const Track> &track) -> std::optional<double>
+{
+    return track && track->analysis ? track->analysis->energy : std::nullopt;
+}
+} // namespace
+
 void Library::search(Query query)
 {
     suggestionTicket = 0;
@@ -39,7 +47,7 @@ void Library::validateSuggestion()
         return;
     const auto i = static_cast<std::size_t>(suggestionDeck);
     if (!live || !live->decks[i].trackReady || live->decks[i].effectiveTempo() != suggestionBpm ||
-        referenceKey(i) != suggestionKey)
+        referenceKey(i) != suggestionKey || measuredActivity(loaded[i]) != suggestionEnergy)
         clearSuggestion();
 }
 
@@ -52,11 +60,13 @@ auto Library::suggest(audio::Deck deck) -> bool
     SuggestionReference ref;
     ref.bpm = side.effectiveTempo();
     ref.key = referenceKey(i);
+    ref.energy = measuredActivity(loaded[i]);
     const auto advance = suggestion.match && suggestionDeck == deck && suggestionBpm == ref.bpm &&
-                         suggestionKey == ref.key;
+                         suggestionKey == ref.key && suggestionEnergy == ref.energy;
     suggestionDeck = deck;
     suggestionBpm = ref.bpm;
     suggestionKey = ref.key;
+    suggestionEnergy = ref.energy;
     for (std::size_t j = 0; j < loaded.size(); ++j)
         if (loaded[j])
             ref.excluded[j] = *loaded[j];

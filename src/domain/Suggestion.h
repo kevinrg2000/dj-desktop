@@ -27,6 +27,7 @@ struct SuggestionReference
     double bpm{};
     int key{-1};
     std::array<std::optional<Track>, 2> excluded{};
+    std::optional<double> energy{};
 };
 
 struct SuggestionReason
@@ -35,6 +36,7 @@ struct SuggestionReason
     HarmonicRelation harmony{};
     double bpm{}, percent{};
     bool manualGrid{};
+    std::optional<double> energy{};
 };
 
 struct Suggestion
@@ -112,7 +114,13 @@ struct Suggestion
         group = compatible ? SuggestionGroup::closeHarmonic : SuggestionGroup::closeTempo;
     else if (percent <= 8. + kRoundoff)
         group = SuggestionGroup::withinEight;
-    return SuggestionReason{group, harmony, bpm, percent, track.grid.has_value()};
+    const auto energy = track.analysis ? track.analysis->energy : std::nullopt;
+    return SuggestionReason{group,
+                            harmony,
+                            bpm,
+                            percent,
+                            track.grid.has_value(),
+                            energy && validEnergy(*energy) ? energy : std::nullopt};
 }
 
 [[nodiscard]] inline auto betterSuggestion(const SuggestionReason &a, const SuggestionReason &b)

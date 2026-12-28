@@ -36,13 +36,17 @@ auto seed(const std::filesystem::path &database, const std::array<juce::File, 4>
     for (const auto &file : files)
         tracks.push_back(library::inspect(file.getFullPathName().toStdString(), true));
     check(catalog.add(tracks) == 4, "store suggestion fixtures");
+    constexpr std::array activity{.5, .52, .29, .83};
     constexpr std::array tempi{12000, 12080, 11880, 12200};
     const auto playlist = catalog.create("Selección de prueba");
     for (std::size_t i = 0; i < tracks.size(); ++i)
     {
         tracks[i] = catalog.find(tracks[i].path).value();
-        catalog.saveAnalysis(tracks[i],
-                             {.frames = 2880000, .rate = 48000, .bpm100 = tempi[i], .key = 0});
+        catalog.saveAnalysis(tracks[i], {.frames = 2880000,
+                                         .rate = 48000,
+                                         .bpm100 = tempi[i],
+                                         .key = 0,
+                                         .energy = activity[i]});
         if (i == 3)
             for (int occurrence = 0; occurrence < 100; ++occurrence)
                 catalog.append(playlist, tracks[i].id);
@@ -106,6 +110,14 @@ struct Cycle
         check(row.item == selected.match->track.item, "focus the suggested occurrence");
         const auto fraction = juce::String(index + 1) + "/" + juce::String(count);
         const auto description = notice.getDescription();
+        check(notice.getText().contains("BPM"),
+              "keep the tempo unit in compact suggestion notices");
+        const auto expected = file.getFileName().startsWith("Alfa")   ? "Energía estimada similar"
+                              : file.getFileName().startsWith("Beta") ? "Menos energía"
+                                                                      : "Más energía";
+        check(description.contains(juce::String::fromUTF8(expected)) &&
+                  notice.getTooltip().contains(juce::String::fromUTF8(expected)),
+              "suggestion explains candidate activity relative to the selected deck");
         const auto tooltip = table.getTableListBoxModel()->getCellTooltip(table.getSelectedRow(),
                                                                           ui::BrowserTable::title);
         if (!description.contains(fraction) || !description.contains("BPM") ||

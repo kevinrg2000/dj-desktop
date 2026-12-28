@@ -100,6 +100,8 @@ class Session final
     auto pendingMarks() noexcept -> io::MarkQueue * { return memory.get(); }
     void cancelPhase();
     auto syncPhase(audio::Deck, const audio::PhaseGrid &) -> std::uint64_t;
+    [[nodiscard]] auto waveOptions() const -> WaveOptions;
+    void setWaveOptions(WaveOptions);
     [[nodiscard]] auto deckLayout() const -> DeckLayout;
     void setDeckLayout(DeckLayout layout);
     void setAdaptiveEq(bool enabled);

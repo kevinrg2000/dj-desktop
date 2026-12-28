@@ -60,11 +60,11 @@ On Windows, use `py -3 scripts/bootstrap.py Catch2 JUCE SQLite` if Python is ava
 ## Package and run locally
 
 ```sh
-cmake --install build/release --prefix build/package/Carpetas
+cmake --install build/release --prefix build/package/Transiciones
 python3 scripts/source_package.py
 ```
 
-The Mac app is installed at `build/package/Carpetas/DJ Desktop.app`. The source ZIP is in the same folder. Previous packages remain separate. Do not open another instance over an active session. Windows x64 builds use the same source and install commands on Windows, producing `build/package/Carpetas/DJ Desktop.exe`. Windows execution and physical controller validation remain pending. See [Windows verification](docs/WINDOWS.md) and [the checkpoint](CHECKPOINT.md) for actual results.
+The Mac app is installed at `build/package/Transiciones/DJ Desktop.app`. The source ZIP is in the same folder. Previous packages remain separate. Do not open another instance over an active session. Windows x64 builds use the same source and install commands on Windows, producing `build/package/Transiciones/DJ Desktop.exe`. Windows execution and physical controller validation remain pending. See [Windows verification](docs/WINDOWS.md) and [the checkpoint](CHECKPOINT.md) for actual results.
 
 ## Quality checks
 

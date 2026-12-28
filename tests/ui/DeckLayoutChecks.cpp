@@ -120,6 +120,25 @@ void checkSettings()
     check(directory.root.createDirectory().wasOk(), "isolated settings");
     const auto file = directory.root.getChildFile("output-v1.json");
     const auto data = file.getSiblingFile("deck-layout-v1.txt");
+    for (const auto options : {app::WaveOptions{true, false}, app::WaveOptions{true, true},
+                               app::WaveOptions{false, false}, app::WaveOptions{false, true}})
+    {
+        {
+            app::Session session(std::make_unique<audio::test::TestBackend>(), file);
+            session.setWaveOptions(options);
+        }
+        app::Session session(std::make_unique<audio::test::TestBackend>(), file);
+        ui::Cabin cabin(session, false, ":memory:");
+        const auto &box = child<juce::ComboBox>(cabin, "wave-zoom");
+        check(session.waveOptions() == options &&
+                  box.getDescription().contains("Por bandas") == options.bands &&
+                  box.getDescription().contains("Loops guardados visibles") == options.savedLoops,
+              "persist both waveform settings");
+    }
+    const auto prefs = file.getSiblingFile("wave-v1.txt");
+    check(prefs.replaceWithData("1", 2) &&
+              app::OutputPreferences(file).waveOptions() == app::WaveOptions{},
+          "reject malformed waveform preference");
     reopen(file, DeckLayout::full, DeckLayout::basic);
     reopen(file, DeckLayout::basic, DeckLayout::pads);
     reopen(file, DeckLayout::pads, DeckLayout::full);

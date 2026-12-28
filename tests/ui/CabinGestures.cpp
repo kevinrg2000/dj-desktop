@@ -423,6 +423,20 @@ auto waveformData() -> app::RenderedMix
     track->sampleRateHz = 48000.;
     track->left.resize(48000 * 12);
     track->right.resize(track->left.size());
+    // Filtered, non-musical test noise with independent channel polarity.
+    std::uint32_t sequence = 17;
+    float filtered{};
+    for (std::size_t i = 0; i < track->left.size(); ++i)
+    {
+        sequence = sequence * 1664525U + 1013904223U;
+        const auto sample = static_cast<float>(sequence >> 8U) / 8388608.F - 1.F;
+        const auto section = (i / 24000) % 3;
+        const auto coefficient = section == 0 ? .012F : section == 1 ? .16F : .98F;
+        filtered += coefficient * (sample - filtered);
+        const auto gain = section == 0 ? 3.F : section == 1 ? .95F : .48F;
+        track->left[i] = std::clamp(filtered * gain, -.95F, .95F);
+        track->right[i] = -track->left[i] * .7F;
+    }
     for (std::size_t f = 1000; f < track->left.size(); f += 10619)
     {
         const auto peak = static_cast<float>((f / 10619) % 6 + 1) / 7.F;
@@ -529,12 +543,43 @@ void checkPadBank(Rig &rig, const juce::File &screenshots)
     checkPadMode(rig, deckB, 1);
 }
 
+void checkTransitionViews(Rig &rig, juce::ComboBox &zoom, const juce::File &screenshots)
+{
+    check(rig.session.waveOptions() == app::WaveOptions{},
+          "start in deck colour with saved loops visible");
+    const auto before = rig.snapshot();
+    selectWaveOption(zoom, "Por bandas");
+    zoom.setSelectedId(208, juce::sendNotificationSync);
+    check(rig.session.waveOptions() == app::WaveOptions{true, false} && zoom.getSelectedId() == 8 &&
+              zoom.getDescription().contains("Por bandas"),
+          "saved loops are independent of colour and time");
+    zoom.setSelectedId(208, juce::sendNotificationSync);
+    for (const auto [width, height] : {std::pair{960, 660}, {1280, 800}, {1920, 1080}})
+    {
+        rig.cabin.setSize(width, height);
+        for (const int span : {1, 32})
+        {
+            zoom.setSelectedId(span, juce::sendNotificationSync);
+            selectWaveOption(zoom, span == 1 ? "Dos ondas L y R" : "Una onda combinada");
+            capture(rig.cabin, screenshots,
+                    "bandas-" + juce::String(span) + "-" + juce::String(width),
+                    width == 1920 ? 2 : 1);
+        }
+    }
+    selectWaveOption(zoom, "Por deck");
+    zoom.setSelectedId(8, juce::sendNotificationSync);
+    check(rig.snapshot().positionSeconds == before.positionSeconds &&
+              rig.snapshot().loadGeneration == before.loadGeneration &&
+              !rig.snapshot().playRequested,
+          "colour and reference views never transport");
+}
+
 void checkWavePresentations(const juce::File &screenshots)
 {
     const GestureWorkspace workspace;
     Rig rig(workspace.path);
     auto &zoom = control<juce::ComboBox>(rig.cabin, "wave-zoom");
-    check(zoom.getNumItems() == 16 && zoom.getSelectedId() == 8 && zoom.getText().endsWith("100 %"),
+    check(zoom.getNumItems() == 19 && zoom.getSelectedId() == 8 && zoom.getText().endsWith("100 %"),
           "all waveform settings share the existing zoom selector");
     check(rig.session.loadMix(Deck::a, waveformData(), "Forma de prueba A") != 0 &&
               rig.session.loadMix(Deck::b, waveformData(), "Forma de prueba B") != 0,
@@ -551,6 +596,7 @@ void checkWavePresentations(const juce::File &screenshots)
     checkPadBank(rig, screenshots);
     rig.session.seek(Deck::b, 4.);
     rig.position(4.);
+    checkTransitionViews(rig, zoom, screenshots);
     const Drag stale{rig.detail};
     rig.detail.mouseDown(stale.event(0.F, true));
     rig.detail.mouseDrag(stale.event(-43.F, true));

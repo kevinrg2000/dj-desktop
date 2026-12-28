@@ -150,6 +150,10 @@ constexpr std::array kMigrations{
         CREATE INDEX history_time ON history_items(session,played_at,id);
         CREATE INDEX history_track ON history_items(track);
         PRAGMA user_version=11;
+    )SQL",
+    R"SQL(
+        ALTER TABLE track_analysis ADD COLUMN energy REAL CHECK(energy BETWEEN 0.0 AND 1.0);
+        PRAGMA user_version=12;
     )SQL"};
 constexpr auto kLatestVersion = static_cast<std::int64_t>(kMigrations.size());
 
@@ -315,6 +319,8 @@ void verifyCatalogShape(sqlite3 *db, std::int64_t schema)
             SELECT id,started_at FROM history_sessions LIMIT 0;
             SELECT id,session,track,deck,played_at FROM history_items LIMIT 0;
         )SQL");
+    if (schema >= 12)
+        execute(db, "SELECT energy FROM track_analysis LIMIT 0");
 }
 
 void applyMigrations(sqlite3 *db, std::int64_t previous)
@@ -385,7 +391,7 @@ void migrate(sqlite3 *db, const std::filesystem::path &path)
     previous = version(db);
     if (previous == kLatestVersion)
         return;
-    const bool retain = previous == 9 || previous == 10;
+    const bool retain = previous >= 9;
     const auto archive = retain ? reserveArchive(path, previous) : std::filesystem::path{};
     std::filesystem::path saved;
     try

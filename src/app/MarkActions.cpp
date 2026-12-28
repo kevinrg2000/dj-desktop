@@ -7,6 +7,15 @@
 
 namespace dj::app
 {
+auto transitionTime(double seconds) -> juce::String
+{
+    const auto cents = static_cast<juce::int64>(
+        std::round((std::isfinite(seconds) ? std::clamp(seconds, 0., 36000.) : 0.) * 100.));
+    return juce::String(cents / 6000).paddedLeft('0', 2) + ":" +
+           juce::String(cents / 100 % 60).paddedLeft('0', 2) + "," +
+           juce::String(cents % 100).paddedLeft('0', 2);
+}
+
 auto Session::trackMemory() -> io::MarkQueue &
 {
     if (!memory)
@@ -25,9 +34,9 @@ void LiveControls::restoreMarks(Deck id, const TrackInfo &info, double duration)
         return;
     d.markSource = info.source;
     const auto &other = state(id == Deck::a ? Deck::b : Deck::a);
-    d.namedLoopRequest = other.markSource && library::sameSource(*info.source, *other.markSource)
-                             ? other.namedLoopRequest
-                             : 0;
+    const auto mirrored = other.markSource && library::sameSource(*info.source, *other.markSource);
+    d.namedLoopRequest = mirrored ? other.namedLoopRequest : 0;
+    d.transitionRequest = mirrored ? other.transitionRequest : 0;
     d.markDuration = duration;
     try
     {
@@ -151,6 +160,84 @@ auto LiveControls::editNamedLoop(Deck id, std::uint64_t generation, const NamedL
     return true;
 }
 
+namespace
+{
+auto transitionMessage(TransitionMark mark, audio::Deck id, std::optional<double> position)
+    -> juce::String
+{
+    const auto label = mark == TransitionMark::entry ? tr("Entrada") : tr("Salida");
+    const auto name = label + (id == audio::Deck::a ? " A" : " B");
+    return position ? name + tr(" guardada · ") + transitionTime(*position)
+                    : name + tr(" eliminada");
+}
+
+auto transitionsChanged() -> juce::String
+{
+    return tr("No se guardó la marca. Vuelve a abrir el menú para reintentar.");
+}
+} // namespace
+
+auto LiveControls::editTransitionMark(Deck id, std::uint64_t generation, const TransitionEdit &edit)
+    -> bool
+{
+    auto &d = state(id);
+    if (!namedLoopTrack(id, generation) || !d.markSource || !d.marksReady || d.transitionRequest ||
+        edit.previousEntry != d.entry || edit.previousExit != d.exit)
+        return false;
+    if (edit.position &&
+        (!std::isfinite(*edit.position) || *edit.position < 0. || *edit.position > d.markDuration))
+        return false;
+
+    io::TrackMarks updated;
+    updated.entry = edit.mark == TransitionMark::entry ? edit.position : d.entry;
+    updated.exit = edit.mark == TransitionMark::exit ? edit.position : d.exit;
+    if (updated.entry && updated.exit && *updated.entry >= *updated.exit)
+        return false;
+    const auto current = library::inspect(d.markSource->path, false);
+    if (current.status != library::Status::available ||
+        !library::sameSource(current, *d.markSource))
+    {
+        inform(tr("El archivo cambió o no está disponible. Vuelve a cargarlo."));
+        return false;
+    }
+
+    try
+    {
+        d.transitionRequest = session.trackMemory().submit(
+            d.markSource, d.markDuration, std::move(updated), io::TrackMarks::kTransitionMask);
+    }
+    catch (const std::exception &)
+    {
+        d.transitionRequest = 0;
+    }
+    if (!d.transitionRequest)
+    {
+        inform(transitionsChanged());
+        return false;
+    }
+    d.transitionNotice = transitionMessage(edit.mark, id, edit.position);
+    auto &other = state(id == Deck::a ? Deck::b : Deck::a);
+    if (other.markSource && library::sameSource(*d.markSource, *other.markSource))
+        other.transitionRequest = d.transitionRequest;
+    return true;
+}
+
+void LiveControls::applyTransitionResult(Deck id, const io::MarkQueue::Result &result)
+{
+    auto &d = state(id);
+    if (d.transitionRequest != result.ticket)
+        return;
+    d.transitionRequest = 0;
+    if (result.success)
+    {
+        d.entry = result.marks.entry;
+        d.exit = result.marks.exit;
+    }
+    if (namedLoopTrack(id, d.generation) && d.transitionNotice.isNotEmpty())
+        inform(result.success ? d.transitionNotice : transitionsChanged());
+    d.transitionNotice.clear();
+}
+
 void LiveControls::pollMarks()
 {
     auto *queue = session.pendingMarks();
@@ -158,10 +245,14 @@ void LiveControls::pollMarks()
         return;
     while (const auto result = queue->poll())
     {
-        if (!result->success)
+        const auto transition = std::ranges::any_of(
+            decks, [&result](const auto &d) { return d.transitionRequest == result->ticket; });
+        if (!result->success && !transition)
             inform(tr("No se pudo acceder a las marcas. Revisa espacio y permisos."));
-        for (auto &d : decks)
+        for (std::size_t index = 0; index < decks.size(); ++index)
         {
+            auto &d = decks[index];
+            applyTransitionResult(static_cast<Deck>(index), *result);
             if (d.namedLoopRequest == result->ticket)
             {
                 d.namedLoopRequest = 0;
@@ -181,6 +272,8 @@ void LiveControls::pollMarks()
             d.marks = result->marks.cues;
             d.savedLoop = result->marks.loop;
             d.namedLoops = result->marks.named;
+            d.entry = result->marks.entry;
+            d.exit = result->marks.exit;
             d.marksReady = true;
             d.unconfirmedLoop = false;
             d.dirtyMarks = 0;

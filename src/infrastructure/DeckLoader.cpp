@@ -127,6 +127,8 @@ auto mergeAnalysis(const library::Track &track, const library::Analysis &measure
     }
     if (track.analysisVersion < library::kEqAnalysisVersion || !data.eqDb || !validEq(*data.eqDb))
         data.eqDb = measured.eqDb;
+    if (!data.energy)
+        data.energy = measured.energy;
     return data;
 }
 
@@ -152,6 +154,8 @@ auto prepareFile(const std::filesystem::path &path, const std::optional<library:
                 analysis = *previous;
             output.waveform = wave::analyze(track.left, track.right, track.sampleRateHz, cancelled,
                                             0., analysis ? &*analysis : nullptr);
+            if (analysis && output.waveform && !analysis->energy)
+                analysis->energy = output.waveform->rhythmicEnergy();
             if (!analysis && output.waveform)
             {
                 analysis = wave::prepareTrack(track, *output.waveform, cancelled);

@@ -1,3 +1,4 @@
+#include "infrastructure/PrivateDirectory.h"
 #include "infrastructure/TrackMemory.h"
 
 #include <stdexcept>
@@ -8,7 +9,7 @@ namespace
 {
 namespace sql = library::sql;
 constexpr std::int64_t kApplicationId = 0x444a544d;
-constexpr std::int64_t kSchemaVersion = 3;
+constexpr std::int64_t kSchemaVersion = 4;
 
 auto integer(sqlite3 *db, const char *query) -> std::int64_t
 {
@@ -38,15 +39,11 @@ auto backupDirectory(const std::filesystem::path &database) -> std::filesystem::
     for (int number = 0; number < 256; ++number)
     {
         auto candidate = database;
-        candidate += ".before-v3";
+        candidate += ".before-v" + std::to_string(kSchemaVersion);
         if (number != 0)
             candidate += "." + std::to_string(number);
-        std::error_code error;
-        if (std::filesystem::create_directory(candidate, error))
+        if (privateDirectory(candidate))
             return candidate;
-        if (error && error != std::errc::file_exists)
-            throw std::filesystem::filesystem_error("No se pudo reservar el respaldo", candidate,
-                                                    error);
     }
     throw std::runtime_error("No hay espacio para reservar el respaldo de las marcas.");
 }
@@ -58,9 +55,6 @@ auto backupMemory(const std::filesystem::path &database, std::int64_t version)
     const auto directory = backupDirectory(database);
     try
     {
-#ifndef _WIN32
-        fs::permissions(directory, fs::perms::owner_all);
-#endif
         const auto source = sql::openReadOnly(database);
         const auto copy = sql::open(directory / database.filename());
         sql::execute(copy.get(), "PRAGMA synchronous=FULL");
@@ -84,12 +78,8 @@ auto backupMemory(const std::filesystem::path &database, std::int64_t version)
     return directory;
 }
 
-void createSchema(sqlite3 *db, const std::filesystem::path &database)
+void upgradeSchema(sqlite3 *db, std::int64_t version)
 {
-    if (schemaVersion(db) == kSchemaVersion)
-        return;
-    sql::Transaction write(db);
-    const auto version = schemaVersion(db);
     if (version == 0)
     {
         if (integer(db, "SELECT count(*) FROM sqlite_schema") != 0)
@@ -116,9 +106,8 @@ void createSchema(sqlite3 *db, const std::filesystem::path &database)
             ALTER TABLE track_marks ADD COLUMN cue6 REAL;
             ALTER TABLE track_marks ADD COLUMN cue7 REAL;
         )SQL");
-    if (version == kSchemaVersion)
-        return;
-    sql::execute(db, R"SQL(
+    if (version < 3)
+        sql::execute(db, R"SQL(
         CREATE TABLE named_loops(
             identity TEXT NOT NULL CHECK(length(identity)>0),
             size INTEGER NOT NULL CHECK(size>=0),
@@ -129,8 +118,27 @@ void createSchema(sqlite3 *db, const std::filesystem::path &database)
             end REAL NOT NULL CHECK(end>start),
             PRIMARY KEY(identity,size,modified,slot)
         ) STRICT, WITHOUT ROWID;
-        PRAGMA user_version=3;
     )SQL");
+    sql::execute(db, R"SQL(
+        ALTER TABLE track_marks ADD COLUMN transition_entry REAL CHECK(transition_entry>=0);
+        ALTER TABLE track_marks ADD COLUMN transition_exit REAL
+            CHECK(transition_exit>=0 AND (transition_entry IS NULL OR transition_exit>transition_entry));
+        PRAGMA user_version=4;
+    )SQL");
+}
+
+void createSchema(sqlite3 *db, const std::filesystem::path &database)
+{
+    if (schemaVersion(db) == kSchemaVersion)
+        return;
+    sql::Transaction write(db);
+    const auto version = schemaVersion(db);
+    if (version == kSchemaVersion)
+    {
+        write.commit();
+        return;
+    }
+    upgradeSchema(db, version);
     // Read the committed source through a separate connection while holding the write lock.
     const auto backup = version > 0 ? backupMemory(database, version) : std::filesystem::path{};
     try

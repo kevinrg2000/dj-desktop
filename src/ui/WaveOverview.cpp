@@ -16,7 +16,7 @@ namespace
 // Combine channel energies, not phases. Use a fixed curve across the whole song
 // so that transients cannot turn the overview into a full-height rectangle.
 void drawEnvelope(juce::Graphics &graphics, const wave::Waveform &waveform,
-                  juce::Rectangle<float> area, juce::Colour ink)
+                  juce::Rectangle<float> area, juce::Colour ink, bool bands)
 {
     if (area.isEmpty() || !waveform.frameCount())
         return;
@@ -39,21 +39,31 @@ void drawEnvelope(juce::Graphics &graphics, const wave::Waveform &waveform,
         const auto x = static_cast<int>(area.getX()) + static_cast<int>(column);
         graphics.setColour(ink.withAlpha(.20F));
         graphics.drawVerticalLine(x, mid - edge, mid + edge);
+        if (bands)
+        {
+            waveDrawing::bandColumn(graphics, ink, x, mid - body, mid + body, mid,
+                                    waveform.bands(start, end));
+            continue;
+        }
         graphics.setColour(ink.withAlpha(.92F));
         graphics.drawVerticalLine(x, mid - body, mid + body);
     }
 }
 } // namespace
 
-WaveOverview::WaveOverview(audio::Deck deck)
-    : juce::Slider(LinearHorizontal, NoTextBox), ink(style::deckColour(deck))
+WaveOverview::WaveOverview(audio::Deck id, app::LiveControls *controls)
+    : juce::Slider(LinearHorizontal, NoTextBox), deck(id), live(controls),
+      ink(style::deckColour(deck))
 {
+    setComponentID("wave-overview");
     setTitle(tr("Posición global del deck") + " " + style::deckLetter(deck));
-    setDescription(tr("Usa las flechas para avanzar o retroceder un segundo."));
+    describeMarks();
     setWantsKeyboardFocus(true);
     setScrollWheelEnabled(false);
     textFromValueFunction = [](double value) { return secondsText(value); };
 }
+
+WaveOverview::~WaveOverview() { closeTransitionMenu(); }
 
 void WaveOverview::show(const app::TrackInfo &track, const app::DeckControls &controls,
                         double positionSeconds, double durationSeconds, int zoomSeconds)
@@ -66,12 +76,27 @@ void WaveOverview::show(const app::TrackInfo &track, const app::DeckControls &co
     position = positionSeconds;
     duration = durationSeconds;
     window = zoomSeconds;
+    const auto transitionChanged = marks.entry != nextMarks.entry || marks.exit != nextMarks.exit;
     marks = nextMarks;
+    updateMarkContext(track, controls);
+    if (transitionChanged)
+        describeMarks();
     if (waveform != source)
     {
         waveform = std::move(source);
         rebuild();
     }
+}
+
+void WaveOverview::setWaveOptions(bool bands, bool savedLoops)
+{
+    const auto changed = drawBands != bands;
+    drawBands = bands;
+    drawSavedLoops = savedLoops;
+    if (changed)
+        rebuild();
+    else
+        repaint();
 }
 
 void WaveOverview::setGrid(const grid::BeatGrid &next)
@@ -92,7 +117,7 @@ void WaveOverview::rebuild()
         const auto area = getLocalBounds().toFloat().reduced(4.F, 2.F);
         const waveDrawing::Window view{0., static_cast<double>(waveform->frameCount()) /
                                                waveform->sampleRate()};
-        drawEnvelope(graphics, *waveform, area, ink);
+        drawEnvelope(graphics, *waveform, area, ink, drawBands);
         waveDrawing::rhythmLines(graphics, area, view, beatGrid, *waveform, ink, true);
     }
     repaint();
@@ -120,7 +145,9 @@ void WaveOverview::paint(juce::Graphics &graphics)
             graphics.drawImageAt(cache, 0, 0);
         graphics.setColour(style::kWell.withAlpha(0.35F));
         graphics.fillRect(area.getX(), area.getY(), at(position) - area.getX(), area.getHeight());
-        waveDrawing::markers(graphics, area, marks, {0.0, duration}, ink);
+        const waveDrawing::Window view{
+            0.0, duration, 1.F, waveDrawing::Channels::automatic, drawBands, drawSavedLoops};
+        waveDrawing::markers(graphics, area, marks, view, ink, at(position), true);
         graphics.setColour(style::kSecondary);
         graphics.drawRect({start, area.getY(), finish - start, area.getHeight()}, 1.0F);
         waveDrawing::playhead(graphics, area, at(position));
@@ -142,6 +169,11 @@ void WaveOverview::resized()
 
 auto WaveOverview::keyPressed(const juce::KeyPress &key) -> bool
 {
+    if (key.isKeyCode(juce::KeyPress::F10Key) && key.getModifiers().isShiftDown())
+    {
+        openTransitionMenu(position, getScreenBounds());
+        return true;
+    }
     if (key.isKeyCode(juce::KeyPress::leftKey) || key.isKeyCode(juce::KeyPress::rightKey))
     {
         const auto step = key.isKeyCode(juce::KeyPress::leftKey) ? -1.0 : 1.0;

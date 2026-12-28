@@ -206,6 +206,28 @@ auto OutputPreferences::location() -> juce::File
 #endif
 }
 
+auto OutputPreferences::waveOptions() const -> WaveOptions
+{
+    if (file == juce::File{})
+        return {};
+    const auto input = file.getSiblingFile("wave-v1.txt");
+    if (input.isSymbolicLink() || !input.existsAsFile() || input.getSize() != 2)
+        return {};
+    juce::FileInputStream stream(input);
+    std::array<char, 2> bytes{};
+    if (stream.read(bytes.data(), 2) != 2 || !stream.isExhausted() ||
+        !std::ranges::all_of(bytes, [](char c) { return c == '0' || c == '1'; }))
+        return {};
+    return {bytes[0] == '1', bytes[1] == '1'};
+}
+
+auto OutputPreferences::saveWaveOptions(WaveOptions options) const -> bool
+{
+    const auto text =
+        options.bands ? (options.savedLoops ? "11" : "10") : (options.savedLoops ? "01" : "00");
+    return file == juce::File{} || store(file.getSiblingFile("wave-v1.txt"), text);
+}
+
 auto OutputPreferences::deckLayout() const -> DeckLayout
 {
     if (file == juce::File{})

@@ -18,6 +18,8 @@ class OutputPreferences final
   public:
     explicit OutputPreferences(const juce::File &target) : file(target) {}
     static auto location() -> juce::File;
+    [[nodiscard]] auto waveOptions() const -> WaveOptions;
+    [[nodiscard]] auto saveWaveOptions(WaveOptions) const -> bool;
     [[nodiscard]] auto deckLayout() const -> DeckLayout;
     [[nodiscard]] auto saveDeckLayout(DeckLayout) const -> bool;
     [[nodiscard]] auto curve() const -> audio::CrossfaderCurve;

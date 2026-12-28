@@ -32,6 +32,7 @@ struct Session::Impl
     audio::StereoOutput output;
     OutputPreferences preferences;
     DeckLayout layout{preferences.deckLayout()};
+    WaveOptions waveOptions{preferences.waveOptions()};
     struct Pending
     {
         juce::File file;
@@ -197,6 +198,21 @@ auto Session::syncPhase(Deck id, const audio::PhaseGrid &grid) -> std::uint64_t
 {
     return impl->engine.syncPhase(id, grid);
 }
+auto Session::waveOptions() const -> WaveOptions { return impl->waveOptions; }
+
+void Session::setWaveOptions(WaveOptions next)
+{
+    if (impl->waveOptions == next)
+        return;
+    impl->waveOptions = next;
+    if (!impl->preferences.saveWaveOptions(next))
+    {
+        impl->rejected =
+            tr("Ondas ajustadas solo en esta sesión. Revisa el espacio y los permisos.");
+        impl->rejectedAt = juce::Time::getMillisecondCounter();
+    }
+}
+
 auto Session::deckLayout() const -> DeckLayout { return impl->layout; }
 
 void Session::setDeckLayout(DeckLayout layout)

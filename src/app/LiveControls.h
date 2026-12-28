@@ -33,6 +33,20 @@ struct NamedLoopEdit
     std::optional<io::NamedLoop> previous, replacement;
 };
 
+enum class TransitionMark
+{
+    entry,
+    exit
+};
+
+struct TransitionEdit
+{
+    TransitionMark mark{};
+    std::optional<double> position{}, previousEntry{}, previousExit{};
+};
+
+auto transitionTime(double seconds) -> juce::String;
+
 struct DeckControls
 {
     audio::Performance sound;
@@ -78,6 +92,9 @@ struct DeckControls
     std::uint64_t namedLoopRequest{};
     juce::String namedLoopError;
     std::array<std::optional<io::NamedLoop>, io::TrackMarks::kNamedLoopCount> namedLoops{};
+    std::optional<double> entry{}, exit{};
+    std::uint64_t transitionRequest{};
+    juce::String transitionNotice;
     auto hasSavedLoop() const -> bool { return savedLoop.has_value() && !unconfirmedLoop; }
     std::uint64_t phaseTicket{};
     std::optional<double> detectedAnchor, gridAnchor;
@@ -119,6 +136,7 @@ class LiveControls final
     auto currentNamedLoop(audio::Deck, std::uint64_t generation) const
         -> std::optional<audio::LoopBounds>;
     auto editNamedLoop(audio::Deck, std::uint64_t generation, const NamedLoopEdit &) -> bool;
+    auto editTransitionMark(audio::Deck, std::uint64_t generation, const TransitionEdit &) -> bool;
     auto activateNamedLoop(audio::Deck, std::uint64_t generation, std::size_t slot,
                            const io::NamedLoop &expected) -> juce::String;
     void setCrossfaderCurve(audio::CrossfaderCurve curve) { session.setCrossfaderCurve(curve); }
@@ -211,6 +229,7 @@ class LiveControls final
     void restoreMarks(Deck, const TrackInfo &, double duration);
     void saveMarks(Deck, std::size_t field);
     void pollMarks();
+    void applyTransitionResult(Deck, const io::MarkQueue::Result &);
     void applyMonitor();
     auto state(Deck id) -> DeckControls & { return decks[static_cast<std::size_t>(id)]; }
     auto transport(Deck id) const -> audio::DeckSnapshot

@@ -102,12 +102,31 @@ auto TrackBrowser::suggestionNotice(bool compact) const -> juce::String
     const auto concise = fraction + tr(" · ") + formatted;
     const auto wide = label(result.deck) + tr(" · ") + concise + tr(" BPM · ") + detail;
     const auto width = std::clamp(getWidth() * 17 / 100, 168, 310) - 16;
-    if (!compact || !docked ||
-        juce::GlyphArrangement::getStringWidthInt(style::font(12.0F), wide) <= width)
-        return wide;
+    const auto fits = [width](const juce::String &text)
+    { return juce::GlyphArrangement::getStringWidthInt(style::font(12.F), text) <= width; };
+    auto energy = tr("Energía sin medir");
+    auto shortEnergy = energy;
+    if (reason.energy && result.referenceEnergy)
+    {
+        constexpr double kSimilar = .08;
+        const auto difference = *reason.energy - *result.referenceEnergy;
+        const auto similar = std::abs(difference) <= kSimilar;
+        energy = similar           ? tr("Energía estimada similar")
+                 : difference > 0. ? tr("Más energía")
+                                   : tr("Menos energía");
+        shortEnergy = similar ? tr("Energía similar") : energy;
+    }
+    if (!compact)
+        return wide + tr(" · ") + energy;
     const auto withUnit = concise + tr(" BPM · ") + detail;
-    return juce::GlyphArrangement::getStringWidthInt(style::font(12.0F), withUnit) <= width
-               ? withUnit
-               : concise + tr(" · ") + detail;
+    for (const auto &base : {wide, withUnit})
+    {
+        const auto text = base + tr(" · ") + shortEnergy;
+        if (fits(text))
+            return text;
+    }
+    if (fits(wide))
+        return wide;
+    return fits(withUnit) ? withUnit : concise + tr(" BPM");
 }
 } // namespace dj::ui

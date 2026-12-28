@@ -29,6 +29,9 @@ template <typename Mode> struct WaveChoice
 
 using VisibleDecks = WaveDisplay::VisibleDecks;
 using Channels = waveDrawing::Channels;
+constexpr int kSavedLoops = 208;
+constexpr std::array kColours{WaveChoice{206, false, "Por deck"},
+                              WaveChoice{207, true, "Por bandas"}};
 constexpr std::array kDeckViews{WaveChoice{201, VisibleDecks::both, "A y B"},
                                 WaveChoice{202, VisibleDecks::a, "Solo A"},
                                 WaveChoice{203, VisibleDecks::b, "Solo B"}};
@@ -85,6 +88,10 @@ void Cabin::configureZoom()
         zoom.addItem(juce::String(percent) + " %", percent);
     addWaveViews(zoom, "Ondas visibles", kDeckViews);
     addWaveViews(zoom, "Canales por pista", kChannelViews);
+    addWaveViews(zoom, "Color", kColours);
+    zoom.addSeparator();
+    zoom.addSectionHeading(tr("Marcas"));
+    zoom.addItem(tr("Mostrar loops guardados"), kSavedLoops);
     zoom.onChange = [this] { setWaveZoom(zoom.getSelectedId()); };
     setWaveZoom(waveSeconds);
 }
@@ -111,13 +118,43 @@ void Cabin::setWaveZoom(int choice)
     }
     const auto decks = updateWaveViews(zoom, kDeckViews, choice, waveDecks);
     const auto channels = updateWaveViews(zoom, kChannelViews, choice, waveChannels);
-    zoom.setDescription(tr("Ondas visibles · ") + decks + tr(". Canales por pista · ") + channels);
+    auto options = session.waveOptions();
+    const auto colour = updateWaveViews(zoom, kColours, choice, options.bands);
+    if (choice == kSavedLoops)
+        options.savedLoops = !options.savedLoops;
+    zoom.changeItemText(kSavedLoops, options.savedLoops ? tr("Mostrar loops guardados (activo)")
+                                                        : tr("Mostrar loops guardados"));
+    zoom.setDescription(
+        tr("Ondas visibles · ") + decks + tr(". Canales por pista · ") + channels +
+        tr(". Color · ") + colour +
+        (options.savedLoops ? tr(". Loops guardados visibles") : tr(". Loops guardados ocultos")));
+    session.setWaveOptions(options);
+    describeWaveMode(preparingBands, unavailableBands);
+    waves.setWaveOptions(options.bands, options.savedLoops);
+    deckA.setWaveOptions(options.bands, options.savedLoops);
+    deckB.setWaveOptions(options.bands, options.savedLoops);
     zoom.setSelectedId(waveSeconds, juce::dontSendNotification);
     waves.setVisibleDecks(waveDecks);
     waves.setChannels(waveChannels);
     waves.setZoom(waveSeconds, wavePercent);
     deckA.setZoom(waveSeconds);
     deckB.setZoom(waveSeconds);
+}
+
+void Cabin::describeWaveMode(bool preparing, bool unavailable)
+{
+    preparingBands = preparing;
+    unavailableBands = unavailable;
+    auto help = zoom.getDescription() +
+                tr(". Graves en el color del deck, medios más claros y agudos en el borde claro.");
+    if (session.waveOptions().bands)
+    {
+        if (preparing)
+            help += tr(" Preparando bandas…");
+        if (unavailable)
+            help += tr(" Bandas no disponibles. Usa Reanalizar esta pista en Biblioteca.");
+    }
+    zoom.setTooltip(help);
 }
 
 void Cabin::layoutHeader(juce::Rectangle<int> area)

@@ -338,6 +338,7 @@ auto prepareTrack(const audio::Track &track, const Waveform &wave,
     result.pulseFrame = wave.pulseFrame;
     result.beatFrames = wave.beatFrames;
     result.firstBeatFrame = wave.firstBeatFrame;
+    result.energy = wave.rhythmicEnergy();
     if (!measureLevel(track, result, cancelled))
         return {};
     if (result.rms > 0.)

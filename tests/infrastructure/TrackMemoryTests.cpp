@@ -204,11 +204,11 @@ TEST_CASE("Track memory refuses existing files with another schema", "[track-mem
         TrackMemory memory(file);
         memory.save(source, kDuration, kFirst);
         const auto connection = sql::open(file);
-        sql::execute(connection.get(), "PRAGMA user_version=4");
+        sql::execute(connection.get(), "PRAGMA user_version=5");
         CHECK_THROWS_AS(TrackMemory(file), std::runtime_error);
         sql::Statement row(connection.get(), "PRAGMA user_version");
         REQUIRE(row.step());
-        CHECK(row.integer(0) == 4);
+        CHECK(row.integer(0) == 5);
         CHECK(memory.read(source, kDuration) == kFirst);
     }
     SECTION("damaged or non database bytes")
@@ -261,7 +261,7 @@ TEST_CASE("Track memory upgrades legacy marks once and rolls back an incomplete 
         CHECK(reopened.read(source, kDuration) == kFirst);
         sql::Statement version(connection.get(), "PRAGMA user_version");
         REQUIRE(version.step());
-        CHECK(version.integer(0) == 3);
+        CHECK(version.integer(0) == 4);
     }
     SECTION("a failed schema change leaves the previous schema and data available")
     {
@@ -288,7 +288,7 @@ TEST_CASE("Mark queue reserves result slots and delivers tickets in order", "[tr
     MarkQueue queue(":memory:");
     const auto source = std::make_shared<const library::Track>(track());
     CHECK(queue.submit({}, kDuration) == 0);
-    CHECK(queue.submit(source, kDuration, {}, 1U << 13U) == 0);
+    CHECK(queue.submit(source, kDuration, {}, TrackMarks::kTransitionMask << 1U) == 0);
     for (std::uint64_t ticket = 1; ticket <= kCapacity; ++ticket)
         REQUIRE(queue.submit(source, kDuration) == ticket);
     CHECK(queue.submit(source, kDuration) == 0);
@@ -443,6 +443,8 @@ TEST_CASE("Version 2 marks migration keeps a backup with committed WAL data", "[
     }
     const auto legacy = sql::open(files.path());
     sql::execute(legacy.get(), "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; "
+                               "ALTER TABLE track_marks DROP COLUMN transition_exit;"
+                               "ALTER TABLE track_marks DROP COLUMN transition_entry;"
                                "DROP TABLE named_loops; PRAGMA user_version=2; "
                                "UPDATE track_marks SET cue0=9;");
     {
@@ -452,7 +454,7 @@ TEST_CASE("Version 2 marks migration keeps a backup with committed WAL data", "[
         CHECK(migrated.read(source, kDuration) == expected);
     }
     auto backupDirectory = files.path();
-    backupDirectory += ".before-v3";
+    backupDirectory += ".before-v4";
     const auto old = sql::openReadOnly(backupDirectory / files.path().filename());
     sql::Statement version(old.get(), "PRAGMA user_version");
     REQUIRE(version.step());
@@ -460,5 +462,112 @@ TEST_CASE("Version 2 marks migration keeps a backup with committed WAL data", "[
     sql::Statement cue(old.get(), "SELECT cue0 FROM track_marks");
     REQUIRE(cue.step());
     CHECK(cue.real(0) == 9.);
+}
+
+TEST_CASE("Transition marks persist independently of cues, loops and source revisions",
+          "[track-memory]")
+{
+    MemoryFixture files;
+    const auto source = std::make_shared<const library::Track>(track());
+    auto original = kFirst;
+    original.named[2] = NamedLoop{"Loop", 4., 8.};
+    {
+        TrackMemory memory(files.path());
+        memory.save(*source, kDuration, original);
+    }
+    MarkQueue queue(files.path());
+    const auto edit = [&](const TrackMarks &marks, unsigned mask)
+    {
+        const auto ticket = queue.submit(source, kDuration, marks, mask);
+        REQUIRE(ticket != 0);
+        auto result = waitForResult(queue);
+        REQUIRE(result.ticket == ticket);
+        return result;
+    };
+    const TrackMarks pair{.entry = 0., .exit = kDuration};
+    auto expected = original;
+    expected.entry = pair.entry;
+    expected.exit = pair.exit;
+    auto result = edit(pair, TrackMarks::kTransitionMask);
+    CHECK(result.success);
+    CHECK(result.marks == expected);
+
+    for (const auto &invalid :
+         {TrackMarks{.entry = -1.}, TrackMarks{.exit = kDuration + 1.},
+          TrackMarks{.entry = 8., .exit = 8.}, TrackMarks{.entry = 8., .exit = 7.},
+          TrackMarks{.entry = std::numeric_limits<double>::quiet_NaN()},
+          TrackMarks{.exit = std::numeric_limits<double>::infinity()}})
+        CHECK(!edit(invalid, TrackMarks::kTransitionMask).success);
+
+    TrackMemory reader(files.path());
+    CHECK(reader.read(*source, kDuration) == expected);
+    auto revision = *source;
+    ++revision.modified;
+    CHECK(reader.read(revision, kDuration) == TrackMarks{});
+
+    result = edit({}, 1U);
+    expected.cues[0].reset();
+    CHECK(result.success);
+    CHECK(result.marks == expected);
+    result = edit(TrackMarks{.exit = 32.}, TrackMarks::kTransitionMask);
+    expected.entry.reset();
+    expected.exit = 32.;
+    CHECK(result.success);
+    CHECK(result.marks == expected);
+    result = edit({}, TrackMarks::kTransitionMask);
+    expected.exit.reset();
+    CHECK(result.success);
+    CHECK(reader.read(*source, kDuration) == expected);
+}
+
+TEST_CASE("Version 3 marks migration preserves named loops and legacy cues", "[track-memory]")
+{
+    MemoryFixture files;
+    const auto source = track();
+    auto expected = kFirst;
+    expected.named[2] = NamedLoop{"Loop", 4., 8.};
+    {
+        TrackMemory memory(files.path());
+        memory.save(source, kDuration, expected);
+    }
+    {
+        const auto legacy = sql::open(files.path());
+        sql::execute(legacy.get(), "ALTER TABLE track_marks DROP COLUMN transition_exit;"
+                                   "ALTER TABLE track_marks DROP COLUMN transition_entry;"
+                                   "PRAGMA user_version=3");
+    }
+    TrackMemory migrated(files.path());
+    CHECK(migrated.read(source, kDuration) == expected);
+    auto archived = files.path();
+    archived += ".before-v4";
+    const auto backup = sql::openReadOnly(archived / files.path().filename());
+    sql::Statement version(backup.get(), "PRAGMA user_version");
+    REQUIRE(version.step());
+    CHECK(version.integer(0) == 3);
+    sql::Statement loop(backup.get(), "SELECT name,start,end FROM named_loops WHERE slot=2");
+    REQUIRE(loop.step());
+    CHECK(loop.text(0) == "Loop");
+    CHECK(loop.real(1) == 4.);
+    CHECK(loop.real(2) == 8.);
+}
+
+TEST_CASE("An isolated transition mark survives without other marks", "[track-memory]")
+{
+    MemoryFixture files;
+    const auto source = track();
+    {
+        TrackMemory memory(files.path());
+        memory.save(source, kDuration, TrackMarks{.entry = 0.});
+    }
+    TrackMemory reopened(files.path());
+    CHECK(reopened.read(source, kDuration) == TrackMarks{.entry = 0.});
+    reopened.save(source, kDuration, TrackMarks{.entry = 1., .exit = kDuration});
+    CHECK(reopened.read(source, kDuration / 2.) == TrackMarks{.entry = 1.});
+    reopened.save(source, kDuration, {});
+    CHECK(reopened.read(source, kDuration) == TrackMarks{});
+    const auto db = sql::openReadOnly(files.path());
+    sql::Statement rows(db.get(), "SELECT count(*) FROM track_marks");
+    REQUIRE(rows.step());
+    CHECK(rows.integer(0) == 0);
 }
 } // namespace dj::io

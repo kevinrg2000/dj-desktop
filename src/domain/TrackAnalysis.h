@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -18,6 +19,11 @@ struct Analysis
     double gainDb{}, peak{}, rms{};
     std::optional<std::array<double, 3>> eqDb{}; // LOW, MID, HIGH in dB.
     std::vector<std::int64_t> beatFrames{};      // Source frames for a non-uniform grid.
+    std::optional<double> energy{};              // Relative rhythmic activity on [0, 1].
     auto operator==(const Analysis &) const -> bool = default;
 };
+[[nodiscard]] inline auto validEnergy(double value) noexcept -> bool
+{
+    return std::isfinite(value) && value >= 0. && value <= 1.;
+}
 } // namespace dj::library

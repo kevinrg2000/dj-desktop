@@ -85,6 +85,7 @@ class Library final
     audio::Deck suggestionDeck{};
     double suggestionBpm{};
     int suggestionKey{-1};
+    std::optional<double> suggestionEnergy{};
     auto referenceKey(std::size_t deck) const -> int;
     void validateSuggestion();
     auto commitQueue(std::function<int(Catalog &)>) -> std::uint64_t;

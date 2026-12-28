@@ -24,6 +24,7 @@ struct NamedLoop
 struct TrackMarks
 {
     static constexpr std::size_t kCueCount = 8, kNamedLoopCount = 4;
+    static constexpr unsigned kTransitionMask = 1U << 13;
     static constexpr auto namedLoopBit(std::size_t slot) noexcept -> unsigned
     {
         return slot < kNamedLoopCount ? 1U << (kCueCount + 1 + slot) : 0U;
@@ -31,6 +32,7 @@ struct TrackMarks
     std::array<std::optional<double>, kCueCount> cues{};
     std::optional<std::pair<double, double>> loop{};
     std::array<std::optional<NamedLoop>, kNamedLoopCount> named{};
+    std::optional<double> entry{}, exit{};
     auto operator==(const TrackMarks &) const -> bool = default;
 };
 
@@ -53,7 +55,8 @@ class TrackMemory final
 };
 // One producer (controls), one consumer (SQLite). Each accepted request
 // reserves a reply slot. Zero dirty bits means read only, bits 0..7 select
-// cue edits, bit 8 selects the last interval, and bits 9..12 select named loops.
+// cue edits, bit 8 selects the last interval, bits 9..12 select named loops
+// and bit 13 replaces both transition marks together.
 class MarkQueue final
 {
   public:

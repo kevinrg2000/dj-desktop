@@ -25,6 +25,7 @@ class DeckView final : public juce::Component,
     std::function<bool(const juce::DragAndDropTarget::SourceDetails &, bool)> onTrackDrag;
     void show(const audio::DeckSnapshot &, const app::TrackInfo &, bool connected);
     void setGrid(const grid::BeatGrid &next) { seek.setGrid(next); }
+    void setWaveOptions(bool bands, bool savedLoops) { seek.setWaveOptions(bands, savedLoops); }
     void setZoom(int seconds) { zoomSeconds = seconds; }
     void setLayout(app::DeckLayout layout) { controls.setLayout(layout); }
     void paint(juce::Graphics &) override;

@@ -329,6 +329,12 @@ void Cabin::timerCallback()
     midiButton.setColour(juce::TextButton::textColourOffId,
                          input.connected() ? style::kDeckA : style::kText);
     route.setTooltip(view.route);
+    const bool preparing = view.tracks[0].loading || view.tracks[1].loading;
+    const auto unavailable =
+        std::ranges::any_of(view.tracks, [](const auto &track)
+                            { return track.generation && !track.loading && !track.waveform; });
+    if (preparing != preparingBands || unavailable != unavailableBands)
+        describeWaveMode(preparing, unavailable);
     deckA.show(view.engine.decks[0], view.tracks[0], view.engine.connected);
     deckB.show(view.engine.decks[1], view.tracks[1], view.engine.connected);
     mixer.show(view.engine);

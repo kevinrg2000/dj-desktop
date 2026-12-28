@@ -344,6 +344,8 @@ auto analyze(std::span<const float> left, std::span<const float> right, double s
         }
         output->levels.push_back(std::move(next));
     }
+    if (!output->measureBands(left, right, cancelled))
+        return {};
     if (cached && cached->rate == sampleRateHz &&
         cached->frames == static_cast<std::int64_t>(left.size()))
     {

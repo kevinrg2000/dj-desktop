@@ -1,8 +1,15 @@
 # Primera mezcla con DJ Desktop
 
-Abre [DJ Desktop para Mac](../build/package/RespaldoLocal/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás su nombre, el par del máster, la frecuencia y el tamaño de búfer en la cabecera.
+Abre [DJ Desktop para Mac](../build/package/Transiciones/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás su nombre, el par del máster, la frecuencia y el tamaño de búfer en la cabecera.
 
 Al abrir, la cabina muestra las dos ondas encima de los decks, el mezclador y los efectos en el centro y la biblioteca debajo. Usa **Cabina** para volver a los decks o el botón de ampliación de la biblioteca para ver más filas. Arrastra una fila a un deck en pausa para cargarla. **Compases** abre el montaje y conserva la biblioteca debajo.
+
+## Preparar una transición
+
+1. Abre el selector de segundos y altura de las ondas. En **Color** elige **Por bandas**. Los graves usan el color del deck, los medios se aclaran y los agudos destacan en el borde. Vuelve a **Por deck** para recuperar el color uniforme. Puedes cambiarlo mientras mezclas. No hace falta reanalizar tu biblioteca.
+2. Busca los corchetes de los loops guardados en la miniatura y en la onda grande. Pasa el puntero por una marca para consultar su posición. El verde menta identifica el loop activo. **Marcas → Mostrar loops guardados** oculta o muestra los demás. Ambas preferencias se recuerdan al abrir la app.
+3. Haz clic derecho o Control + clic en la **miniatura** del deck que está sonando y elige **Marcar salida aquí**. Haz lo mismo en el otro deck para **Marcar entrada aquí**. También puedes enfocar la miniatura y pulsar **Mayús + F10** para usar la posición del cursor de reproducción. El menú conserva el instante en que lo abriste. Para cambiar una marca, colócala de nuevo o quítala en el mismo menú. La entrada debe preceder a la salida.
+4. En **Biblioteca → Acciones… → Sugerir siguiente con A** o **con B**, consulta la [energía estimada](BIBLIOTECA.md#sugerir-la-siguiente-pista). Las marcas te sirven como referencia para mezclar a mano. Tú eliges cuándo cargar, reproducir y mover el crossfader.
 
 ## Cambiar la vista de los decks
 
@@ -30,7 +37,7 @@ Para guardar un fragmento y pasarlo a un deck, abre **Compases** en la cabecera.
 
 Cuando el sistema confirma la protección de una canción, verás **DRM** en BPM y **Archivo protegido (DRM)** al seleccionarla. La pista sigue en tu carpeta y en las listas. Sus datos musicales quedan sin calcular. No se puede cargar ni reanalizar. El reanálisis completo la omite, sin contarla en el total ni como error. Puedes añadir una copia local autorizada sin protección.
 
-Esta versión actualiza el catálogo al esquema 8. Si quieres conservar la posibilidad de volver a TempoFino, guarda una copia privada de la carpeta Library con DJ Desktop cerrado antes de abrir esta versión.
+Esta versión actualiza el catálogo al esquema 12 y las marcas al 4. Si quieres conservar la posibilidad de volver a TempoFino, guarda una copia privada de la carpeta Library con DJ Desktop cerrado antes de abrir esta versión.
 
 ## Reanalizar una canción
 
@@ -194,6 +201,6 @@ Haz clic derecho sobre el crossfader o dale el foco y pulsa **Mayús + F10**. La
 
 Con una canción cargada, activa un loop y abre **Atajos → Mis loops…** en ese deck. Guarda el intervalo en una de las cuatro posiciones y dale nombre. En una posición ocupada, **…** permite renombrar, reemplazar o borrar. Borrar una memoria conserva el loop que esté sonando. **Activar** recupera la posición y respeta la pausa. Roll es momentáneo y no se guarda aquí. Sigues teniendo **Mayús + Loop** para el último loop y ocho Hot Cues separados.
 
-Las marcas se guardan en el equipo por archivo y revisión. La migración a la versión 3 conserva una copia previa junto a `marks.sqlite3`, en una carpeta con sufijo `.before-v3`. Si necesitas volver a la versión anterior, conserva los respaldos privados del catálogo y de las marcas.
+Las marcas se guardan en el equipo por archivo y revisión. La migración a la versión 4 conserva una copia previa junto a `marks.sqlite3`, en una carpeta con sufijo `.before-v4`. Si necesitas volver a la versión anterior, conserva los respaldos privados del catálogo y de las marcas.
 
 Consulta también [Historial](BIBLIOTECA.md#historial-de-sesión) y [Listas inteligentes](BIBLIOTECA.md#listas-inteligentes).

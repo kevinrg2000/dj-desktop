@@ -21,10 +21,13 @@ namespace fs = std::filesystem;
 namespace sql = library::sql;
 
 constexpr std::int64_t kMarksApplication = 0x444a544d;
-constexpr std::int64_t kMarksVersion = 3;
+constexpr std::int64_t kPreviousMarksVersion = 3;
+constexpr std::int64_t kMarksVersion = 4;
 constexpr int kMaxSqlValueBytes = 64 * 1024;
 constexpr auto kFirstCue = 3;
 constexpr auto kLoopStart = kFirstCue + static_cast<int>(TrackMarks::kCueCount);
+constexpr auto kTransitionEntry = kLoopStart + 2;
+constexpr auto kTransitionExit = kTransitionEntry + 1;
 
 struct Column
 {
@@ -51,6 +54,8 @@ constexpr std::array kTrackColumns{
     Column{"cue7", "REAL"},
     Column{"loop_start", "REAL"},
     Column{"loop_end", "REAL"},
+    Column{"transition_entry", "REAL"},
+    Column{"transition_exit", "REAL"},
 };
 constexpr std::array kNamedColumns{
     kIdentity,
@@ -93,12 +98,14 @@ void verifyColumns(sqlite3 *db, std::string_view table, std::span<const Column> 
         invalidFormat();
 }
 
-void verifyDatabase(sqlite3 *db)
+auto verifyDatabase(sqlite3 *db) -> std::int64_t
 {
     sql::Statement version(db, "SELECT application_id,user_version FROM pragma_application_id(),"
                                "pragma_user_version()");
-    if (!version.step() || version.integer(0) != kMarksApplication ||
-        version.integer(1) != kMarksVersion)
+    if (!version.step() || version.integer(0) != kMarksApplication)
+        invalidFormat();
+    const auto schema = version.integer(1);
+    if (schema != kPreviousMarksVersion && schema != kMarksVersion)
         invalidFormat();
 
     sql::Statement encoding(db, "PRAGMA encoding");
@@ -117,12 +124,15 @@ void verifyDatabase(sqlite3 *db)
     if (!tables.step() || tables.integer(0) != 2)
         invalidFormat();
 
-    verifyColumns(db, "track_marks", kTrackColumns);
+    const auto expected = std::span<const Column>{kTrackColumns};
+    verifyColumns(db, "track_marks",
+                  schema == kMarksVersion ? expected : expected.first(kTransitionEntry));
     verifyColumns(db, "named_loops", kNamedColumns);
 
     sql::Statement integrity(db, "PRAGMA quick_check(1)");
     if (!integrity.step() || integrity.text(0) != "ok")
         invalidMarks();
+    return schema;
 }
 
 auto typeAt(const sql::Statement &row, int column) -> int
@@ -166,14 +176,33 @@ void bindLoop(const sql::Statement &row, sql::Statement &insert, int first)
     insert.bind(first + 2, end);
 }
 
-void copyTrackRows(sqlite3 *source, sqlite3 *destination)
+void bindTransition(const sql::Statement &row, sql::Statement &insert)
 {
-    sql::Statement rows(source, "SELECT identity,size,modified,cue0,cue1,cue2,cue3,cue4,cue5,"
-                                "cue6,cue7,loop_start,loop_end FROM main.track_marks");
-    sql::Statement insert(destination, "INSERT INTO track_marks"
-                                       "(identity,size,modified,cue0,cue1,cue2,cue3,cue4,cue5,"
-                                       "cue6,cue7,loop_start,loop_end) "
-                                       "VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)");
+    const auto entry = row.isNull(kTransitionEntry)
+                           ? std::nullopt
+                           : std::optional{position(row, kTransitionEntry)};
+    const auto exit =
+        row.isNull(kTransitionExit) ? std::nullopt : std::optional{position(row, kTransitionExit)};
+    if (entry && exit && *entry >= *exit)
+        invalidMarks();
+    if (entry)
+        insert.bind(kTransitionEntry + 1, *entry);
+    if (exit)
+        insert.bind(kTransitionExit + 1, *exit);
+}
+
+void copyTrackRows(sqlite3 *source, sqlite3 *destination, std::int64_t schema)
+{
+    const auto *transition =
+        schema == kMarksVersion ? "transition_entry,transition_exit" : "NULL,NULL";
+    sql::Statement rows(source, std::string("SELECT identity,size,modified,cue0,cue1,cue2,cue3,"
+                                            "cue4,cue5,cue6,cue7,loop_start,loop_end,") +
+                                    transition + " FROM main.track_marks");
+    sql::Statement insert(destination,
+                          "INSERT INTO track_marks"
+                          "(identity,size,modified,cue0,cue1,cue2,cue3,cue4,cue5,"
+                          "cue6,cue7,loop_start,loop_end,transition_entry,transition_exit) "
+                          "VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)");
     while (rows.step())
     {
         bindIdentity(rows, insert);
@@ -184,6 +213,7 @@ void copyTrackRows(sqlite3 *source, sqlite3 *destination)
         }
         if (!rows.isNull(kLoopStart) || !rows.isNull(kLoopStart + 1))
             bindLoop(rows, insert, kLoopStart);
+        bindTransition(rows, insert);
         insert.finish();
         insert.reset();
     }
@@ -318,13 +348,13 @@ void rebuild(const fs::path &snapshotFile, const fs::path &newFile)
     const auto input = sql::openReadOnly(snapshotFile);
     sqlite3_limit(input.get(), SQLITE_LIMIT_LENGTH, kMaxSqlValueBytes);
     sql::Transaction snapshot(input.get(), false);
-    verifyDatabase(input.get());
+    const auto schema = verifyDatabase(input.get());
 
     static_cast<void>(TrackMemory{newFile});
     const auto output = sql::open(newFile);
     sql::execute(output.get(), "PRAGMA synchronous=FULL");
     sql::Transaction write(output.get());
-    copyTrackRows(input.get(), output.get());
+    copyTrackRows(input.get(), output.get(), schema);
     copyNamedRows(input.get(), output.get());
     verifyDatabase(output.get());
     snapshot.commit();

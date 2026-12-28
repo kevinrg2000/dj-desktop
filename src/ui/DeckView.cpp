@@ -39,7 +39,7 @@ auto hasActiveSample(const audio::DeckSnapshot &snapshot) -> bool
 
 DeckView::DeckView(app::Session &activeSession, audio::Deck id, app::LiveControls &liveControls)
     : session(activeSession), live(liveControls), deck(id), load(tr("Cargar")), start(tr("Inicio")),
-      play(tr("Reproducir")), seek(id), controls(live, id, start, play, surfaceStyle)
+      play(tr("Reproducir")), seek(id, &live), controls(live, id, start, play, surfaceStyle)
 {
     setOpaque(true);
     setComponentID(deck == audio::Deck::a ? "deck-a" : "deck-b");

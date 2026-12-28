@@ -377,11 +377,12 @@ TEST_CASE("Version 9 gains a separate up next queue", "[catalog][upnext]")
         sql::execute(
             raw.get(),
             "DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists; "
+            "ALTER TABLE track_analysis DROP COLUMN energy; "
             "DELETE FROM playlists WHERE name_key=''; PRAGMA user_version=9");
     }
     Catalog db(local.path());
     const auto sources = db.sources();
-    CHECK(schema(sql::open(local.path()).get()) == 11);
+    CHECK(schema(sql::open(local.path()).get()) == 12);
     REQUIRE(sources.lists.size() == 1);
     CHECK(sources.lists.front().id == list);
     CHECK(sources.upNext.id > 0);
@@ -410,6 +411,7 @@ TEST_CASE("A version 9 migration retains one private copy of the committed WAL",
     sql::execute(writer.get(),
                  "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;"
                  "DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists; "
+                 "ALTER TABLE track_analysis DROP COLUMN energy; "
                  "DELETE FROM playlists WHERE name_key=''; PRAGMA user_version=9;"
                  "UPDATE tracks SET favorite=1;");
     auto wal = local.path();
@@ -435,7 +437,7 @@ TEST_CASE("A version 9 migration retains one private copy of the committed WAL",
         {
             Catalog db(local.path());
             REQUIRE(db.sources().upNext.id > 0);
-            REQUIRE(schema(writer.get()) == 11);
+            REQUIRE(schema(writer.get()) == 12);
         }
         const auto saved = numbered / "library.sqlite3";
         REQUIRE(fs::is_regular_file(saved));
@@ -489,7 +491,7 @@ TEST_CASE("A version 9 migration retains one private copy of the committed WAL",
         REQUIRE(fs::remove(numbered));
         Catalog recovered(local.path());
         CHECK(recovered.sources().upNext.id > 0);
-        CHECK(schema(writer.get()) == 11);
+        CHECK(schema(writer.get()) == 12);
         CHECK(schema(sql::open(numbered / "library.sqlite3").get()) == 9);
         CHECK(bytes(archive) == "keep");
     }
@@ -527,7 +529,7 @@ TEST_CASE("A version 9 migration retains one private copy of the committed WAL",
         CHECK_FALSE(fs::exists(archive));
         Catalog retry(local.path());
         CHECK(retry.sources().upNext.id > 0);
-        CHECK(schema(sql::open(local.path()).get()) == 11);
+        CHECK(schema(sql::open(local.path()).get()) == 12);
         CHECK(schema(sql::open(archive / "library.sqlite3").get()) == 9);
     }
 #endif
@@ -756,7 +758,7 @@ TEST_CASE("Version 5 migrates to track analysis without altering existing sessio
                             23,      -2.75, 0.78,  0.2, std::array{-2., -.75, 0.}};
     {
         Catalog db(local.path());
-        REQUIRE(schema(sql::open(local.path()).get()) == 11);
+        REQUIRE(schema(sql::open(local.path()).get()) == 12);
         const auto track = db.find(input.path).value();
         CHECK(track.grid == kManual);
         CHECK_FALSE(track.analysis);
@@ -813,6 +815,7 @@ TEST_CASE("Version 6 migration preserves metadata and adds nullable EQ by revisi
         sql::execute(old.get(), R"SQL(
             DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists;
             ALTER TABLE tracks DROP COLUMN protected_content;
+            ALTER TABLE track_analysis DROP COLUMN energy;
             ALTER TABLE track_analysis DROP COLUMN beat_frames;
             ALTER TABLE track_analysis DROP COLUMN eq_high;
             ALTER TABLE track_analysis DROP COLUMN eq_mid;
@@ -825,7 +828,7 @@ TEST_CASE("Version 6 migration preserves metadata and adds nullable EQ by revisi
     enhanced.eqDb = std::array{-2., -.5, 0.};
     {
         Catalog migrated(local.path());
-        CHECK(schema(sql::open(local.path()).get()) == 11);
+        CHECK(schema(sql::open(local.path()).get()) == 12);
         const auto track = migrated.find(input.path).value();
         CHECK(track.analysis == kPrevious);
         CHECK(track.analysisVersion == 3);
@@ -1060,7 +1063,7 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
         query.text = "rio";
         REQUIRE(ids(db.page(query)) == std::vector<Id>{42});
         REQUIRE(db.find("test")->revision == 3);
-        REQUIRE(schema(sql::open(local.path()).get()) == 11);
+        REQUIRE(schema(sql::open(local.path()).get()) == 12);
         auto backup = local.path();
         backup += ".before-migration";
         REQUIRE_FALSE(std::filesystem::exists(backup));
@@ -1130,7 +1133,7 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
         REQUIRE(saved);
         REQUIRE(saved->track.id == id);
         REQUIRE(saved->frame == 55);
-        REQUIRE(schema(sql::open(local.path()).get()) == 11);
+        REQUIRE(schema(sql::open(local.path()).get()) == 12);
     }
     SECTION("Version 4 rolls back the schema when a reader blocks the commit")
     {
@@ -1157,7 +1160,7 @@ TEST_CASE("Catalog migrates persisted schema versions and refuses unsafe migrati
         REQUIRE(std::filesystem::remove(backup / "library.sqlite3"));
         REQUIRE(std::filesystem::remove(backup));
         REQUIRE(Catalog(local.path()).sources().lists.at(0).name == "Retener");
-        REQUIRE(schema(reader.get()) == 11);
+        REQUIRE(schema(reader.get()) == 12);
     }
     SECTION("A failing schema step retains a coherent copy of the previous file")
     {
@@ -1232,7 +1235,7 @@ TEST_CASE("Catalog leaves corrupt and future data untouched", "[catalog]")
     SECTION("Future")
     {
         auto database = sql::open(local.path());
-        sql::execute(database.get(), "PRAGMA application_id=1145717826; PRAGMA user_version=12");
+        sql::execute(database.get(), "PRAGMA application_id=1145717826; PRAGMA user_version=13");
     }
     SECTION("Unrelated database")
     {
@@ -1445,13 +1448,14 @@ TEST_CASE("Version 8 preserves legacy incompatibility and persists protection se
             old.get(),
             "DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists; "
             "ALTER TABLE tracks DROP COLUMN protected_content; "
+            "ALTER TABLE track_analysis DROP COLUMN energy; "
             "ALTER TABLE track_analysis DROP COLUMN beat_frames; "
             "PRAGMA user_version=7");
     }
     Id lockedId{};
     {
         Catalog db(local.path());
-        CHECK(schema(sql::open(local.path()).get()) == 11);
+        CHECK(schema(sql::open(local.path()).get()) == 12);
         CHECK(db.find(legacy.path)->status == Status::incompatible);
         CHECK(db.analysisCount() == 2);
         REQUIRE(db.add({locked}) == 1);
@@ -1728,6 +1732,7 @@ TEST_CASE("Version 9 adds positions for variable beats and leaves version 8 grid
         const auto old = sql::open(local.path());
         sql::execute(old.get(), R"SQL(
             DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists;
+            ALTER TABLE track_analysis DROP COLUMN energy;
             ALTER TABLE track_analysis DROP COLUMN beat_frames;
             UPDATE track_analysis SET version=8;
             PRAGMA user_version=8;
@@ -1737,7 +1742,7 @@ TEST_CASE("Version 9 adds positions for variable beats and leaves version 8 grid
     {
         Catalog migrated(local.path());
         const auto raw = sql::open(local.path());
-        CHECK(schema(raw.get()) == 11);
+        CHECK(schema(raw.get()) == 12);
         sql::Statement added(raw.get(), "SELECT beat_frames FROM track_analysis");
         REQUIRE(added.step());
         CHECK(added.isNull(0));
@@ -1887,7 +1892,8 @@ TEST_CASE("An exported catalog includes committed WAL data and restores independ
     auto input = local.track("Río Ñ.wav");
     input.identity = "backup-track";
     input.title = "Preparación Ñ";
-    const auto analysis = variableAnalysis();
+    auto analysis = variableAnalysis();
+    analysis.energy = 0.375;
     const grid::BeatGrid manual{12300, 4321};
     Id list{}, queue{}, id{};
     {
@@ -1908,12 +1914,20 @@ TEST_CASE("An exported catalog includes committed WAL data and restores independ
     auto writer = sql::open(local.path());
     sql::execute(writer.get(), "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;"
                                "PRAGMA foreign_keys=ON; UPDATE tracks SET favorite=1;");
-    int expected = 11;
-    SECTION("Version 11") {}
+    int expected = 12;
+    SECTION("Version 12") {}
+    SECTION("Version 11")
+    {
+        sql::execute(writer.get(),
+                     "ALTER TABLE track_analysis DROP COLUMN energy; PRAGMA user_version=11;");
+        expected = 11;
+    }
     SECTION("Version 10")
     {
-        sql::execute(writer.get(), "DROP TABLE history_items; DROP TABLE history_sessions; "
-                                   "DROP TABLE smart_lists; PRAGMA user_version=10;");
+        sql::execute(writer.get(),
+                     "DROP TABLE history_items; DROP TABLE history_sessions; "
+                     "DROP TABLE smart_lists; ALTER TABLE track_analysis DROP COLUMN energy; "
+                     "PRAGMA user_version=10;");
         expected = 10;
     }
     SECTION("Version 9")
@@ -1921,6 +1935,7 @@ TEST_CASE("An exported catalog includes committed WAL data and restores independ
         sql::execute(
             writer.get(),
             "DROP TABLE history_items; DROP TABLE history_sessions; DROP TABLE smart_lists; "
+            "ALTER TABLE track_analysis DROP COLUMN energy; "
             "DELETE FROM playlists WHERE name_key=''; PRAGMA user_version=9;");
         expected = 9;
     }
@@ -1948,6 +1963,8 @@ TEST_CASE("An exported catalog includes committed WAL data and restores independ
     Catalog recovered(recoveredFile);
     CHECK(recovered.find(input.path)->title == input.title);
     CHECK(recovered.find(input.path)->favorite);
+    if (expected < 12)
+        analysis.energy.reset();
     CHECK(recovered.find(input.path)->analysis == analysis);
     REQUIRE(recovered.find(input.path)->grid);
     CHECK(recovered.find(input.path)->grid == manual);
@@ -2210,14 +2227,16 @@ TEST_CASE("Version 10 keeps a private snapshot on migration to preparation mode"
         db.enqueue(std::array{TrackRef{track.id, track.revision}});
     }
     const auto legacy = sql::open(local.path());
-    sql::execute(legacy.get(), "DROP TABLE history_items; DROP TABLE history_sessions; "
-                               "DROP TABLE smart_lists; PRAGMA user_version=10;");
+    sql::execute(legacy.get(),
+                 "DROP TABLE history_items; DROP TABLE history_sessions; "
+                 "DROP TABLE smart_lists; ALTER TABLE track_analysis DROP COLUMN energy; "
+                 "PRAGMA user_version=10;");
     {
         Catalog migrated(local.path());
         CHECK(migrated.sources().upNext.count == 1);
         CHECK(migrated.sources().smartLists.empty());
         CHECK(migrated.sources().history.empty());
-        CHECK(schema(legacy.get()) == 11);
+        CHECK(schema(legacy.get()) == 12);
     }
     auto archive = local.path();
     archive += ".before-v11";
@@ -2226,5 +2245,45 @@ TEST_CASE("Version 10 keeps a private snapshot on migration to preparation mode"
     sql::Statement count(old.get(), "SELECT count(*) FROM playlist_items");
     REQUIRE(count.step());
     CHECK(count.integer(0) == 1);
+}
+TEST_CASE("Catalog migrates energy without expiring existing analysis", "[catalog][analysis]")
+{
+    LocalCatalog local;
+    auto input = local.track("Analysis fixture.wav");
+    input.identity = "analysis-energy";
+    auto analysis = variableAnalysis();
+    {
+        Catalog db(local.path());
+        REQUIRE(db.add({input}) == 1);
+        db.saveAnalysis(db.find(input.path).value(), analysis);
+    }
+    const auto original = sql::open(local.path());
+    sql::execute(original.get(),
+                 "ALTER TABLE track_analysis DROP COLUMN energy; PRAGMA user_version=11;");
+    auto archive = local.path();
+    archive += ".before-v12";
+    Catalog db(local.path());
+    CHECK(schema(original.get()) == 12);
+    CHECK(schema(sql::openReadOnly(archive / "library.sqlite3").get()) == 11);
+    const auto saved = db.find(input.path).value();
+    CHECK(saved.analysis == analysis);
+    CHECK(currentAnalysis(saved));
+
+    analysis.energy = 0.625;
+    db.saveAnalysis(saved, analysis);
+    CHECK(Catalog(local.path()).find(input.path)->analysis == analysis);
+    for (const auto invalid : {-1., 1.01, std::numeric_limits<double>::infinity(),
+                               std::numeric_limits<double>::quiet_NaN()})
+    {
+        auto rejected = analysis;
+        rejected.energy = invalid;
+        CHECK_THROWS(db.saveAnalysis(saved, rejected));
+        CHECK(db.find(input.path)->analysis == analysis);
+    }
+    ++input.modified;
+    db.relink(saved.id, saved.revision, input);
+    CHECK(db.find(input.path)->revision > saved.revision);
+    CHECK_THROWS_AS(db.saveAnalysis(saved, analysis), AnalysisConflict);
+    CHECK_FALSE(db.find(input.path)->analysis);
 }
 } // namespace dj::library

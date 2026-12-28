@@ -34,8 +34,10 @@ auto available(const Track &track) -> bool
 
 auto CatalogWorker::suggestPage(Catalog &db, Query &query, const Selection &search) -> bool
 {
-    SuggestionResult next{
-        .ticket = search.ticket, .deck = search.deck, .referenceBpm = search.reference.bpm};
+    SuggestionResult next{.ticket = search.ticket,
+                          .deck = search.deck,
+                          .referenceBpm = search.reference.bpm,
+                          .referenceEnergy = search.reference.energy};
     try
     {
         auto ranked = db.suggestions(

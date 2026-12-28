@@ -92,7 +92,7 @@ auto valid(const Analysis &value) -> bool
            validPosition(value.firstBeatFrame) && value.key >= -1 && value.key < 24 &&
            value.gainDb >= -120 && value.gainDb <= 6 && std::isfinite(value.peak) &&
            value.peak >= 0 && std::isfinite(value.rms) && value.rms >= 0 &&
-           (!value.eqDb || validEq(*value.eqDb));
+           (!value.eqDb || validEq(*value.eqDb)) && (!value.energy || validEnergy(*value.energy));
 }
 
 void bindFrame(sql::Statement &statement, int index, const std::optional<std::int64_t> &frame)
@@ -123,6 +123,10 @@ void bindAnalysis(sql::Statement &statement, const Analysis &value)
             statement.bind(11 + band, nullptr);
     }
     bindBeatFrames(statement, 14, value);
+    if (value.energy)
+        statement.bind(15, *value.energy);
+    else
+        statement.bind(15, nullptr);
 }
 } // namespace
 
@@ -169,6 +173,12 @@ auto Catalog::readAnalysis(sql::Statement &row) -> std::optional<Analysis>
             value.firstBeatFrame.reset();
         }
     }
+    if (!row.isNull(kEnergyColumn))
+    {
+        const auto activity = row.real(kEnergyColumn);
+        if (validEnergy(activity))
+            value.energy = activity;
+    }
     return valid(value) ? std::optional{std::move(value)} : std::nullopt;
 }
 
@@ -179,25 +189,25 @@ void Catalog::saveAnalysis(const Track &expected, const Analysis &value)
     sql::Transaction write(db.get());
     sql::Statement update(db.get(), R"SQL(
         INSERT INTO track_analysis(track,revision,version,rate,frames,bpm100,pulse,first_frame,
-                                   key_index,gain_db,peak,rms,eq_low,eq_mid,eq_high,beat_frames)
-        SELECT id,revision,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14 FROM tracks
-        WHERE id=?15 AND revision=?16 AND path=?17 AND identity=?18 AND identity<>''
-          AND size=?19 AND modified=?20 AND status=1 AND rate=?2
+                                   key_index,gain_db,peak,rms,eq_low,eq_mid,eq_high,beat_frames,energy)
+        SELECT id,revision,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15 FROM tracks
+        WHERE id=?16 AND revision=?17 AND path=?18 AND identity=?19 AND identity<>''
+          AND size=?20 AND modified=?21 AND status=1 AND rate=?2
         ON CONFLICT(track) DO UPDATE SET revision=excluded.revision,version=excluded.version,
             rate=excluded.rate,frames=excluded.frames,bpm100=excluded.bpm100,pulse=excluded.pulse,
             first_frame=excluded.first_frame,key_index=excluded.key_index,gain_db=excluded.gain_db,
             peak=excluded.peak,rms=excluded.rms,
             eq_low=excluded.eq_low,eq_mid=excluded.eq_mid,eq_high=excluded.eq_high,
-            beat_frames=excluded.beat_frames
+            beat_frames=excluded.beat_frames,energy=excluded.energy
         WHERE track_analysis.version<=excluded.version
     )SQL");
     bindAnalysis(update, value);
-    update.bind(15, expected.id);
-    update.bind(16, expected.revision);
-    update.bind(17, expected.path);
-    update.bind(18, expected.identity);
-    update.bind(19, expected.size);
-    update.bind(20, expected.modified);
+    update.bind(16, expected.id);
+    update.bind(17, expected.revision);
+    update.bind(18, expected.path);
+    update.bind(19, expected.identity);
+    update.bind(20, expected.size);
+    update.bind(21, expected.modified);
     update.finish();
     if (sqlite3_changes(db.get()) != 1)
         throw AnalysisConflict("La pista o la versión del análisis cambió.");

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "domain/BeatGrid.h"
+#include "infrastructure/TrackMemory.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
@@ -28,6 +29,10 @@ struct Markers
 {
     std::array<std::optional<double>, 8> cues{};
     double loopStart{}, loopEnd{};
+    std::optional<std::pair<double, double>> savedLoop{};
+    std::array<std::optional<io::NamedLoop>, io::TrackMarks::kNamedLoopCount> namedLoops{};
+    std::optional<double> entry{}, exit{};
+    double sampleRate{};
     auto operator==(const Markers &) const -> bool = default;
 };
 
@@ -43,6 +48,7 @@ struct Window
     double start{}, span{};
     float heightScale{1.F};
     Channels channels{Channels::automatic};
+    bool bands{}, savedLoops{true};
 };
 
 struct Detail
@@ -87,7 +93,11 @@ void rhythmLines(juce::Graphics &, juce::Rectangle<float>, Window, const grid::B
 auto beatAt(const grid::BeatGrid &, const wave::Waveform &, double seconds) -> Light;
 void beatLights(juce::Graphics &, juce::Rectangle<int>, const std::array<int, 2> &, bool compact,
                 std::array<Guide, 2> guides = {Guide::bar, Guide::bar});
-void markers(juce::Graphics &, juce::Rectangle<float>, const Markers &, Window, juce::Colour);
+void markers(juce::Graphics &, juce::Rectangle<float>, const Markers &, Window, juce::Colour,
+             std::optional<float> cursor = {}, bool overview = false);
+auto referenceHelp(const Markers &, double seconds, double tolerance) -> juce::String;
+void bandColumn(juce::Graphics &, juce::Colour, int x, float top, float bottom, float origin,
+                const std::array<float, 3> &fractions);
 void timeTicks(juce::Graphics &, juce::Rectangle<float>, Window, double duration);
 void playhead(juce::Graphics &, juce::Rectangle<float>, float x, bool flag = false);
 } // namespace dj::ui::waveDrawing

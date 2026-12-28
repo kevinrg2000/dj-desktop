@@ -1,7 +1,5 @@
 #include "ui/WaveDrawing.h"
 
-#include "app/LiveControls.h"
-#include "app/Session.h"
 #include "app/Text.h"
 #include "domain/BeatGrid.h"
 #include "features/waveform/Waveform.h"
@@ -114,14 +112,6 @@ auto secondsText(double seconds, bool withTenths) -> juce::String
     return text;
 }
 
-auto trackMarkers(const app::TrackInfo &track, const app::DeckControls *controls) -> Markers
-{
-    if (!controls || !track.generation || track.loading || track.generation != controls->generation)
-        return {};
-    const auto &sound = controls->sound;
-    return {controls->marks, sound.loop ? sound.loopStart : 0.0, sound.loop ? sound.loopEnd : 0.0};
-}
-
 auto combinesChannels(Channels channels, float height) -> bool
 {
     return channels == Channels::combined ||
@@ -136,7 +126,7 @@ void detail(juce::Graphics &graphics, const Detail &wave)
     const auto pulses = signal.removeFromBottom(wave.pulseStrip ? kPulseStripHeight : 0.F);
     peaks(graphics, wave.waveform, signal, wave.view, wave.mono, wave.ink);
     rhythmLines(graphics, signal, wave.view, wave.grid, wave.waveform, wave.ink, false);
-    markers(graphics, signal, wave.marks, wave.view, wave.ink);
+    markers(graphics, signal, wave.marks, wave.view, wave.ink, wave.bounds.getCentreX());
     if (!pulses.isEmpty())
     {
         graphics.setColour(style::kWell);
@@ -145,6 +135,30 @@ void detail(juce::Graphics &graphics, const Detail &wave)
     }
     timeTicks(graphics, wave.bounds, wave.view, wave.duration);
     playhead(graphics, signal, wave.bounds.getCentreX(), true);
+}
+
+void bandColumn(juce::Graphics &graphics, juce::Colour ink, int x, float top, float bottom,
+                float origin, const std::array<float, 3> &fractions)
+{
+    if (top >= bottom)
+        return;
+    const auto middle = std::clamp(origin, top, bottom);
+    const auto centre = std::clamp(fractions[0], 0.F, 1.F);
+    const auto body = std::clamp(centre + fractions[1], centre, 1.F);
+    const std::array ends{0.F, centre, body, 1.F};
+    const std::array colours{ink, ink.interpolatedWith(style::kText, .48F), style::kText};
+    for (std::size_t i = 0; i < colours.size(); ++i)
+    {
+        if (ends[i] == ends[i + 1])
+            continue;
+        graphics.setColour(colours[i]);
+        if (top < middle)
+            graphics.drawVerticalLine(x, std::lerp(middle, top, ends[i + 1]),
+                                      std::lerp(middle, top, ends[i]));
+        if (middle < bottom)
+            graphics.drawVerticalLine(x, std::lerp(middle, bottom, ends[i]),
+                                      std::lerp(middle, bottom, ends[i + 1]));
+    }
 }
 
 void peaks(juce::Graphics &graphics, const wave::Waveform &waveform, juce::Rectangle<float> area,
@@ -163,8 +177,9 @@ void peaks(juce::Graphics &graphics, const wave::Waveform &waveform, juce::Recta
     const auto halfBand = area.getHeight() * (singleBand ? .5F : .25F);
     const auto leftY = area.getY() + area.getHeight() * (singleBand ? 0.5F : 0.25F);
     const auto rightY = area.getY() + area.getHeight() * 0.75F;
-    const auto line =
-        [&graphics, scale, halfBand, detailInk](int x, float low, float high, float origin)
+    const auto line = [&graphics, &waveform, scale, halfBand, detailInk,
+                       view](int x, float low, float high, float origin, std::size_t begin,
+                             std::size_t end, int channel)
     {
         const auto bandTop = origin - halfBand;
         const auto bandBottom = origin + halfBand;
@@ -173,6 +188,17 @@ void peaks(juce::Graphics &graphics, const wave::Waveform &waveform, juce::Recta
                                     bandBottom - minStroke);
         const auto bottom = std::clamp(origin - std::clamp(low, -1.F, 1.F) * scale,
                                        std::min(bandBottom, top + minStroke), bandBottom);
+        if (view.bands && detailInk)
+        {
+            if (low == 0.F && high == 0.F)
+                return;
+            const auto bands = waveform.bands(begin, end, channel);
+            if (std::ranges::any_of(bands, [](float amount) { return amount > 0.F; }))
+            {
+                bandColumn(graphics, *detailInk, x, top, bottom, origin, bands);
+                return;
+            }
+        }
         if (detailInk)
             graphics.setColour(detailInk->withAlpha(0.65F));
         graphics.drawVerticalLine(x, top, bottom);
@@ -195,9 +221,10 @@ void peaks(juce::Graphics &graphics, const wave::Waveform &waveform, juce::Recta
         const auto peak = waveform.range(begin, end);
         const auto x = static_cast<int>(area.getX()) + col;
         line(x, combined ? std::min(peak.leftMin, peak.rightMin) : peak.leftMin,
-             combined ? std::max(peak.leftMax, peak.rightMax) : peak.leftMax, leftY);
+             combined ? std::max(peak.leftMax, peak.rightMax) : peak.leftMax, leftY, begin, end,
+             combined ? -1 : 0);
         if (!singleBand)
-            line(x, peak.rightMin, peak.rightMax, rightY);
+            line(x, peak.rightMin, peak.rightMax, rightY, begin, end, 1);
     }
 }
 
@@ -248,74 +275,6 @@ void beats(juce::Graphics &graphics, juce::Rectangle<float> area, Window view,
         }
         else
             drawBeat(graphics, area, x, spacing, marks[i], pulse);
-    }
-}
-
-namespace
-{
-void drawLoop(juce::Graphics &g, juce::Rectangle<float> area, const Markers &marks, Window view)
-{
-    const auto end = view.start + view.span;
-    if (area.isEmpty() || !std::isfinite(view.start) || !std::isfinite(end) || view.span <= 0. ||
-        !std::isfinite(marks.loopStart) || !std::isfinite(marks.loopEnd) || marks.loopStart < 0. ||
-        marks.loopEnd <= marks.loopStart || marks.loopStart >= end || marks.loopEnd <= view.start)
-        return;
-
-    const auto left = at(area, view, std::max(view.start, marks.loopStart));
-    const auto right = at(area, view, std::min(end, marks.loopEnd));
-    const juce::Graphics::ScopedSaveState saved{g};
-    g.reduceClipRegion(area.toNearestInt());
-    g.setColour(style::kLoopActive.withAlpha(.31F));
-    g.fillRect(left, area.getY(), right - left, area.getHeight());
-
-    const auto base = area.getBottom() - 4.F;
-    const auto stroke = [&](juce::Rectangle<float> line)
-    {
-        g.setColour(style::kWell.withAlpha(.94F));
-        g.fillRect(line.expanded(1.F));
-        g.setColour(style::kLoopActive);
-        g.fillRect(line);
-    };
-    if (right - left < 7.F && marks.loopStart >= view.start && marks.loopEnd <= end)
-    {
-        // Keep subpixel loops visible around the playhead without widening the fill.
-        const auto width = std::min(13.F, area.getWidth());
-        const auto x = std::clamp(std::floor((left + right - width) * .5F), area.getX(),
-                                  area.getX() + (area.getWidth() - width));
-        stroke({x, base, width, 2.F});
-        stroke({x, base - 5.F, 2.F, 7.F});
-        stroke({x + width - 2.F, base - 5.F, 2.F, 7.F});
-        return;
-    }
-    stroke({left, base, right - left, 2.F});
-    if (marks.loopStart >= view.start)
-        stroke({std::floor(left), area.getY(), 2.F, area.getHeight() - 2.F});
-    if (marks.loopEnd <= end)
-        stroke({std::ceil(right) - 2.F, area.getY(), 2.F, area.getHeight() - 2.F});
-}
-} // namespace
-
-void markers(juce::Graphics &graphics, juce::Rectangle<float> area, const Markers &marks,
-             Window view, juce::Colour ink)
-{
-    drawLoop(graphics, area, marks, view);
-    graphics.setFont(style::numberFont(10.0F));
-    for (std::size_t i = 0; i < marks.cues.size(); ++i)
-    {
-        const auto mark = marks.cues[i];
-        if (!mark || *mark < view.start || *mark >= view.start + view.span)
-            continue;
-        const auto x = at(area, view, *mark);
-        const auto badgeWidth = 11.0F;
-        const auto flagX = std::max(area.getX(), std::min(x, area.getRight() - badgeWidth));
-        const auto flagHeight = std::min(12.0F, area.getHeight());
-        const juce::Rectangle<float> flag{flagX, area.getY(), badgeWidth, flagHeight};
-        graphics.setColour(ink);
-        graphics.fillRect(x, area.getY(), 1.0F, area.getHeight());
-        graphics.fillRect(flag);
-        graphics.setColour(style::kWell);
-        graphics.drawText(juce::String{static_cast<int>(i + 1)}, flag,
-                          juce::Justification::centred);
     }
 }
 

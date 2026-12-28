@@ -39,6 +39,8 @@ class Cabin final : public juce::Component, public juce::DragAndDropContainer, p
     void refreshGrid();
     void refreshLights();
     void configureZoom();
+    void describeWaveMode(bool preparing, bool unavailable);
+    bool preparingBands{}, unavailableBands{};
     void setWaveZoom(int choice);
     void updateRecording();
     void dispatch(const midi::Action &, float value);

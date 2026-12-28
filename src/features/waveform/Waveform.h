@@ -1,6 +1,7 @@
 #pragma once
 
 #include "domain/TrackAnalysis.h"
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -73,7 +74,19 @@ class Waveform final
     // Stereo RMS over a half-open frame range. Partial blocks use their mean energy.
     [[nodiscard]] auto rms(std::size_t begin, std::size_t end) const noexcept -> float;
 
+    // Normalized low, mid and high power. -1 combines both channels without phase cancellation.
+    [[nodiscard]] auto bands(std::size_t begin, std::size_t end, int channel = -1) const noexcept
+        -> std::array<float, 3>;
+    [[nodiscard]] auto rhythmicEnergy() const noexcept -> std::optional<double>
+    {
+        return activityScore;
+    }
+
   private:
+    auto measureBands(std::span<const float>, std::span<const float>, const std::function<bool()> &)
+        -> bool;
+    std::vector<std::array<double, 6>> bandPrefix;
+    std::optional<double> activityScore{};
     friend auto analyze(std::span<const float>, std::span<const float>, double,
                         const std::function<bool()> &, double, const library::Analysis *)
         -> std::shared_ptr<const Waveform>;
