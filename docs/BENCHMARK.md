@@ -12,11 +12,11 @@ El [estado de las 21 tareas](ESTADO_TRANSICIONES.md) incluye las mejoras de prep
 | Rejilla y primer golpe | Pulsos de tempo variable, rejilla manual y recuperación de mapas dañados | Correcciones por secciones y referencia musical anotada |
 | Próxima canción | [Tres opciones por tempo y tonalidad](BIBLIOTECA.md#sugerir-la-siguiente-pista) en el filtro actual con desempate por energía | Contrastar la actividad estimada con material autorizado |
 | Montar y escuchar | Cuatro carriles, grupos, Play por PFL o máster, secuencia, WAV y envío a deck o pad | Verificar desconexión y ausencia de fugas con dispositivos reales |
-| Ondas | Selección de decks y canales, zoom, pulso, compás, cues, bandas, entrada, salida y loops activos o guardados | Revisar legibilidad durante una mezcla real |
+| Ondas | [Altura automática por pista](USO.md#navegar-y-cargar-pistas), decks, canales, zoom, pulso, compás, cues, bandas, entrada, salida y loops activos o guardados | Revisar legibilidad durante una mezcla real |
 | Pads y saltos | Beat Jump de ±1, 2, 4 y 8 tiempos y [Roll momentáneo de 1/32 a 4](USO.md#hacer-un-roll-sin-perder-el-tiempo) | Comprobar pulsaciones simultáneas en la consola |
 | Mezcla armónica | Tonalidad, sugerencias y [bloqueo de tono con protección de golpes aislados](#medición-de-key-lock) | Comprobar la calidad percibida y evaluar la transposición |
 | Grabación por compases | [Toma de A/B entre dos primeros tiempos](COMPASES.md#grabar-una-toma), duración original en el Banco y [filtrado al acelerar](#calidad-de-la-toma-al-acelerar) y conservación de tono opcional por toma | Mejorar los ataques muy próximos al estirar |
-| Sampler | Ocho pads por deck. [Montajes de Compases persistentes](COMPASES.md#guardar-un-montaje-en-sampler) | Varios bancos y nivel por muestra |
+| Sampler | Ocho pads por deck. [Montajes de Compases persistentes](COMPASES.md#guardar-un-montaje-en-sampler) | [Propuesta de bancos y nivel por muestra](design/bancos-sampler.md) |
 | Efectos | [Tres vistas](USO.md#cambiar-la-vista-de-los-decks) con selección compartida de efecto, duración y Wet/Dry. Activación por deck | Encadenamiento y memorias. Escucha de Echo y Reverb |
 | Crossfader | [Lineal, Potencia constante y Corte](USO.md#curva-del-crossfader), además de cortes por pads | Probar con la consola física |
 | Cola e historial | [A continuación](BIBLIOTECA.md#la-cola-a-continuación) y [registro opcional tras diez segundos en máster](BIBLIOTECA.md#historial-de-sesión) | Verificar con dos salidas físicas |
@@ -35,6 +35,14 @@ El [renderizador de Compases](../src/audio/engine/ArrangementRender.cpp) filtra 
 En la prueba digital a 48 kHz y 60→200 BPM, una señal técnica de 8.640 Hz reaparecía a 19.200 Hz. El nivel relativo en el interior de la toma pasó de −0,81 a −85,08 dB. Contando también los extremos del recorte quedó en −52,14 dB. Las [regresiones](../tests/domain/SequenceTests.cpp) cubren los canales, duración, ganancia, muestras extremas y recortes. Es una medición digital, con datos de prueba en memoria. El coste adicional se paga al preparar el montaje fuera del callback.
 
 Al **ralentizar** una toma de 150 a 100 BPM a 48 kHz, la componente técnica que pasa de 18 a 12 kHz perdía 3,77 dB. El filtro de interpolación dejó la diferencia por debajo de 0,001 dB en esta prueba. Se midieron otras 35 combinaciones de tempo, frecuencia y tasa de salida. Se repite el valor de la última muestra cuando el cursor cae entre ella y el final del recorte. La normalización de picos actúa sobre el intervalo exportado entero.
+
+## Seguimiento y ondas en SyncTono
+
+En [0201eab](https://github.com/kevinrg2000/dj-desktop/commit/0201eabb0b6d456f539a08da273a7aa0f4552ebc), el ajuste puntual y el seguimiento se eligen por separado. En el ensayo de 24 combinaciones, con dos tasas de salida y bloques de 128, 256 y 512, el seguimiento redujo una diferencia de ±32 ms a un máximo de 0,998 ms tras cinco segundos. En las nueve activaciones con distinta intercalación de órdenes de control y bloques, el error inicial fue como máximo de 0,003 ms. Se usaron referencias conocidas. La precisión de una rejilla estimada requiere otra evaluación.
+
+La altura automática de las ondas se mantiene fija durante el desplazamiento y se calcula con el percentil 95 de los bloques activos de cada canción. A igual pico, la energía distingue pasajes suaves e intensos. Con dos señales a distinto nivel, la lectura de salida y las posiciones de transporte fueron idénticas con y sin cálculo de la visualización.
+
+Conservar tono mantuvo el máximo espectral en las 88 combinaciones de pruebas a 30, 40, 55 y 73 Hz. Los 135 recortes de un paso conservaron el impulso final. Persisten las pérdidas y repeticiones de ataques a intervalos cortos y una atenuación de hasta 0,533 dB a 6.023 Hz al convertir de 44,1 a 48 kHz. Véanse la [auditoría digital](../build/benchmark/seguimiento/audio/report.md) y la [revisión de QA](../build/benchmark/seguimiento/qa/report.md) en la máquina de pruebas.
 
 ## Sync tras mover el tempo
 
