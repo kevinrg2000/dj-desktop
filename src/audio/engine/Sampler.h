@@ -15,6 +15,7 @@ class Sampler
         double position{}, start{}, end{}, step{};
         bool repeat{};
         Ramp gate{0};
+        Ramp trim{1};
         Transition seam{};
     };
     std::array<Slot, kSampleSlotCount> slots{};
@@ -43,6 +44,13 @@ class Sampler
 
     void release(unsigned index, int fade) noexcept { slots[index].gate.set(0, fade); }
 
+    void setPadLevel(unsigned index, float gain, int fade) noexcept
+    {
+        auto &slot = slots[index];
+        if (slot.source && slot.source == pads[index].get())
+            slot.trim.set(gain, slot.gate.current == 0.F ? 0 : fade);
+    }
+
     void playPad(unsigned index, double outputRate, int fade) noexcept
     {
         if (const auto &pcm = pads[index])
@@ -54,6 +62,7 @@ class Sampler
         if (sample.length == 0)
             return release(sample.index, fade);
         start(sample, track, outputRate, fade);
+        slots[sample.index].trim = Ramp{1};
     }
 
     auto active() const noexcept -> std::array<bool, kSampleSlotCount>
@@ -73,7 +82,8 @@ class Sampler
             const auto sample = read(slot, *slot.source);
             const auto step = slot.step;
             const auto tail = slot.repeat ? 1. : (slot.end - slot.position) / (step * fade);
-            const auto gain = slot.gate.next() * static_cast<float>(std::min(1.0, tail));
+            const auto gain =
+                slot.gate.next() * slot.trim.next() * static_cast<float>(std::min(1.0, tail));
             input.left += sample.left * gain;
             input.right += sample.right * gain;
             slot.position += step;
@@ -95,7 +105,7 @@ class Sampler
     void start(Trigger sample, const Track &track, double outputRate, int fade) noexcept
     {
         auto &slot = slots[sample.index];
-        if (sample.repeat && slot.repeat && slot.gate.current > 0)
+        if (sample.repeat && slot.repeat && slot.gate.current > 0 && slot.source == &track)
             slot.seam.start(fade);
         else
             slot = {};

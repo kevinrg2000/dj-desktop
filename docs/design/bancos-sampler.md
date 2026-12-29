@@ -1,6 +1,6 @@
 # Sampler · cuatro bancos por deck y nivel por muestra
 
-Propuesta para aprobación de Kevin. Cubre el [pendiente de Sampler](../BENCHMARK.md). En cada deck se pueden preparar 32 muestras y acceder a ocho desde el banco elegido. El Banco de tomas de Compases conserva su función actual.
+Diseño aprobado por Kevin. Cubre el [pendiente de Sampler](../BENCHMARK.md). En cada deck se pueden preparar 32 muestras y acceder a ocho desde el banco elegido. El Banco de tomas de Compases conserva su función actual.
 
 ## Elegir y tocar
 
@@ -47,7 +47,7 @@ Ante una preferencia inválida, usar el banco 1 e informar. Si falla la lectura 
 - Reutilizar los colores configurados, `kPanel`, `kText`, `kSecondary`, `kDanger` y `kFocus` de [CabinetStyle](../../src/ui/CabinetStyle.h). Texto de 12–16 puntos con contraste mínimo 4,5 a 1. Indicadores y foco de 3 a 1 sobre el fondo adyacente. Confirmar 960 × 660, 1280 × 800 y 1920 × 1080 a 1× y Retina 2×, teclado, lector de pantalla y cambio de vista con el menú abierto.
 - Probar los 64 destinos, dos bancos con igual número de pad, carga en frío, migración, error de lectura y escritura, cambio durante reproducción, nivel al vuelo y reapertura. Verificar que el envío al banco inactivo respeta la salida en curso. Emplear silencio y datos numéricos. Windows y prueba física de la Numark quedan para el final.
 
-Diseño con las guías locales de Impeccable 4.13.20 en modo Operate. El lanzador y la guía de planificación no están instalados. Esta revisión de disposición y flujos queda pendiente de validación en JUCE y auditoría de audio.
+Diseño con las guías locales de Impeccable 4.13.20 en modo Operate. El lanzador y la guía de planificación no están instalados. La evidencia de validación de la versión nativa se recoge en [CHECKPOINT](../../CHECKPOINT.md).
 
 ## Plan de implementación y pruebas
 
@@ -58,6 +58,6 @@ Diseño con las guías locales de Impeccable 4.13.20 en modo Operate. El lanzado
 
 ### Línea base local
 
-Los 19 casos de `dj_tests '[pad-store],[sampler],[stored]'` pasaron con 6.037 aserciones antes de implementar bancos. El [ensayo de migración](../../build/benchmark/seguimiento/pads/migrate.py) creó una base de prueba con 16 destinos de silencio a partir del esquema actual. Comprobó el respaldo, la reversión completa tras interrupción, 64 destinos independientes, la edición de nivel en una tabla separada y la eliminación de un solo destino. [Resultados locales](../../build/benchmark/seguimiento/pads/migrate.log). Esta prueba exploratoria usa SQLite de Python. Falta comprobar la migración en el adaptador C++ y en la interfaz propuesta.
+Los 19 casos de `dj_tests '[pad-store],[sampler],[stored]'` pasaron con 6.037 aserciones antes de implementar bancos. El [ensayo de migración](../../build/benchmark/seguimiento/pads/migrate.py) creó una base de prueba con 16 destinos de silencio a partir del esquema actual. Comprobó el respaldo, la reversión completa tras interrupción, 64 destinos independientes, la edición de nivel en una tabla separada y la eliminación de un solo destino. [Resultados locales](../../build/benchmark/seguimiento/pads/migrate.log). Esta prueba exploratoria usa SQLite de Python. Las pruebas del adaptador C++ se encuentran en [PadStoreTests](../../tests/infrastructure/PadStoreTests.cpp).
 
 El [ensayo del motor actual](../../build/benchmark/seguimiento/pads/load.cpp) activó los 16 pads existentes a la vez en memoria y comprobó el silencio al soltarlos. En [seis configuraciones](../../build/benchmark/seguimiento/pads/load.csv) de 1.500 bloques cada una, el p99 de tiempo de pared alcanzó como máximo el 0,644 % del presupuesto y ningún bloque lo superó. Son cargas numéricas en decks sin pista. La medición sirve como punto de partida y no mide latencia física ni el futuro cambio de banco.

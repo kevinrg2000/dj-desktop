@@ -320,12 +320,27 @@ void checkSamplerFocus(Rig &rig)
     bank.show(true, held, {});
     expect(held.sampleActive[7] && pad->getTitle().endsWith("En reproducción"),
            "sampler pad eight shows playback while held");
+    rig.live.chooseBank(Deck::a, 1);
+    expect(rig.session.pads().selected(Deck::a) == 0, "held pad blocks bank change");
+    rig.live.chooseBank(Deck::b, 2);
+    expect(rig.session.pads().selected(Deck::b) == 2, "other deck can switch independently");
     pad->focusLost(juce::Component::focusChangedDirectly);
     rig.tick();
     const auto released = rig.tick().engine.decks[0];
     bank.show(true, released, {});
     expect(!released.sampleActive[7] && pad->getTitle().endsWith("Punto guardado"),
            "losing focus stops sampler playback and keeps the point");
+    const auto point = rig.live.decks[0].samples[7];
+    rig.live.chooseBank(Deck::a, 1);
+    expect(!rig.live.decks[0].samples[7] && rig.session.pads().selected(Deck::a) == 1,
+           "temporary point is local to its bank");
+    rig.live.chooseBank(Deck::a, 0);
+    expect(point && point == rig.live.decks[0].samples[7], "temporary point survives a round trip");
+    rig.session.pads().forgetTrack(Deck::a);
+    expect(!rig.session.pads().state(Deck::a, 7, 0).position,
+           "replacing the deck clears temporary points");
+    rig.live.chooseBank(Deck::b, 0);
+    rig.live.dispatch("b.hot", 1.F);
 }
 
 void checkManualLoop(Rig &rig)

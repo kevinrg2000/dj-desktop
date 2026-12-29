@@ -5,6 +5,8 @@
 #include "app/OutputPreferences.h"
 #include "audio/devices/StereoOutput.h"
 #include "features/clips/ClipPanel.h"
+#include "infrastructure/PadStore.h"
+#include "ui/DeckPads.h"
 
 namespace
 {
@@ -338,14 +340,57 @@ void internalPlay(StudioFixture &f, ui::ClipPanel &panel)
     selector.setSelectedId(1, juce::sendNotificationSync);
 }
 
-auto nested(juce::Component &parent, const char *id) -> juce::Button *
+template <typename Control = juce::Button>
+auto nested(juce::Component &parent, const char *id) -> Control *
 {
     if (parent.getComponentID() == id)
-        return dynamic_cast<juce::Button *>(&parent);
+        return dynamic_cast<Control *>(&parent);
     for (auto *child : parent.getChildren())
-        if (auto *button = nested(*child, id))
-            return button;
+        if (auto *found = nested<Control>(*child, id))
+            return found;
     return nullptr;
+}
+
+void sendToInactiveBank(StudioFixture &f, ui::ClipPanel &panel)
+{
+    click(panel, "clips-send-sampler");
+    auto &dialog = form();
+    auto *selector = nested<juce::ComboBox>(dialog, "clips-sampler-bank");
+    auto *deck = nested(dialog, "clips-sampler-deck-b");
+    auto *pad = nested(dialog, "clips-sampler-pad-8");
+    check(selector && deck && pad && selector->getSelectedId() == 1 &&
+              selector->getNumItems() == 4 &&
+              !selector->getBounds().intersects(deck->getBounds()) &&
+              !selector->getBounds().intersects(pad->getBounds()),
+          "sampler form shows four banks beside the deck row");
+    deck->onClick();
+    check(selector->getSelectedId() == 1, "form proposes the active bank of deck B");
+    pad->onClick();
+    auto &confirm = control<juce::Button>(dialog, "clips-confirm");
+    check(confirm.isEnabled(), "pad in active bank is selectable");
+    selector->setSelectedId(3, juce::sendNotificationSync);
+    check(!confirm.isEnabled(), "changing banks clears the previous destination");
+    pad->onClick();
+    check(confirm.isEnabled() && pad->getTitle().contains("B · Banco 3 · Pad 8"),
+          "inactive bank destination names the deck, bank and pad");
+    capture(dialog, juce::File::getCurrentWorkingDirectory(), "studio-send-pad-bank-3");
+    click(dialog, "clips-confirm");
+    panel.update(f.settle());
+    waitFor(
+        &f.hardware, f.session,
+        [&](const auto &view)
+        {
+            f.studio.update(view);
+            juce::Timer::callPendingTimersSynchronously();
+            return !f.session.pads().busy() && !juce::Component::getCurrentlyModalComponent();
+        },
+        "persist sample in an inactive bank");
+    auto &shelf = f.session.pads();
+    constexpr auto side = audio::Deck::b;
+    check(shelf.selected(side) == 0 && shelf.state(side, 7, 2).used() &&
+              shelf.state(side, 7, 2).level == 100 && !shelf.state(side, 7).used() &&
+              !f.session.snapshot().decks[1].sampleActive[7],
+          "inactive bank assignment is independent and silent");
 }
 
 void sendToSampler(StudioFixture &f, ui::ClipPanel &panel)
@@ -363,6 +408,7 @@ void sendToSampler(StudioFixture &f, ui::ClipPanel &panel)
     panel.update(f.settle());
     check(!f.session.pads().busy() && !f.session.pads().state(audio::Deck::a, 2).used(),
           "modal cancellation prevents a write before the asynchronous close callback");
+    sendToInactiveBank(f, panel);
     click(panel, "clips-send-sampler");
     auto &dialog = form();
     for (const auto *id : {"clips-sampler-deck-b", "clips-sampler-pad-8"})
@@ -391,6 +437,130 @@ void sendToSampler(StudioFixture &f, ui::ClipPanel &panel)
           "sequence sent in silence without autoplay");
     check(!shelf.save(deck, 7, 0, "stale", std::make_unique<audio::Track>()),
           "reject obsolete pad assignment");
+}
+
+void sampleLevelEditor(app::LiveControls &live, const auto &tick)
+{
+    constexpr auto deck = audio::Deck::b;
+    auto &shelf = live.sampler();
+    ui::CabinLookAndFeel cabinStyle;
+    juce::Component cabin;
+    cabin.setLookAndFeel(&cabinStyle);
+    cabin.setVisible(true);
+    cabin.setSize(550, 260);
+    ui::DeckSurfaceLookAndFeel look(ui::style::deckColour(deck));
+    juce::TextButton start, play;
+    ui::DeckPads pads(live, deck, start, play, look);
+    cabin.addAndMakeVisible(pads);
+    pads.setSize(550, 260);
+    pads.show(false, tick().engine.decks[1], {});
+    auto &selector = control<juce::ComboBox>(pads, "mode");
+    selector.setSelectedId(22, juce::sendNotificationSync);
+    check(shelf.blocked(deck) && !shelf.play(deck, 7, true),
+          "block new triggers during preparation");
+    pads.show(false, tick().engine.decks[1], {});
+    check(shelf.selected(deck) == 2 && selector.getText().contains("3"),
+          "confirm bank after engine publication");
+    auto &pad = control<juce::Component>(pads, "pad8");
+    const juce::KeyPress menu{juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0};
+    check(pad.keyPressed(menu) && !shelf.active(deck, 7), "open level without play or shift erase");
+    auto &panel = control<juce::Component>(cabin, "sampler-level-panel");
+    auto &level = control<juce::Slider>(panel, "sampler-level");
+    check(panel.isVisible() && level.getValue() == 100., "saved level initially full");
+    level.setValue(35, juce::sendNotificationSync);
+    check(panel.keyPressed(juce::KeyPress{juce::KeyPress::escapeKey}) && !shelf.busy() &&
+              !panel.isVisible() && shelf.state(deck, 7).level == 100,
+          "escape cancels level preview");
+    check(pad.keyPressed(menu), "reopen sample level");
+    live.dispatch("b.pad8", 1.F);
+    check(tick().engine.decks[1].sampleActive[7], "live sample underneath level editor");
+    level.setValue(49, juce::sendNotificationSync);
+    check(level.keyPressed(juce::KeyPress{juce::KeyPress::rightKey}) && level.getValue() == 50,
+          "one percent per arrow step");
+    check(level.keyPressed(juce::KeyPress{juce::KeyPress::returnKey}), "confirm level");
+    pads.show(false, tick().engine.decks[1], {});
+    check(shelf.state(deck, 7).level == 50 && shelf.state(deck, 7, 0).level == 100 &&
+              shelf.active(deck, 7),
+          "change one live sample without stopping it");
+    check(panel.isVisible() && level.getValue() == 50, "editor stays open at the confirmed value");
+    check(level.isHorizontal() && &level.getLookAndFeel() == &cabinStyle,
+          "horizontal gain uses the cabin slider, independent of the platter pitch fader");
+    capture(cabin, juce::File::getCurrentWorkingDirectory(), "sampler-level-cabin", 2);
+    live.dispatch("b.pad8", 0.F);
+    tick();
+    tick();
+    check(!shelf.active(deck, 7), "release reaches audio while editor is open");
+}
+
+void samplerRecovery()
+{
+    constexpr auto deck = audio::Deck::a;
+    Workspace workspace;
+    const auto file = workspace.folder.getChildFile("sampler-test.json");
+    const auto dbPath = workspace.path() / "sampler-v1.sqlite3";
+    const audio::Track silence{48000., std::vector<float>(1024), std::vector<float>(1024)};
+    {
+        io::PadStore store(workspace.path());
+        store.save(deck, 0, "Broken", silence, 3);
+        store.save(deck, 1, "Good", silence, 3);
+        store.level(deck, 1, 3, 70);
+    }
+    const auto exec = [&](const char *sql)
+    { library::sql::execute(library::sql::open(dbPath).get(), sql); };
+    exec("PRAGMA ignore_check_constraints=ON; UPDATE pads SET left=x'00' WHERE pad=0;"
+         "CREATE TRIGGER reject_edit BEFORE INSERT ON pad_levels BEGIN SELECT RAISE(ABORT,'test'); "
+         "END;");
+    {
+        audio::Engine disconnected;
+        app::PadShelf closing(disconnected, file);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (closing.busy() && std::chrono::steady_clock::now() < deadline)
+        {
+            closing.poll();
+            std::this_thread::yield();
+        }
+        check(closing.select(deck, 2), "start bank change before closing");
+    }
+    check(io::PadStore(workspace.path()).selected(deck) == 0,
+          "closing before confirmation keeps last visible bank");
+    audio::Engine engine;
+    app::PadShelf shelf(engine, file);
+    const auto settle = [&]
+    {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (shelf.busy() && std::chrono::steady_clock::now() < until)
+        {
+            shelf.poll();
+            std::this_thread::yield();
+        }
+        check(!shelf.busy(), "offline sampler settles without callback");
+    };
+    settle();
+    check(shelf.select(deck, 3), "select bank with one broken pad");
+    settle();
+    const auto old = shelf.state(deck, 1).revision;
+    check(shelf.selected(deck) == 3 && shelf.state(deck, 0).unavailable && !shelf.clear(deck, 0) &&
+              !shelf.mark(deck, 0, 0.) && shelf.state(deck, 1).name == "Good",
+          "a corrupt pad never hides or replaces a sibling");
+    check(shelf.commit(deck, 1, 3, old, 25), "attempt a write with a forced SQLite error");
+    settle();
+    check(shelf.error().isNotEmpty() && shelf.state(deck, 1).level == 70,
+          "failed gain commit rolls back");
+    exec("DROP TRIGGER reject_edit; UPDATE pads SET left=zeroblob(frames*4) WHERE pad=0;");
+    check(shelf.retry(deck, 0), "explicit retry after repair");
+    settle();
+    check(!shelf.state(deck, 0).unavailable && shelf.state(deck, 0).name == "Broken",
+          "recovered one pad");
+    check(shelf.clear(deck, 1), "remove one pad");
+    settle();
+    check(!shelf.commit(deck, 1, 3, old, 15) && !shelf.state(deck, 1).used(),
+          "stale editor cannot touch cleared pad");
+    exec("CREATE TRIGGER reject_bank BEFORE INSERT ON selected_banks BEGIN SELECT "
+         "RAISE(ABORT,'test'); END;");
+    check(shelf.select(deck, 1), "attempt bank when preference fails");
+    settle();
+    check(shelf.selected(deck) == 3 && shelf.error().isNotEmpty() && shelf.state(deck, 0).used(),
+          "failed bank switch preserves the previous bank");
 }
 
 void restoreSampler(Workspace &workspace)
@@ -438,13 +608,19 @@ void restoreSampler(Workspace &workspace)
         tick();
         check(!session.pads().state(audio::Deck::b, 7).used(),
               "Shift removes the assigned pad only");
+        sampleLevelEditor(live, tick);
     }
     StudioFixture empty(workspace.path(), settings);
     waitFor(
         &empty.hardware, empty.session, [&](const auto &) { return !empty.session.pads().busy(); },
         "reopen sampler");
-    check(!empty.session.pads().state(audio::Deck::b, 7).used(),
+    check(!empty.session.pads().state(audio::Deck::b, 7, 0).used(),
           "pad remains removed after restart");
+    check(empty.session.pads().selected(audio::Deck::b) == 2 &&
+              empty.session.pads().state(audio::Deck::b, 7).level == 50 &&
+              empty.session.pads().state(audio::Deck::b, 7, 2).used() &&
+              !empty.session.snapshot().decks[1].sampleActive[7],
+          "the same pad in bank three survives the bank-one removal without autoplay");
 }
 
 void sendSequence(StudioFixture &fixture, ui::ClipPanel &panel)
@@ -501,6 +677,7 @@ void checkStudio()
                   << std::endl;
     }
     restoreSampler(workspace);
+    samplerRecovery();
     StudioFixture reopened(workspace.path());
     const auto &project = reopened.studio.project();
     check(project.clips.size() == 2 && project.sequence.size() == 4 && reopened.studio.wave(0) &&

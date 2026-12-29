@@ -141,8 +141,8 @@ struct PadDeck
     auto mode() -> juce::ComboBox &
     {
         auto *combo = dynamic_cast<juce::ComboBox *>(bank().findChildWithID("mode"));
-        check(combo && combo->getNumItems() == 6 && combo->getItemText(4) == "Beat Jump" &&
-                  combo->getItemText(5) == "Roll",
+        check(combo && combo->getNumItems() == 9 && combo->getItemText(4) == "Beat Jump" &&
+                  combo->getItemText(5) == "Roll" && combo->getItemText(8).startsWith("Sampler "),
               "Beat Jump and Roll follow the four original pad modes");
         return *combo;
     }

@@ -1,81 +1,19 @@
 #include "features/clips/StudioForms.h"
 
 #include "app/ClipStudio.h"
-#include "app/PadShelf.h"
 #include "features/clips/ClipForm.h"
 #include "features/clips/ClipTimeline.h"
+#include "features/clips/StudioSamplerTargets.h"
 #include "features/library/BrowserDialog.h"
 
 namespace dj::ui
 {
 namespace
 {
-class PadButtons final : public juce::Component
-{
-  public:
-    PadButtons()
-    {
-        setFocusContainerType(FocusContainerType::focusContainer);
-        for (std::size_t i = 0; i < decks.size(); ++i)
-        {
-            auto &button = decks[i];
-            button.setComponentID(i ? "clips-sampler-deck-b" : "clips-sampler-deck-a");
-            button.setExplicitFocusOrder(static_cast<int>(i + 1));
-            addAndMakeVisible(button);
-        }
-        for (std::size_t i = 0; i < pads.size(); ++i)
-        {
-            auto &button = pads[i];
-            button.setComponentID("clips-sampler-pad-" + juce::String(static_cast<int>(i + 1)));
-            button.setExplicitFocusOrder(static_cast<int>(i + 3));
-            addAndMakeVisible(button);
-        }
-    }
-
-    void resized() override
-    {
-        auto area = getLocalBounds();
-        auto deckRow = area.removeFromTop(30);
-        decks[0].setBounds(deckRow.removeFromLeft(70).withTrimmedRight(4));
-        decks[1].setBounds(deckRow.removeFromLeft(70));
-        area.removeFromTop(4);
-        for (int row = 0; row < 2; ++row)
-        {
-            auto line = area.removeFromTop(area.getHeight() / (2 - row));
-            for (int col = 0; col < 4; ++col)
-                pads[static_cast<std::size_t>(row * 4 + col)].setBounds(
-                    line.removeFromLeft(line.getWidth() / (4 - col)).reduced(2));
-        }
-    }
-
-    auto keyPressed(const juce::KeyPress &key) -> bool override
-    {
-        const auto delta = key.isKeyCode(juce::KeyPress::leftKey)    ? -1
-                           : key.isKeyCode(juce::KeyPress::rightKey) ? 1
-                           : key.isKeyCode(juce::KeyPress::upKey)    ? -4
-                           : key.isKeyCode(juce::KeyPress::downKey)  ? 4
-                                                                     : 0;
-        if (!delta)
-            return false;
-        const auto focused =
-            std::ranges::find_if(pads, [](const auto &pad) { return pad.hasKeyboardFocus(false); });
-        if (focused == pads.end())
-            return false;
-        const auto next = static_cast<int>(focused - pads.begin()) + delta;
-        if (juce::isPositiveAndBelow(next, static_cast<int>(pads.size())) &&
-            pads[static_cast<std::size_t>(next)].isEnabled())
-            pads[static_cast<std::size_t>(next)].grabKeyboardFocus();
-        return true;
-    }
-
-    std::array<CabinButton, 2> decks{CabinButton{"A"}, CabinButton{"B"}};
-    std::array<CabinButton, audio::kSampleSlotCount> pads;
-};
-
 struct PadTarget
 {
     audio::Deck deck{};
-    unsigned slot{};
+    unsigned bank{}, slot{};
     std::uint64_t revision{};
     clips::BarRange range;
 };
@@ -98,7 +36,8 @@ class SamplerReview final : public std::enable_shared_from_this<SamplerReview>, 
                             natural);
         form->field(form->choices[0], tr("Primer compás"));
         form->field(form->choices[1], tr("Último compás"));
-        form->field(buttons, tr("Deck y pad"), 116);
+        form->field(buttons, tr("Deck, banco y pad"), 116);
+        useDeck(audio::Deck::a);
         const std::weak_ptr<SamplerReview> weak{shared_from_this()};
         const auto refresh = [weak]
         {
@@ -115,19 +54,21 @@ class SamplerReview final : public std::enable_shared_from_this<SamplerReview>, 
             buttons.decks[i].onClick = [weak, i]
             {
                 if (const auto self = weak.lock())
-                {
-                    self->deck = static_cast<audio::Deck>(i);
-                    self->slot.reset();
-                    self->refresh();
-                }
+                    self->useDeck(static_cast<audio::Deck>(i));
             };
+        buttons.bank.onChange = [weak]
+        {
+            if (const auto self = weak.lock())
+                self->changeBank();
+        };
         for (unsigned i = 0; i < buttons.pads.size(); ++i)
             buttons.pads[i].onClick = [weak, i]
             {
                 if (const auto self = weak.lock())
                 {
                     self->slot = i;
-                    self->slotRevision = self->session.pads().state(self->deck, i).revision;
+                    self->slotRevision = self->pad(i).revision;
+                    self->failure.clear();
                     self->refresh();
                 }
             };
@@ -148,14 +89,40 @@ class SamplerReview final : public std::enable_shared_from_this<SamplerReview>, 
         return {form->choices[0].getSelectedId(), form->choices[1].getSelectedId()};
     }
 
-    auto active(audio::Deck side, unsigned pad) const -> bool
+    void useDeck(audio::Deck side)
     {
-        return session.pads().active(side, pad);
+        deck = side;
+        buttons.bank.setSelectedId(static_cast<int>(session.pads().selected(deck) + 1),
+                                   juce::dontSendNotification);
+        changeBank();
     }
 
-    static auto padName(audio::Deck side, unsigned index) -> juce::String
+    void changeBank()
     {
-        return style::deckLetter(side) + tr(" · Pad ") + juce::String(static_cast<int>(index + 1));
+        const auto id = std::max(1, buttons.bank.getSelectedId());
+        bank = static_cast<unsigned>(id - 1);
+        slot.reset();
+        failure.clear();
+        refresh();
+    }
+
+    auto pad(unsigned index) const -> const app::PadInfo &
+    {
+        return session.pads().state(deck, index, bank);
+    }
+
+    auto padName(unsigned index) const -> juce::String
+    {
+        return style::deckLetter(deck) + " · " + StudioSamplerTargets::bankName(bank + 1) +
+               tr(" · Pad ") + juce::String(static_cast<int>(index + 1));
+    }
+
+    auto matches(const PadTarget &target) const -> bool
+    {
+        const auto current = range();
+        return target.deck == deck && target.bank == bank && target.slot == slot &&
+               target.revision == slotRevision && target.range.first == current.first &&
+               target.range.last == current.last;
     }
 
     auto issue() const -> juce::String
@@ -170,13 +137,27 @@ class SamplerReview final : public std::enable_shared_from_this<SamplerReview>, 
             return tr("El tramo está vacío o falta una toma.");
         if (!slot)
             return tr("Elige un pad.");
-        if (active(deck, *slot))
+        if (session.pads().active(deck, *slot, bank))
             return tr("Suelta el pad para reemplazarlo.");
-        if (session.pads().state(deck, *slot).revision != slotRevision)
+        if (pad(*slot).unavailable)
+            return tr("La muestra no está disponible. Reintenta desde Sampler.");
+        if (pad(*slot).revision != slotRevision)
             return tr("El pad cambió. Selecciona el destino de nuevo.");
         if (studio.busy() || session.pads().busy())
             return tr("Espera a que termine la operación.");
         return {};
+    }
+
+    auto status(unsigned index) const -> juce::String
+    {
+        if (session.pads().active(deck, index, bank))
+            return tr("En uso");
+        const auto &destination = pad(index);
+        if (destination.unavailable)
+            return tr("No disponible");
+        if (destination.position)
+            return tr("Temporal");
+        return destination.used() ? tr("Guardado") : tr("Libre");
     }
 
     void refreshPads()
@@ -194,13 +175,12 @@ class SamplerReview final : public std::enable_shared_from_this<SamplerReview>, 
         for (unsigned i = 0; i < buttons.pads.size(); ++i)
         {
             auto &button = buttons.pads[i];
-            const auto &pad = session.pads().state(deck, i);
-            const auto status = active(deck, i) ? tr("En uso")
-                                : pad.used()    ? tr("Ocupado")
-                                                : tr("Libre");
-            const auto label = juce::String(static_cast<int>(i + 1)) + " " + status;
-            const auto title = padName(deck, i) + tr(" · ") + status +
-                               (pad.name.isNotEmpty() ? tr(" · ") + pad.name : juce::String{});
+            const auto &destination = pad(i);
+            const auto state = status(i);
+            const auto label = juce::String(static_cast<int>(i + 1)) + " " + state;
+            const auto title =
+                padName(i) + " · " + state +
+                (destination.name.isNotEmpty() ? " · " + destination.name : juce::String{});
             if (button.getTitle() != title || button.getToggleState() != (slot == i))
             {
                 button.setButtonText(label);
@@ -224,20 +204,19 @@ class SamplerReview final : public std::enable_shared_from_this<SamplerReview>, 
         auto text = (sequence ? tr("Secuencia · ") : tr("Patrón actual · ")) +
                     clipText(studio.project().title) + " · " +
                     studioRangeDuration(chosen, studio.project().bpm100);
-        const bool replace = slot && session.pads().state(deck, *slot).used();
+        const bool replace = slot && pad(*slot).used();
         if (slot)
         {
-            const auto &pad = session.pads().state(deck, *slot);
-            text += "\n" + padName(deck, *slot);
-            if (pad.used())
-                text += tr(" · ") + (pad.name.isNotEmpty() ? pad.name : tr("Toma de la pista"));
+            const auto &destination = pad(*slot);
+            text += "\n" + padName(*slot);
+            if (destination.used())
+                text += tr(" · ") +
+                        (destination.name.isNotEmpty() ? destination.name : tr("Toma de la pista"));
         }
         text += tr(" · Se conserva al cerrar");
         form->setMessage(text);
         form->setError(failure.isEmpty() ? reason : failure);
-        form->setConfirmLabel(replace ? tr("Reemplazar…")
-                              : slot  ? tr("Asignar a ") + padName(deck, *slot)
-                                      : tr("Asignar"));
+        form->setConfirmLabel(replace ? tr("Reemplazar…") : tr("Asignar"));
         form->setConfirmEnabled(reason.isEmpty());
     }
 
@@ -254,10 +233,10 @@ class SamplerReview final : public std::enable_shared_from_this<SamplerReview>, 
         if (!slot || issue().isNotEmpty() || rendering || saving)
             return;
         failure.clear();
-        const PadTarget target{deck, *slot, slotRevision, range()};
-        if (!session.pads().state(deck, *slot).used())
+        const PadTarget target{deck, bank, *slot, slotRevision, range()};
+        if (!pad(*slot).used())
             return begin(target);
-        const auto prompt = tr("¿Reemplazar la muestra de ") + padName(deck, *slot) + "?";
+        const auto prompt = tr("¿Reemplazar la muestra de ") + padName(*slot) + "?";
         const std::weak_ptr<SamplerReview> weak{shared_from_this()};
         browserDialog::confirm(*form, prompt, tr("Se conserva al cerrar."), tr("Reemplazar"),
                                [weak, target]
@@ -275,8 +254,7 @@ class SamplerReview final : public std::enable_shared_from_this<SamplerReview>, 
 
     void begin(PadTarget target)
     {
-        if (!isOpen() || !slot || issue().isNotEmpty() || target.deck != deck ||
-            target.slot != *slot || target.revision != slotRevision || rendering || saving)
+        if (!isOpen() || !slot || !matches(target) || issue().isNotEmpty() || rendering || saving)
             return;
         const std::weak_ptr<SamplerReview> weak{shared_from_this()};
         rendering = studio.renderSampler(
@@ -315,16 +293,16 @@ class SamplerReview final : public std::enable_shared_from_this<SamplerReview>, 
         };
         if (!pcm)
             return fail(error.isEmpty() ? tr("No se pudo preparar la muestra.") : error);
-        if (!owner->isVisible() || routeEpoch != session.clipPreviewEpoch() ||
-            issue().isNotEmpty() || target.revision != slotRevision || target.slot != slot ||
-            target.deck != deck)
+        if (!owner->isVisible() || routeEpoch != session.clipPreviewEpoch() || !matches(target) ||
+            issue().isNotEmpty())
             return fail(
                 tr("El montaje, el destino o la salida cambió. Revisa antes de reintentar."));
         auto name = tr("Compases · ") +
                     (sequence ? clipText(studio.project().name) : clipText(studio.project().title));
         while (name.getNumBytesAsUTF8() > 120)
             name = name.dropLastCharacters(1);
-        saving = session.pads().save(deck, target.slot, target.revision, name, std::move(pcm));
+        saving = session.pads().save(target.deck, target.slot, target.revision, name,
+                                     std::move(pcm), target.bank);
         if (!saving)
             return fail(tr("No se pudo guardar la muestra. Revisa el destino."));
         projectVersion = studio.version() + 1;
@@ -342,12 +320,12 @@ class SamplerReview final : public std::enable_shared_from_this<SamplerReview>, 
             return refresh();
         if (session.pads().busy())
             return;
-        if (slot && session.pads().error().isEmpty() &&
-            session.pads().state(deck, *slot).revision != slotRevision)
+        if (slot && session.pads().error().isEmpty() && pad(*slot).revision == slotRevision + 1)
         {
             if (assigned)
-                assigned(tr("Asignado a ") + padName(deck, *slot) +
-                         tr(". Elige Sampler y mantén el pad."));
+                assigned(tr("Guardado en ") + padName(*slot) + tr(". Elige Sampler ") +
+                         juce::String(static_cast<int>(bank + 1)) + tr(" en ") +
+                         style::deckLetter(deck) + tr(" para tocarlo."));
             form->dismiss();
             stopTimer();
             return;
@@ -368,9 +346,10 @@ class SamplerReview final : public std::enable_shared_from_this<SamplerReview>, 
     const std::string project;
     std::uint64_t projectVersion, slotRevision{}, routeEpoch{};
     audio::Deck deck{audio::Deck::a};
+    unsigned bank{};
     std::optional<unsigned> slot;
     std::function<void(juce::String)> assigned;
-    PadButtons buttons;
+    StudioSamplerTargets buttons;
     juce::String failure;
     bool rendering{}, saving{};
 };

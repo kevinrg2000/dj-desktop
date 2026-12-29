@@ -22,8 +22,8 @@ void resetTrackControls(Session &session, audio::Deck id, DeckControls &deck,
     {
         if (deck.mode == PadMode::sampler && deck.pads[slot])
             session.sample(id, slot, 0, 0, true);
-        session.pads().mark(id, slot, false);
     }
+    session.pads().forgetTrack(id);
     const auto sound = deck.sound;
     const auto pfl = deck.pfl;
     const auto scratch = deck.scratch;
@@ -123,25 +123,7 @@ void LiveControls::update(const ViewState &view)
             resetTrackControls(session, id, d, t.generation);
             apply(id);
         }
-        for (unsigned slot = 0; slot < d.assigned.size(); ++slot)
-        {
-            const auto &assignment = session.pads().state(id, slot);
-            const auto &name = assignment.name;
-            if (d.padRevision[slot] != assignment.revision)
-            {
-                d.padRevision[slot] = assignment.revision;
-                if (name.isNotEmpty() || d.assigned[slot].isNotEmpty())
-                {
-                    d.samples[slot].reset();
-                    d.assigned[slot] =
-                        name.isEmpty()
-                            ? juce::String{}
-                            : name + " · " +
-                                  juce::String(assignment.seconds, 2).replaceCharacter('.', ',') +
-                                  " s";
-                }
-            }
-        }
+        updateSamples(id);
         const auto &deck = view.engine.decks[i];
         const auto wasReady = d.trackReady;
         d.trackReady = d.generation && deck.loadGeneration == d.generation && !t.loading &&

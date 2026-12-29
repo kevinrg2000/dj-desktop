@@ -27,9 +27,9 @@ Elige **Patrón actual** o **Secuencia** y pulsa **▶ Play** para repetir los c
 
 ## Guardar un montaje en Sampler
 
-Pulsa **Enviar a Sampler…** y elige el primer y el último compás, el deck y uno de los ocho pads. Puedes enviar hasta ocho compases por pad. Si el destino ya tiene una muestra, se pide confirmar el reemplazo. La asignación guarda una copia local en `sampler-v1.sqlite3` y conserva el montaje original. La copia permanece al cambiar de pista o al cerrar la app, y no se reproduce automáticamente.
+Pulsa **Enviar a Sampler…** y elige el primer y el último compás, el deck, uno de sus cuatro bancos y uno de los ocho pads. Cambiar el destino aquí mantiene el banco activo de la cabina. Puedes enviar hasta ocho compases por pad. Si el destino ya tiene una muestra, se pide confirmar el reemplazo. La asignación guarda una copia local en `sampler-v1.sqlite3` y conserva el montaje original. La copia permanece al cambiar de pista o al cerrar la app, y no se reproduce automáticamente.
 
-En la cabina, elige **Sampler** en el deck de destino. Mantén el pad pulsado para repetir el recorte y suéltalo para detenerlo. Funciona incluso con el deck vacío. Para borrarlo espera a que se detenga y pulsa **Shift + pad**. Las muestras tomadas directamente con un pad de una pista siguen siendo temporales.
+En la cabina, elige **Sampler 1–4** en el deck de destino. Ajusta el [nivel de la muestra](USO.md#bancos-del-sampler) con clic secundario en el pad. Mantén el pad pulsado para repetir el recorte y suéltalo para detenerlo. Funciona incluso con el deck vacío. Para borrarlo espera a que se detenga y pulsa **Shift + pad**. Las muestras tomadas directamente con un pad de una pista siguen siendo temporales.
 
 ## Grabar una toma
 

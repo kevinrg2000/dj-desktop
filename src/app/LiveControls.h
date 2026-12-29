@@ -112,6 +112,7 @@ struct DeckControls
     std::array<std::optional<double>, 8> marks{};
     std::array<std::optional<double>, audio::kSampleSlotCount> samples{};
     std::array<juce::String, audio::kSampleSlotCount> assigned{};
+    unsigned sampleBank{};
     std::array<std::uint64_t, audio::kSampleSlotCount> padRevision{};
     std::array<std::size_t, 8> cutOrder{};
     std::size_t heldCuts{};
@@ -151,6 +152,8 @@ class LiveControls final
     void dispatchFromUi(const juce::String &id, float value);
     void release();
     void releaseRolls();
+    auto sampler() -> PadShelf & { return session.pads(); }
+    void chooseBank(audio::Deck, unsigned bank);
     void triggerRoll(audio::Deck, unsigned slot);
     void inform(const juce::String &message);
     auto setTargetBpm(audio::Deck, std::uint64_t generation, int bpm100) -> bool;
@@ -205,6 +208,7 @@ class LiveControls final
     void startReverse(Deck id);
     void releaseReverse(Deck id);
     void releasePads(Deck id);
+    void updateSamples(Deck);
     void stopHeldRolls(Deck id);
     void releaseInterruptedPads(Deck, const audio::DeckSnapshot &, bool connected);
     auto startRoll(Deck, unsigned slot, bool oneShot = false) -> bool;

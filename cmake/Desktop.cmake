@@ -20,7 +20,7 @@ set(DJ_APP_CPP src/app/GridStudio.cpp src/features/grid/GridPanel.cpp
     src/features/grid/GridLayout.cpp src/features/grid/GridDetail.cpp
     src/app/MasterStudio.cpp src/features/recording/MasterPanel.cpp
     src/features/recording/MasterActions.cpp src/features/recording/MasterLayout.cpp
-    src/app/SessionText.cpp src/app/PadShelf.cpp src/app/ClipStudio.cpp src/app/ClipJobs.cpp
+    src/app/SessionText.cpp src/app/PadShelf.cpp src/app/PadEdits.cpp src/app/ClipStudio.cpp src/app/ClipJobs.cpp
     src/app/ClipTransport.cpp src/app/ClipSync.cpp src/app/ClipPreview.cpp src/features/clips/StudioForms.cpp src/features/clips/StudioSoundForm.cpp src/features/clips/StudioSamplerForm.cpp
     src/features/clips/ClipPatterns.cpp src/features/clips/PatternForm.cpp src/features/clips/ClipGrid.cpp src/features/clips/ClipPainting.cpp
     src/features/clips/ClipPanel.cpp src/features/clips/ClipBank.cpp src/features/clips/ClipListen.cpp src/features/clips/ClipSelection.cpp src/features/clips/ClipLayout.cpp
@@ -28,7 +28,7 @@ set(DJ_APP_CPP src/app/GridStudio.cpp src/features/grid/GridPanel.cpp
     src/app/Library.cpp src/app/LibraryQueue.cpp src/app/LibraryHistory.cpp src/app/LibraryPreparation.cpp src/app/LibrarySuggestion.cpp src/features/library/BrowserTable.cpp src/features/library/BrowserHistory.cpp src/features/library/BrowserSmart.cpp
     src/features/library/BrowserActions.cpp src/features/library/BrowserLayout.cpp src/features/library/BrowserDock.cpp src/features/library/BrowserFolders.cpp src/features/library/BrowserBatch.cpp src/features/library/BrowserRows.cpp src/features/library/BrowserReanalysis.cpp src/features/library/BrowserSuggestion.cpp src/features/library/BrowserTrackMenu.cpp
     src/features/library/BrowserLoad.cpp src/features/library/BrowserDialog.cpp src/features/library/BrowserSources.cpp
-    src/app/Text.cpp src/app/MarkActions.cpp src/app/LiveControls.cpp src/app/DeckActions.cpp src/app/BeatSync.cpp src/app/PadActions.cpp src/app/Platter.cpp src/app/LoopActions.cpp src/app/MidiPickup.cpp src/ui/WaveDrawing.cpp src/ui/WaveReferences.cpp src/ui/TransitionMenu.cpp src/ui/WaveRhythm.cpp src/ui/DeckPads.cpp src/ui/DeckLayout.cpp src/ui/DeckPadBank.cpp src/ui/DeckFinePitch.cpp src/ui/DeckTempo.cpp
+    src/app/Text.cpp src/app/MarkActions.cpp src/app/LiveControls.cpp src/app/DeckActions.cpp src/app/BeatSync.cpp src/app/PadActions.cpp src/app/Platter.cpp src/app/LoopActions.cpp src/app/MidiPickup.cpp src/ui/WaveDrawing.cpp src/ui/WaveReferences.cpp src/ui/TransitionMenu.cpp src/ui/WaveRhythm.cpp src/ui/DeckPads.cpp src/ui/DeckLayout.cpp src/ui/DeckPadBank.cpp src/ui/DeckSampler.cpp src/ui/DeckSampleLevel.cpp src/ui/DeckFinePitch.cpp src/ui/DeckTempo.cpp
     src/ui/DeckColourPanel.h src/ui/DeckColourPanel.cpp src/ui/CabinetStyle.cpp src/ui/WaveDisplay.cpp src/ui/WaveOverview.cpp src/ui/Jog.cpp src/ui/JogControls.cpp src/ui/EffectBar.cpp src/ui/ConsoleKnob.cpp
     src/features/midi/MidiBindings.cpp src/features/midi/MixtrackInput.cpp src/features/midi/MixtrackLights.cpp src/ui/MidiPanel.cpp
     src/features/library/FolderAnalysis.cpp src/features/library/TrackBrowser.cpp src/audio/devices/StereoOutput.cpp src/audio/devices/HeadphoneOutput.cpp src/app/Main.cpp src/app/Session.cpp src/ui/Cabin.cpp src/ui/CabinLayout.cpp

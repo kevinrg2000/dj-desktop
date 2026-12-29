@@ -4,6 +4,7 @@
 #include "ui/CabinetStyle.h"
 
 #include <array>
+#include <optional>
 
 namespace dj::app
 {
@@ -59,21 +60,35 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     class ActionButton : public juce::TextButton
     {
       public:
+        enum class SampleMarker
+        {
+            none,
+            temporary,
+            saved,
+            unavailable
+        };
         void bind(std::function<void(bool)> callback, bool hold);
         void updateHighlight(const DeckPads &);
         void showSelected(bool active, const DeckPads &, bool solid = false);
+        void showSampleMarker(SampleMarker);
         std::function<bool()> onAccessibleClick;
+        std::function<bool()> onContextMenu;
         void triggerClick() override;
         auto keyPressed(const juce::KeyPress &) -> bool override;
         auto keyStateChanged(bool down) -> bool override;
+        void mouseDown(const juce::MouseEvent &) override;
+        void mouseDrag(const juce::MouseEvent &) override;
+        void mouseUp(const juce::MouseEvent &) override;
         void focusLost(FocusChangeType cause) override;
         void enablementChanged() override;
         void visibilityChanged() override;
 
       private:
+        void paintButton(juce::Graphics &, bool hovered, bool down) override;
         void setHeld(bool down);
         std::function<void(bool)> send;
-        bool momentary{}, held{}, solidHighlight{};
+        SampleMarker sampleMarker{};
+        bool momentary{}, held{}, solidHighlight{}, popupGesture{};
     };
     class SyncButton final : public ActionButton
     {
@@ -122,8 +137,59 @@ class DeckPads final : public juce::Component, private juce::KeyListener
         double angle{}, progress{};
         bool touched{}, mouseHeld{};
     };
+    struct SampleTarget
+    {
+        unsigned slot{}, bank{};
+        std::uint64_t revision{};
+    };
+    class SampleLevelPanel final : public juce::Component
+    {
+      public:
+        explicit SampleLevelPanel(DeckPads &);
+        ~SampleLevelPanel() override;
+        void open(SampleTarget);
+        void refresh();
+        void close(bool returnFocus = false);
+        void setAccent(juce::Colour);
+
+      private:
+        class LevelSlider final : public CabinSlider
+        {
+          public:
+            explicit LevelSlider(SampleLevelPanel &);
+            auto keyPressed(const juce::KeyPress &) -> bool override;
+            void focusLost(FocusChangeType) override;
+
+          private:
+            SampleLevelPanel &editor;
+        };
+        void resized() override;
+        void paint(juce::Graphics &) override;
+        auto keyPressed(const juce::KeyPress &) -> bool override;
+        void focusOfChildComponentChanged(FocusChangeType) override;
+        void place();
+        void change();
+        void save();
+        void resetToFull();
+        void setPercent(unsigned);
+        [[nodiscard]] auto value() const -> unsigned;
+        [[nodiscard]] auto valid() const -> bool;
+
+        DeckPads &owner;
+        LevelSlider level{*this};
+        CabinButton reset;
+        juce::Label heading, name, percent;
+        std::optional<SampleTarget> target;
+        unsigned confirmed{100}, previewed{100};
+        bool dragging{}, saving{}, resetPending{};
+    };
 
     void send(const juce::String &id, float value);
+    void configurePadModes();
+    void refreshPadModes(const app::DeckControls &);
+    void rebuildPadMenu(unsigned bank);
+    auto showSampleContext(unsigned slot) -> bool;
+    void showSamplerPads(bool hasTrack, const audio::DeckSnapshot &);
     void showActionMenu(bool shortcutsMenu);
     void addFollowItem(juce::PopupMenu &) const;
     void refreshSync(bool hasTrack, const app::DeckControls &);
@@ -153,12 +219,14 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     FocusedComboBox mode;
     CabinButton shortcuts;
     std::array<ActionButton, 8> pads;
+    SampleLevelPanel sampleLevel{*this};
     CabinSlider pitch;
     PitchReadout pitchValue;
     FinePitchPanel finePitch;
     CabinButton fineDown, fineUp, fineCenter;
     juce::Label fineValue;
-    juce::String padsTitle;
+    juce::String padsTitle, samplerNotice;
+    std::optional<unsigned> menuBank;
     juce::Rectangle<int> tempoHeading, loopHeading, padsHeading, bankDivider;
     bool pitchDragging{}, announcedFollowing{};
 };

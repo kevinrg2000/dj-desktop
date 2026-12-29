@@ -133,7 +133,11 @@ void DeckPads::showJumpPads(const app::DeckControls &state, bool hasTrack)
 void DeckPads::showBank(const app::DeckControls &state, bool hasTrack,
                         const audio::DeckSnapshot &snapshot)
 {
-    mode.setSelectedItemIndex(static_cast<int>(state.mode), juce::dontSendNotification);
+    refreshPadModes(state);
+    if (state.mode == app::PadMode::sampler)
+        return showSamplerPads(hasTrack, snapshot);
+    for (auto &pad : pads)
+        pad.showSampleMarker(ActionButton::SampleMarker::none);
     if (state.mode == app::PadMode::roll)
         return showRollPads(state, hasTrack, snapshot);
     showPadHeading(tr("Pads"));
@@ -154,23 +158,13 @@ void DeckPads::showBank(const app::DeckControls &state, bool hasTrack,
         pads[i].setButtonText(compactFraction ? label.upToFirstOccurrenceOf(" ", false, false)
                                               : label);
         const auto operation = label == number ? mode.getText() : mode.getText() + " · " + label;
-        const auto savedSample = state.mode == app::PadMode::sampler &&
-                                 (state.samples[i].has_value() || state.assigned[i].isNotEmpty());
-        const auto heldSample = savedSample && state.pads[i] && snapshot.sampleActive[i];
-        auto padTitle = tr("Pad") + " " + number + " · " + operation + tr(" · Deck") + " " +
-                        style::deckLetter(deck);
-        if (state.mode == app::PadMode::sampler && state.assigned[i].isNotEmpty())
-            padTitle += " · " + state.assigned[i];
-        if (savedSample)
-            padTitle += heldSample ? tr(" · En reproducción") : tr(" · Punto guardado");
+        const auto padTitle = tr("Pad") + " " + number + " · " + operation + tr(" · Deck") + " " +
+                              style::deckLetter(deck);
         pads[i].setTitle(padTitle);
         pads[i].setDescription({});
-        pads[i].setTooltip(state.mode == app::PadMode::sampler
-                               ? padTitle +
-                                     tr(". Mantén para repetir. Suelta para parar. Mayús borra.")
-                               : padTitle);
-        pads[i].showSelected(state.activePad(i), *this, heldSample);
-        pads[i].setEnabled(hasTrack || savedSample);
+        pads[i].setTooltip(padTitle);
+        pads[i].showSelected(state.activePad(i), *this);
+        pads[i].setEnabled(hasTrack);
     }
 }
 

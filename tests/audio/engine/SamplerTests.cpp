@@ -6,6 +6,7 @@
 #include <array>
 #include <barrier>
 #include <cmath>
+#include <limits>
 #include <thread>
 #include <utility>
 
@@ -228,5 +229,179 @@ TEST_CASE("Concurrent pad releases cannot leave a slot latched after the final b
     audio.join();
     CHECK(accepted);
     CHECK(stopped);
+}
+
+namespace
+{
+using Sources = std::array<std::unique_ptr<Track>, kSampleSlotCount>;
+using Gains = std::array<unsigned, kSampleSlotCount>;
+} // namespace
+
+TEST_CASE("Bank activation is all-or-none, including empty slots and wrapping the ring",
+          "[sampler][pad-bank]")
+{
+    HeldPad pad;
+    pad.setup();
+    auto &engine = pad.engine;
+    Sources tracks{};
+    Gains gains{50, 100, 100, 100, 100, 100, 100, 0};
+    auto old = sampleSource();
+    REQUIRE(engine.installPad(Deck::a, 3, old));
+    pad.render();
+    tracks[0] = sampleSource();
+    tracks[7] = sampleSource();
+    const auto *first = tracks[0].get();
+    CHECK_FALSE(engine.installPadBank(Deck::count, tracks, gains));
+    CHECK_FALSE(engine.padBankReady(Deck::count));
+    tracks[7]->right.back() = std::numeric_limits<float>::infinity();
+    CHECK_FALSE(engine.installPadBank(Deck::a, tracks, gains));
+    tracks[7]->right.back() = .25F;
+    gains[7] = 101;
+    CHECK_FALSE(engine.installPadBank(Deck::a, tracks, gains));
+    gains[7] = 0;
+    REQUIRE(engine.triggerPad(Deck::a, 3, true));
+    CHECK_FALSE(engine.installPadBank(Deck::a, tracks, gains));
+    pad.render();
+    CHECK(pad.left.back() == .25F);
+    CHECK_FALSE(engine.installPadBank(Deck::a, tracks, gains));
+    REQUIRE(engine.triggerPad(Deck::a, 3, false));
+    pad.render(kFade - 1);
+    CHECK_FALSE(engine.installPadBank(Deck::a, tracks, gains));
+    pad.render(1);
+    for (int i = 0; i < 25; ++i)
+        REQUIRE(engine.seek(Deck::a, 0));
+    CHECK_FALSE(engine.installPadBank(Deck::a, tracks, gains));
+    CHECK(tracks[0].get() == first);
+    REQUIRE(tracks[7]);
+    pad.render();
+    REQUIRE(engine.installPadBank(Deck::a, tracks, gains));
+    CHECK_FALSE(tracks[0]);
+    CHECK_FALSE(tracks[7]);
+    CHECK_FALSE(engine.padBankReady(Deck::a));
+    CHECK(engine.padBankReady(Deck::b));
+    CHECK_FALSE(engine.setPadLevel(Deck::a, 0, 75));
+    CHECK_FALSE(engine.triggerSample(Deck::a, 1, 0., .1, true));
+    for (unsigned slot = 0; slot < tracks.size(); ++slot)
+    {
+        CHECK(engine.padPending(Deck::a, slot));
+        CHECK_FALSE(engine.triggerPad(Deck::a, slot, true));
+        CHECK(engine.triggerPad(Deck::a, slot, false));
+    }
+    pad.render();
+    REQUIRE(engine.padBankReady(Deck::a));
+    CHECK_FALSE(engine.triggerPad(Deck::a, 3, true));
+    CHECK_FALSE(engine.setPadLevel(Deck::a, 3, 50));
+    REQUIRE(engine.triggerPad(Deck::a, 7, true));
+    pad.render();
+    CHECK(std::ranges::count(pad.left, 0.F) == 1024);
+    CHECK(engine.snapshot().decks[0].sampleActive[7]);
+    REQUIRE(engine.triggerPad(Deck::a, 0, true));
+    pad.render();
+    CHECK(pad.left.back() == .125F);
+}
+
+TEST_CASE("A muted pad keeps time, ramps independently and does not trim the next assignment",
+          "[sampler][pad-bank]")
+{
+    HeldPad pad;
+    auto &engine = pad.engine;
+    Sources tracks{};
+    tracks[0] = sampleSource();
+    tracks[1] = sampleSource();
+    tracks[0]->right[2048] = .75F;
+    REQUIRE(engine.installPadBank(Deck::a, tracks, Gains{100, 50}));
+    REQUIRE(engine.padBankReady(Deck::a));
+    CHECK_FALSE(engine.setPadLevel(Deck::count, 0, 0));
+    CHECK_FALSE(engine.setPadLevel(Deck::a, 0, 101));
+    CHECK_FALSE(engine.setPadLevel(Deck::a, 8, 0));
+    pad.setup();
+    REQUIRE(engine.triggerPad(Deck::a, 0, true));
+    REQUIRE(engine.triggerPad(Deck::a, 1, true));
+    pad.render();
+    CHECK(pad.left.back() == .375F);
+    for (int i = 0; i < 32; ++i)
+        REQUIRE(engine.seek(Deck::a, 0));
+    REQUIRE_FALSE(engine.seek(Deck::a, 0));
+    REQUIRE(engine.setPadLevel(Deck::a, 0, 0));
+    pad.render();
+    for (std::size_t i = 0; i < kFade; ++i)
+    {
+        const auto expected = .375F - .25F * static_cast<float>(i + 1) / kFade;
+        REQUIRE(std::abs(pad.left[i] - expected) < 1.e-6F);
+    }
+    CHECK(pad.left.back() == .125F);
+    CHECK(engine.snapshot().decks[0].sampleActive[0]);
+    REQUIRE(engine.setPadLevel(Deck::a, 0, 50));
+    pad.render();
+    CHECK(std::abs(pad.right[0] - (.75F * .5F / kFade - .125F)) < 1.e-6F);
+    CHECK(pad.left.back() == .25F);
+    REQUIRE(engine.triggerPad(Deck::a, 0, false));
+    REQUIRE(engine.triggerPad(Deck::a, 1, false));
+    pad.render();
+    REQUIRE(engine.triggerSample(Deck::a, 0, 0, .1, true));
+    pad.render();
+    CHECK(pad.left.back() == .25F);
+    REQUIRE(engine.triggerSample(Deck::a, 0, 0, 0, true));
+    pad.render();
+    auto source = sampleSource();
+    REQUIRE(engine.installPad(Deck::a, 0, source));
+    pad.render();
+    REQUIRE(engine.triggerPad(Deck::a, 0, true));
+    pad.render();
+    CHECK(pad.left.back() == .25F);
+}
+
+TEST_CASE("Concurrent bank changes preserve the other deck and acknowledge the entire bank",
+          "[sampler][pad-bank][concurrency]")
+{
+    HeldPad pad;
+    auto &engine = pad.engine;
+    auto other = sampleSource();
+    REQUIRE(engine.installPad(Deck::b, 0, other));
+    REQUIRE(engine.prepare(kRate));
+    REQUIRE(engine.triggerPad(Deck::b, 0, true));
+    pad.render();
+    constexpr int kRounds = 32;
+    std::barrier gate(2);
+    bool outputValid = true;
+    std::thread audio(
+        [&]
+        {
+            for (int i = 0; i < kRounds * 4; ++i)
+            {
+                gate.arrive_and_wait();
+                pad.render(128);
+                gate.arrive_and_wait();
+                pad.render();
+                const auto expected = i % 4 == 1 ? .25F : .125F;
+                outputValid &= pad.left.back() == expected && pad.right.back() == -expected;
+                gate.arrive_and_wait();
+            }
+        });
+    const auto race = [&](auto action)
+    {
+        gate.arrive_and_wait();
+        const auto accepted = action();
+        gate.arrive_and_wait();
+        gate.arrive_and_wait();
+        return accepted;
+    };
+    bool valid = true;
+    for (unsigned i = 0; i < kRounds; ++i)
+    {
+        const auto index = i % 8;
+        Sources tracks{};
+        tracks[index] = sampleSource();
+        Gains gains{};
+        gains[index] = 100;
+        valid &= race([&] { return engine.installPadBank(Deck::a, tracks, gains); });
+        valid &= engine.padBankReady(Deck::a) && !tracks[index];
+        valid &= race([&] { return engine.triggerPad(Deck::a, index, true); });
+        valid &= race([&] { return engine.setPadLevel(Deck::a, index, 0); });
+        valid &= race([&] { return engine.triggerPad(Deck::a, index, false); });
+    }
+    audio.join();
+    CHECK(valid);
+    CHECK(outputValid);
 }
 } // namespace dj::audio

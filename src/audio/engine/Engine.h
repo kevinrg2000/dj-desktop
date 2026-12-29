@@ -199,6 +199,12 @@ class Engine final
                        bool repeat = false) noexcept -> bool;
     // Control thread. A null source removes the pad. Rejection retains the caller's PCM.
     auto installPad(Deck deck, unsigned slot, std::unique_ptr<Track> &source) noexcept -> bool;
+    // All eight slots (including holes) share one publication. A rejected edit retains all PCM.
+    auto installPadBank(Deck deck, std::array<std::unique_ptr<Track>, kSampleSlotCount> &tracks,
+                        const std::array<unsigned, kSampleSlotCount> &levels) noexcept -> bool;
+    [[nodiscard]] auto padBankReady(Deck deck) const noexcept -> bool;
+    // Stored pads only. Linear amplitude, 0..100. Independent of transport ring capacity.
+    auto setPadLevel(Deck deck, unsigned slot, unsigned percent) noexcept -> bool;
     [[nodiscard]] auto padPending(Deck deck, unsigned slot) const noexcept -> bool;
     // Stored pads do not need a deck track. Releases bypass a full transport ring.
     auto triggerPad(Deck deck, unsigned slot, bool down) noexcept -> bool;

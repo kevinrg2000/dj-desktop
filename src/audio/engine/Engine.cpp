@@ -42,7 +42,25 @@ struct PadControl
 {
     std::uint64_t install{}, press{};
     bool assigned{};
+    std::atomic<float> gain{1.F};
+
+    auto pending(std::uint64_t sequence) const noexcept -> bool
+    {
+        return sequence < std::max(install, press);
+    }
 };
+
+auto validPad(const std::unique_ptr<Track> &source) noexcept -> bool
+{
+    if (!source)
+        return true;
+    const auto rate = source->sampleRateHz;
+    const auto finite = [](float value) { return std::isfinite(value); };
+    return (rate == 44100 || rate == 48000) && !source->left.empty() &&
+           source->left.size() <= 32 * static_cast<std::size_t>(rate) &&
+           source->left.size() == source->right.size() &&
+           std::ranges::all_of(source->left, finite) && std::ranges::all_of(source->right, finite);
+}
 
 struct Control
 {
@@ -237,6 +255,9 @@ struct Engine::Impl
         for (std::size_t i = 0; i < voices.size(); ++i)
         {
             voices[i].level.set(levels[i].load(std::memory_order_relaxed), fadeLength);
+            for (unsigned slot = 0; slot < kSampleSlotCount; ++slot)
+                voices[i].setPadLevel(slot,
+                                      controls[i].pads[slot].gain.load(std::memory_order_relaxed));
             voices[i].set(parameters[i], adapt);
         }
         phase.consume(request, progress.sequence, voices, connected && !capture.busy());
@@ -563,15 +584,18 @@ auto Engine::setPerformance(Deck deck, const Performance &settings) noexcept -> 
 auto Engine::triggerSample(Deck deck, unsigned slot, double start, double length,
                            bool repeat) noexcept -> bool
 {
-    if (slot >= kSampleSlotCount || !std::isfinite(start) || !std::isfinite(length) || start < 0 ||
-        length < 0)
+    const auto index = static_cast<std::size_t>(deck);
+    if (index >= kDeckCount || slot >= kSampleSlotCount || !std::isfinite(start) ||
+        !std::isfinite(length) || start < 0 || length < 0)
+        return false;
+    auto &control = impl->controls[index];
+    if (length > 0 && impl->acknowledged().progress.sequence < control.pads[slot].install)
         return false;
     if (repeat && length == 0)
     {
-        const auto i = static_cast<std::size_t>(deck);
-        if (i >= kDeckCount || !impl->controls[i].loaded)
+        if (!control.loaded)
             return false;
-        impl->controls[i].lastCommand = impl->transport.releaseSample(i, slot);
+        control.lastCommand = impl->transport.releaseSample(index, slot);
         impl->flushIfStopped();
         return true;
     }
@@ -579,7 +603,6 @@ auto Engine::triggerSample(Deck deck, unsigned slot, double start, double length
     command.repeat = repeat;
     if (!impl->submit(std::move(command)))
         return false;
-    auto &control = impl->controls[static_cast<std::size_t>(deck)];
     if (length > 0)
         control.pads[slot].press = control.lastCommand;
     return true;
@@ -592,23 +615,62 @@ auto Engine::installPad(Deck deck, unsigned slot, std::unique_ptr<Track> &source
         return false;
     const auto &latest = impl->acknowledged();
     auto &pad = impl->controls[i].pads[slot];
-    if (impl->transport.full() || latest.progress.sequence < std::max(pad.install, pad.press) ||
-        latest.data.decks[i].sampleActive[slot])
+    if (impl->transport.full() || pad.pending(latest.progress.sequence) ||
+        latest.data.decks[i].sampleActive[slot] || !validPad(source))
         return false;
-    if (source)
-    {
-        const auto rate = source->sampleRateHz;
-        const auto finite = [](float value) { return std::isfinite(value); };
-        if ((rate != 44100 && rate != 48000) || source->left.empty() ||
-            source->left.size() > 32 * static_cast<std::size_t>(rate) ||
-            source->left.size() != source->right.size() ||
-            !std::ranges::all_of(source->left, finite) ||
-            !std::ranges::all_of(source->right, finite))
-            return false;
-    }
     pad.assigned = source != nullptr;
+    pad.gain.store(1.F, std::memory_order_relaxed);
     pad.install = impl->transport.push({Action::installPad, deck, 0., std::move(source), slot});
     impl->flushIfStopped();
+    return true;
+}
+
+auto Engine::installPadBank(Deck deck, std::array<std::unique_ptr<Track>, kSampleSlotCount> &tracks,
+                            const std::array<unsigned, kSampleSlotCount> &levels) noexcept -> bool
+{
+    const auto i = static_cast<std::size_t>(deck);
+    const auto &latest = impl->acknowledged();
+    if (i >= kDeckCount || impl->transport.full(tracks.size()))
+        return false;
+    auto &pads = impl->controls[i].pads;
+    for (std::size_t slot = 0; slot < pads.size(); ++slot)
+    {
+        if (pads[slot].pending(latest.progress.sequence) ||
+            latest.data.decks[i].sampleActive[slot] || levels[slot] > 100 ||
+            !validPad(tracks[slot]))
+            return false;
+    }
+    for (std::size_t slot = 0; slot < pads.size(); ++slot)
+    {
+        pads[slot].assigned = tracks[slot] != nullptr;
+        pads[slot].gain.store(static_cast<float>(levels[slot]) / 100.F, std::memory_order_relaxed);
+    }
+    const auto sequence = impl->transport.pushPadBank(deck, tracks);
+    for (auto &pad : pads)
+        pad.install = sequence;
+    impl->flushIfStopped();
+    return true;
+}
+
+auto Engine::padBankReady(Deck deck) const noexcept -> bool
+{
+    const auto i = static_cast<std::size_t>(deck);
+    if (i >= kDeckCount)
+        return false;
+    const auto sequence = impl->acknowledged().progress.sequence;
+    return std::ranges::all_of(impl->controls[i].pads,
+                               [sequence](const auto &pad) { return pad.install <= sequence; });
+}
+
+auto Engine::setPadLevel(Deck deck, unsigned slot, unsigned percent) noexcept -> bool
+{
+    const auto i = static_cast<std::size_t>(deck);
+    if (i >= kDeckCount || slot >= kSampleSlotCount || percent > 100)
+        return false;
+    auto &pad = impl->controls[i].pads[slot];
+    if (!pad.assigned || impl->acknowledged().progress.sequence < pad.install)
+        return false;
+    pad.gain.store(static_cast<float>(percent) / 100.F, std::memory_order_relaxed);
     return true;
 }
 
@@ -618,7 +680,7 @@ auto Engine::padPending(Deck deck, unsigned slot) const noexcept -> bool
     if (i >= kDeckCount || slot >= kSampleSlotCount)
         return false;
     const auto &pad = impl->controls[i].pads[slot];
-    return impl->acknowledged().progress.sequence < std::max(pad.install, pad.press);
+    return pad.pending(impl->acknowledged().progress.sequence);
 }
 
 auto Engine::triggerPad(Deck deck, unsigned slot, bool down) noexcept -> bool

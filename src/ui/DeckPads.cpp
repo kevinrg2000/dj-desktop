@@ -10,7 +10,6 @@ namespace dj::ui
 {
 namespace
 {
-constexpr std::array kModeIds{"hot", "auto", "cuts", "sampler", "jump", "roll"};
 constexpr std::array kShortcutIds{"stutter", "previous", "back5", "forward5"};
 constexpr int kNamedLoops = static_cast<int>(kShortcutIds.size()) + 1;
 constexpr int kFollowTempo = kNamedLoops + 1;
@@ -54,6 +53,9 @@ void DeckPads::ActionButton::triggerClick()
 
 auto DeckPads::ActionButton::keyPressed(const juce::KeyPress &key) -> bool
 {
+    if (key.getModifiers().isShiftDown() && key.isKeyCode(juce::KeyPress::F10Key) &&
+        onContextMenu && onContextMenu())
+        return true;
     if (!isVisible() || !isEnabled() ||
         (!key.isKeyCode(juce::KeyPress::spaceKey) && !key.isKeyCode(juce::KeyPress::returnKey)))
         return false;
@@ -190,20 +192,7 @@ DeckPads::DeckPads(app::LiveControls &sessionControls, audio::Deck deckId,
     bendUp.setTitle(tr("Acelerar tempo momentáneamente") + suffix);
     keyLock.setTitle(tr("Mantener tonalidad al variar el tempo") + suffix);
 
-    const std::array modeLabels{tr("Hot Cue"), tr("Auto Loop"), tr("Cuts"),
-                                tr("Sampler"), tr("Beat Jump"), tr("Roll")};
-    for (std::size_t i = 0; i < modeLabels.size(); ++i)
-        mode.addItem(modeLabels[i], static_cast<int>(i + 1));
-    mode.setTitle(tr("Modo de pads") + suffix);
-    mode.setComponentID("mode");
-    mode.setColour(juce::ComboBox::backgroundColourId, style::kPanel);
-    mode.setColour(juce::ComboBox::outlineColourId, style::kRail);
-    mode.onChange = [this]
-    {
-        const auto selectedMode = mode.getSelectedItemIndex();
-        if (selectedMode >= 0)
-            send(kModeIds[static_cast<std::size_t>(selectedMode)], 1.0F);
-    };
+    configurePadModes();
     shortcuts.setButtonText(tr("Atajos"));
     shortcuts.setComponentID("pad-shortcuts");
     style::describeButton(shortcuts, tr("Atajos de transporte") + suffix, style::kPanel);
@@ -213,6 +202,8 @@ DeckPads::DeckPads(app::LiveControls &sessionControls, audio::Deck deckId,
         const auto number = juce::String{static_cast<int>(i + 1)};
         const auto id = "pad" + number;
         setup(pads[i], number, id.toRawUTF8(), true);
+        pads[i].onContextMenu = [this, slot = static_cast<unsigned>(i)]
+        { return showSampleContext(slot); };
         pads[i].onAccessibleClick = [this, slot = static_cast<unsigned>(i)]
         {
             if (controls.decks[static_cast<std::size_t>(deck)].mode != app::PadMode::roll)
@@ -254,6 +245,7 @@ void DeckPads::setAccent(juce::Colour colour, juce::Colour text)
         button->updateHighlight(*this);
     for (auto &pad : pads)
         pad.updateHighlight(*this);
+    sampleLevel.setAccent(accent);
     repaint();
 }
 

@@ -1,6 +1,6 @@
 # Primera mezcla con DJ Desktop
 
-Abre [DJ Desktop para Mac](../build/package/SyncTono/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás los canales del máster en la cabecera. Si falta espacio, deja el puntero sobre la ruta para consultar el dispositivo, la frecuencia y el tamaño del búfer.
+Abre [DJ Desktop para Mac](../build/package/BancosSampler/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás los canales del máster en la cabecera. Si falta espacio, deja el puntero sobre la ruta para consultar el dispositivo, la frecuencia y el tamaño del búfer.
 
 Al abrir, la cabina muestra las dos ondas encima de los decks, el mezclador y los efectos en el centro y la biblioteca debajo. Usa **Cabina** para volver a los decks o el botón de ampliación de la biblioteca para ver más filas. Arrastra una fila a un deck en pausa para cargarla. **Compases** abre el montaje y conserva la biblioteca debajo.
 
@@ -194,7 +194,7 @@ Cuando una pista tiene tempo variable, Sync compara los golpes que rodean la pos
 - Los **ocho pads** siguen el modo seleccionado de cada deck. **Hot Cue** guarda o recupera una posición. Shift + pad borra esa marca.
 - **Auto Loop** ofrece 1, 2, 4 y 8 tiempos arriba y ⅛, ¼, ½ y 16 abajo. Al cambiar de pad, el loop conserva su entrada y desplaza la salida. Pulsa de nuevo el pad activo para salir. Si el archivo termina antes, la duración se limita a lo que queda de pista.
 - **Cuts** mantiene el nivel elegido mientras pulsas. Arriba tienes 0, 33, 67 y 100 %. Abajo tienes 10, 25, 50 y 75 %. Al soltar vuelve al último pad que sigas presionando o al ajuste actual del fader. Cambiar de modo también libera el corte.
-- **Sampler** marca el punto de la primera pulsación y repite desde allí un golpe de la propia pista mientras mantienes el pad. Sin BPM toma un segundo. Al soltar se silencia con una rampa de 5 ms. Shift + pad borra el punto. Las muestras duran hasta cambiar de pista.
+- **Sampler 1–4** ofrece ocho pads por banco. Un pad libre toma un golpe de la pista desde la primera pulsación, o un segundo si falta el BPM. Suéltalo para detenerlo. La línea discontinua marca un punto temporal de esa pista. La línea continua identifica una muestra guardada desde Compases. Consulta [Bancos del Sampler](#bancos-del-sampler).
 - **Beat Jump** mueve la pista en tiempos. Arriba retrocedes 1, 2, 4 u 8 y abajo avanzas las mismas distancias. Cada pulsación salta una vez. Se mantiene la pausa o la reproducción, también en reversa. Dentro de un loop, si cruzas un extremo vuelves por el otro. Por ejemplo, en un loop de cuatro tiempos, un salto de cuatro vuelve al mismo sitio. Si los pads están desactivados por falta de BPM, usa Rejilla o Tap.
 - **Roll** repite un fragmento mientras mantienes un pad. Arriba tienes 1/32, 1/16, 1/8 y 1/4 de tiempo. Abajo tienes 1/2, 1, 2 y 4 tiempos. La onda y los pulsos siguen avanzando. Al soltar vuelves al punto de la mezcla que habrías alcanzado sin la repetición.
 - **Atajos** ofrece Stutter, Anterior y saltos de −5 y +5 segundos. En Auto Loop o Cuts, mantén Shift y usa los pads 5 a 8 para esas mismas acciones.
@@ -206,6 +206,16 @@ Cuando una pista tiene tempo variable, Sync compara los golpes que rodean la pos
 Con la pista sonando y los BPM disponibles, elige **Roll** en el selector de pads del deck. Mantén un pad con el ratón, con Espacio o Intro cuando tenga el foco, o con el control MIDI asignado. El pad iluminado y el título encima del selector indican la duración que está sonando. Una activación accesible sin pulsación sostenida dura dos vueltas.
 
 Por ejemplo, a 120 BPM, **1/2** repite un cuarto de segundo. Si lo sostienes dos segundos y lo sueltas, la pista vuelve dos segundos más adelante. Si mantienes otro pad cambia la duración. Suéltalo para recuperar el anterior. Con un loop activo, el punto de regreso sigue dentro de ese loop. Los pads más largos que el loop quedan desactivados. Para terminar suelta todos los pads. Pausar, salir de Roll o perder el foco de la ventana también lo interrumpe.
+
+### Bancos del Sampler
+
+En **Pads + FX** o **Completa**, abre el selector de modo de los pads y elige **Sampler 1**, **2**, **3** o **4**. Cada deck recuerda su banco. Puedes tocar el mismo número en A y B y mantener varios pads. Suelta los pads de un deck antes de cambiar su banco. Si cambias de pista, se borran los puntos temporales de sus cuatro bancos.
+
+Para guardar una muestra que sobreviva a un cambio de canción o un reinicio, usa [Enviar a Sampler en Compases](COMPASES.md#guardar-un-montaje-en-sampler). Para borrarla, espera a que se detenga y pulsa **Shift + pad**. Al actualizar desde los ocho pads originales, la app hace una copia local de seguridad y conserva las asignaciones en el primer banco del deck correspondiente, al 100 %.
+
+**Nivel individual.** Haz clic secundario, Control + clic o Mayús + F10 sobre un pad guardado. Mueve el deslizador o usa las flechas para ajustar por puntos porcentuales. Inicio silencia la muestra y Fin recupera el nivel original. A 0 % la posición sigue avanzando mientras mantengas el pad. Al 50 % la amplitud se reduce a la mitad. Suelta el deslizador o pulsa Intro para guardar. Esc descarta el ajuste de teclado pendiente.
+
+Si un pad aparece como **No disponible**, usa **Reintentar** en su menú. Si una operación de guardado falla, verifica el espacio y el acceso al disco antes de intentarlo otra vez.
 
 ## Comprobación física pendiente
 

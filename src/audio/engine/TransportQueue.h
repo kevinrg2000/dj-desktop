@@ -81,18 +81,27 @@ class TransportQueue
 
     auto sequence() const noexcept -> std::uint64_t { return pending.progress.sequence; }
 
-    auto full() const noexcept -> bool
+    auto full(std::size_t needed = 1) const noexcept -> bool
     {
-        return pending.progress.count - reclaimed >= commands.size();
+        return commands.size() - (pending.progress.count - reclaimed) < needed;
     }
 
     // After validation and a successful space check. A later command carries
     // any preceding stop for its own deck, even if the reader skips a boundary.
     auto push(Command command) noexcept -> std::uint64_t
     {
-        const auto index = static_cast<std::size_t>(command.deck);
-        command.before = std::exchange(pending.stops[index], Stop{});
-        commands[pending.progress.count++ % commands.size()] = std::move(command);
+        stage(std::move(command));
+        return publish();
+    }
+
+    // Reserve space for all eight entries before calling. Only the final boundary
+    // is visible to render, even if the bank straddles the end of the ring.
+    auto pushPadBank(Deck deck,
+                     std::array<std::unique_ptr<Track>, kSampleSlotCount> &tracks) noexcept
+        -> std::uint64_t
+    {
+        for (unsigned slot = 0; slot < tracks.size(); ++slot)
+            stage({Action::installPad, deck, 0., std::move(tracks[slot]), slot});
         return publish();
     }
 
@@ -160,6 +169,13 @@ class TransportQueue
     }
 
   private:
+    void stage(Command command) noexcept
+    {
+        const auto index = static_cast<std::size_t>(command.deck);
+        command.before = std::exchange(pending.stops[index], Stop{});
+        commands[pending.progress.count++ % commands.size()] = std::move(command);
+    }
+
     auto publish() noexcept -> std::uint64_t
     {
         ++pending.progress.sequence;

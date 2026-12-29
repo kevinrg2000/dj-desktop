@@ -171,6 +171,10 @@ class Voice
         sampler.install(slot, incoming);
     }
     void playPad(unsigned slot) noexcept { sampler.playPad(slot, outputRate, fadeFrames); }
+    void setPadLevel(unsigned slot, float gain) noexcept
+    {
+        sampler.setPadLevel(slot, gain, fadeFrames);
+    }
 
     void releaseSample(unsigned slot) noexcept { sampler.release(slot, fadeFrames); }
     void stopStoredPads() noexcept { sampler.stopStoredPads(); }

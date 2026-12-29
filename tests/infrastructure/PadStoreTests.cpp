@@ -17,7 +17,7 @@ using audio::Deck;
 struct Sandbox
 {
     fs::path directory =
-        fs::temp_directory_path() /
+        fs::canonical(fs::temp_directory_path()) /
         ("dj-pads-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 
     ~Sandbox()
@@ -29,6 +29,32 @@ struct Sandbox
 };
 
 const audio::Track kProbe{44100., {0.125F, -0.5F, 0.F}, {-0.25F, 0.F, 0.0625F}};
+
+auto legacyStore(const Sandbox &data) -> sql::Connection
+{
+    REQUIRE(fs::create_directory(data.directory));
+    auto db = sql::open(data.database());
+    sql::execute(db.get(), R"SQL(
+        PRAGMA journal_mode=WAL;
+        PRAGMA wal_autocheckpoint=0;
+        PRAGMA application_id=1145720900;
+        PRAGMA user_version=1;
+        CREATE TABLE pads(
+            deck INTEGER NOT NULL CHECK(deck BETWEEN 0 AND 1),
+            pad INTEGER NOT NULL CHECK(pad BETWEEN 0 AND 7),
+            name TEXT NOT NULL CHECK(length(CAST(name AS BLOB)) BETWEEN 1 AND 120),
+            rate INTEGER NOT NULL CHECK(rate IN(44100,48000)),
+            frames INTEGER NOT NULL CHECK(frames BETWEEN 1 AND rate*32),
+            left BLOB NOT NULL CHECK(length(left)=frames*4),
+            right BLOB NOT NULL CHECK(length(right)=frames*4),
+            PRIMARY KEY(deck,pad)
+        ) STRICT;
+        WITH RECURSIVE locations(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM locations WHERE n<15)
+        INSERT INTO pads
+            SELECT n/8,n%8,'Toma ñ '||n,44100,2,zeroblob(8),x'0000803e00000000' FROM locations;
+    )SQL");
+    return db;
+}
 } // namespace
 
 TEST_CASE("Sampler reopens and removes independent pad assignments", "[pad-store]")
@@ -110,6 +136,7 @@ TEST_CASE("Sampler rejects a damaged row independently of other pads", "[pad-sto
     )SQL");
     PadStore store(data.directory);
     CHECK_THROWS_AS(store.load(Deck::a, 0), std::runtime_error);
+    CHECK_THROWS_AS(store.load(Deck::a, 0, 0, false), std::runtime_error);
     CHECK_THROWS_AS(store.load(Deck::a, 1), std::runtime_error);
     const auto good = store.load(Deck::b, 0);
     REQUIRE(good.track);
@@ -156,7 +183,7 @@ TEST_CASE("Sampler refuses foreign, newer and linked stores", "[pad-store]")
             const PadStore store(data.directory);
         }
         const auto db = sql::open(data.database());
-        sql::execute(db.get(), "PRAGMA user_version=2");
+        sql::execute(db.get(), "PRAGMA user_version=3");
         CHECK_THROWS_AS(PadStore(data.directory), std::runtime_error);
     }
 #ifndef _WIN32
@@ -168,5 +195,139 @@ TEST_CASE("Sampler refuses foreign, newer and linked stores", "[pad-store]")
         CHECK_FALSE(fs::exists(data.directory / "uncreated"));
     }
 #endif
+}
+
+TEST_CASE("Sampler migrates all legacy pads and retains a backup including WAL", "[pad-store]")
+{
+    const Sandbox data;
+    const auto legacy = legacyStore(data);
+    const PadStore migrated(data.directory);
+    PadStore reopened(data.directory);
+    const auto backup = sql::openReadOnly(data.directory / "sampler-v1.sqlite3.before-v2.0" /
+                                          data.database().filename());
+    sql::Statement version(backup.get(), "PRAGMA user_version");
+    REQUIRE(version.step());
+    CHECK(version.integer(0) == 1);
+    sql::Statement originals(backup.get(), "SELECT name,hex(right) FROM pads ORDER BY deck,pad");
+    for (const auto deck : {Deck::a, Deck::b})
+    {
+        CHECK(reopened.selected(deck) == 0);
+        for (unsigned pad = 0; pad < 8; ++pad)
+        {
+            REQUIRE(originals.step());
+            const auto expected = "Toma ñ " + std::to_string(static_cast<unsigned>(deck) * 8 + pad);
+            CHECK(originals.text(0) == expected);
+            CHECK(originals.text(1) == "0000803E00000000");
+            const auto restored = reopened.load(deck, pad);
+            REQUIRE(restored.track);
+            CHECK(restored.name == expected);
+            CHECK(restored.track->right.front() == 0.25F);
+            CHECK(restored.level == 100);
+            CHECK_FALSE(reopened.load(deck, pad, 1).track);
+        }
+    }
+    CHECK_FALSE(originals.step());
+    CHECK_FALSE(fs::exists(data.directory / "sampler-v1.sqlite3.before-v2.1"));
+}
+
+TEST_CASE("A failed Sampler migration rolls back the version and schema", "[pad-store]")
+{
+    const Sandbox data;
+    const auto legacy = legacyStore(data);
+    sql::execute(legacy.get(), "ALTER TABLE pads RENAME COLUMN right TO right_fixture");
+    CHECK_THROWS_AS(PadStore(data.directory), std::runtime_error);
+    sql::Statement version(legacy.get(), "PRAGMA user_version");
+    REQUIRE(version.step());
+    CHECK(version.integer(0) == 1);
+    sql::Statement originals(legacy.get(),
+                             "SELECT count(*) FROM pads WHERE length(right_fixture)=8");
+    REQUIRE(originals.step());
+    CHECK(originals.integer(0) == 16);
+    sql::Statement copies(legacy.get(), "SELECT name FROM sqlite_schema WHERE name='pads_legacy'");
+    CHECK_FALSE(copies.step());
+}
+
+TEST_CASE("Sampler waits for a new attempt if a legacy writer holds the database", "[pad-store]")
+{
+    const Sandbox data;
+    const auto legacy = legacyStore(data);
+    {
+        const sql::Transaction writer(legacy.get());
+        CHECK_THROWS_AS(PadStore(data.directory), std::runtime_error);
+        CHECK_FALSE(fs::exists(data.directory / "sampler-v1.sqlite3.before-v2.0"));
+    }
+    PadStore store(data.directory);
+    CHECK(store.load(Deck::b, 7).name == "Toma ñ 15");
+}
+
+TEST_CASE("Sampler persists 64 independent destinations and selected banks", "[pad-store]")
+{
+    const Sandbox data;
+    {
+        PadStore store(data.directory);
+        for (const auto deck : {Deck::a, Deck::b})
+            for (unsigned bank = 0; bank < 4; ++bank)
+                for (unsigned pad = 0; pad < 8; ++pad)
+                {
+                    const auto position = static_cast<unsigned>(deck) * 32 + bank * 8 + pad;
+                    store.save(deck, pad, "Toma " + std::to_string(position), kProbe, bank);
+                    store.level(deck, pad, bank, position);
+                }
+        store.select(Deck::a, 3);
+        store.select(Deck::b, 1);
+    }
+    PadStore store(data.directory);
+    CHECK(store.selected(Deck::a) == 3);
+    CHECK(store.selected(Deck::b) == 1);
+    for (const auto deck : {Deck::a, Deck::b})
+        for (unsigned bank = 0; bank < 4; ++bank)
+            for (unsigned pad = 0; pad < 8; ++pad)
+            {
+                const auto position = static_cast<unsigned>(deck) * 32 + bank * 8 + pad;
+                const auto info = store.load(deck, pad, bank, false);
+                CHECK_FALSE(info.track);
+                CHECK(info.name == "Toma " + std::to_string(position));
+                CHECK(info.level == position);
+                CHECK(info.seconds == 3. / 44100.);
+            }
+    store.remove(Deck::a, 0, 2);
+    CHECK(store.load(Deck::a, 0, 2).name.empty());
+    CHECK(store.load(Deck::a, 0, 1).name == "Toma 8");
+    CHECK(store.load(Deck::b, 0, 2).name == "Toma 48");
+    CHECK_THROWS_AS(store.level(Deck::a, 0, 2, 50), std::runtime_error);
+    store.save(Deck::a, 0, "Otra", kProbe, 2);
+    CHECK(store.load(Deck::a, 0, 2).level == 100);
+}
+
+TEST_CASE("Sampler validates selection and writes gains independently of PCM", "[pad-store]")
+{
+    const Sandbox data;
+    PadStore store(data.directory);
+    store.save(Deck::b, 7, "Anterior", kProbe, 3);
+    CHECK_THROWS_AS(store.select(Deck::b, 4), std::runtime_error);
+    CHECK_THROWS_AS(store.select(Deck::count, 0), std::runtime_error);
+    CHECK_THROWS_AS(store.load(Deck::b, 7, 4), std::runtime_error);
+    CHECK_THROWS_AS(store.level(Deck::b, 7, 3, 101), std::runtime_error);
+    const auto db = sql::open(data.database());
+    sql::execute(db.get(), R"SQL(
+        CREATE TRIGGER refuse_update BEFORE UPDATE ON pads
+        BEGIN SELECT RAISE(ABORT,'fixture'); END;
+    )SQL");
+    store.level(Deck::b, 7, 3, 50);
+    CHECK_THROWS_AS(store.save(Deck::b, 7, "Reemplazo", kProbe, 3), std::runtime_error);
+    CHECK(store.load(Deck::b, 7, 3).level == 50);
+    CHECK(store.load(Deck::b, 7, 3).name == "Anterior");
+    sql::execute(db.get(), "DROP TRIGGER refuse_update");
+    store.save(Deck::b, 7, "Reemplazo", kProbe, 3);
+    CHECK(store.load(Deck::b, 7, 3).level == 100);
+    sql::execute(db.get(), R"SQL(
+        PRAGMA ignore_check_constraints=ON;
+        INSERT INTO selected_banks VALUES (0,99);
+        INSERT INTO pad_levels VALUES (1,3,7,101);
+    )SQL");
+    CHECK_THROWS_AS(store.selected(Deck::a), std::runtime_error);
+    CHECK(store.selected(Deck::b) == 0);
+    CHECK_THROWS_AS(store.load(Deck::b, 7, 3, false), std::runtime_error);
+    CHECK_FALSE(store.load(Deck::b, 7, 0).track);
 }
 } // namespace dj::io

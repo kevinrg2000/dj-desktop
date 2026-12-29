@@ -199,6 +199,46 @@ void LiveControls::shortcut(Deck id, std::size_t index)
         session.seek(id, current.positionSeconds + (index == 2 ? -5. : 5.));
 }
 
+void LiveControls::updateSamples(Deck id)
+{
+    auto &d = state(id);
+    const auto &shelf = session.pads();
+    const auto bank = shelf.selected(id);
+    for (unsigned slot = 0; slot < d.assigned.size(); ++slot)
+    {
+        const auto &info = shelf.state(id, slot);
+        if (d.sampleBank == bank && d.padRevision[slot] == info.revision)
+            continue;
+        d.samples[slot] = info.position;
+        d.padRevision[slot] = info.revision;
+        d.assigned[slot] =
+            info.name.isEmpty()
+                ? String{}
+                : info.name + " · " + String(info.seconds, 2).replaceCharacter('.', ',') + " s";
+    }
+    d.sampleBank = bank;
+}
+
+void LiveControls::chooseBank(Deck id, unsigned bank)
+{
+    if (static_cast<std::size_t>(id) >= decks.size() || bank >= PadShelf::kBanks)
+        return;
+    auto &shelf = session.pads();
+    if (bank != shelf.selected(id))
+    {
+        const auto &d = state(id);
+        if (std::ranges::any_of(d.pads, [](bool held) { return held; }) ||
+            std::ranges::any_of(session.snapshot().decks[static_cast<std::size_t>(id)].sampleActive,
+                                [](bool on) { return on; }))
+            return inform(tr("Suelta los pads de") + (id == Deck::a ? " A " : " B ") +
+                          tr("antes de cambiar de banco."));
+        if (!shelf.select(id, bank))
+            return inform(tr("Espera a que se libere el Sampler y vuelve a intentarlo."));
+    }
+    press(id, "sampler");
+    updateSamples(id);
+}
+
 void LiveControls::pad(Deck id, std::size_t index, bool down)
 {
     auto &d = state(id);
@@ -219,15 +259,21 @@ void LiveControls::pad(Deck id, std::size_t index, bool down)
     {
         const auto slot = static_cast<unsigned>(index);
         auto &shelf = session.pads();
+        if (shelf.blocked(id) || shelf.state(id, slot).unavailable)
+            return inform(tr("Muestra no disponible."));
         if (shelf.state(id, slot).name.isNotEmpty())
         {
             if (!wasHeld && !(d.shift ? shelf.clear(id, slot) : shelf.play(id, slot, true)))
                 inform(tr("Espera a que se libere el pad del Sampler."));
             return;
         }
-        if (shelf.busy())
+        const auto current = transport(id);
+        if (current.state == audio::State::empty)
+            return;
+        const auto point = shelf.state(id, slot).position.value_or(current.positionSeconds);
+        if (!shelf.mark(id, slot, d.shift ? std::nullopt : std::optional{point}))
             return inform(tr("Espera a que termine el guardado del Sampler."));
-        shelf.mark(id, slot, !d.shift && transport(id).state != audio::State::empty);
+        updateSamples(id);
     }
     if (d.shift && index >= 4 && (d.mode == PadMode::automatic || d.mode == PadMode::cuts))
         return shortcut(id, index - 4);
@@ -276,7 +322,7 @@ void LiveControls::pad(Deck id, std::size_t index, bool down)
             return;
         }
         if (!mark)
-            mark = t.positionSeconds;
+            return;
         const auto length = std::min(t.durationSeconds - *mark, d.tempo > 0 ? 60. / d.tempo : 1.);
         if (length > 0)
             session.sample(id, static_cast<unsigned>(index), *mark, length, true);
