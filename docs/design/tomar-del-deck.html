@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Compases · Tomar del deck — Maqueta</title>
+<style>
+:root{color-scheme:dark;--deck:#181b1e;--well:#101214;--panel:#202428;--rule:#373c41;--rail:#6c777e;--ink:#f3f5f6;--muted:#b1bbc3;--accent:#76d6ff;--focus:#fff4a6;--danger:#ff938e}
+*{box-sizing:border-box}
+body{margin:0;background:#0d0f11;color:var(--ink);font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh;display:grid;place-content:center;padding:18px}
+body.b{--accent:#ffae70}
+::selection{color:var(--well);background:var(--accent)}
+main,aside{width:min(860px,calc(100vw - 56px))}
+aside,header,footer,.row,.values,.choices{display:flex;align-items:center;gap:12px}
+aside,header,.row,.values{justify-content:space-between}
+aside{color:var(--muted);font-size:13px;margin:0 0 12px}
+aside select{height:32px;font-size:13px}
+main{border:1px solid #49535a;background:var(--deck);border-radius:8px;padding:20px 22px}
+h1{font-size:21px;line-height:1.2;margin:0 0 5px}
+strong{font-weight:600}
+header{margin-bottom:14px}
+p{margin:0;color:var(--muted);line-height:1.45}
+button,input,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--rail);padding:0 12px;height:36px;min-width:0;border-radius:5px;caret-color:var(--accent)}
+button{font-weight:600}
+button:enabled,select:enabled{cursor:pointer}
+input{background:var(--well)}
+button:enabled:hover,select:enabled:hover{background:var(--rule);border-color:var(--ink)}
+button:active:enabled{background:var(--well)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+button:disabled{cursor:default}
+button.save{background:var(--ink);color:var(--well);border-color:var(--ink)}
+button.off{opacity:.5}
+.num,output{font:14px ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.accent{color:var(--accent)}
+.live{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.live svg{width:12px;height:11px;fill:var(--ink)}
+canvas{display:block;width:100%;background:var(--well);touch-action:none;cursor:crosshair;border-radius:3px}
+#overview{height:42px;margin-bottom:15px}
+#wave{height:clamp(144px,21vh,190px)}
+.values{font-size:13px;color:var(--muted);margin:0 0 9px}
+.hint{font-size:13px;margin:9px 0 16px}
+.fields{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;padding:14px 0 0;border-top:1px solid var(--rule)}
+.fields label{display:grid;gap:6px;font-size:13px;color:var(--muted)}
+.fields input,.fields select{font-size:14px}
+#custom{width:108px}
+[hidden]{display:none!important}
+#message{font-size:13px;margin:11px 0 14px;min-height:19px}
+#message.warn{color:var(--danger)}
+footer{gap:10px}
+footer button{height:40px}
+footer button:first-child{display:flex;align-items:center;gap:8px;margin-right:auto}
+footer svg{height:17px;width:17px;fill:none;stroke:currentColor;stroke-width:1.8}
+@media(min-width:1500px){main,aside{width:920px}}
+@media(max-height:680px){body{padding:10px}main{padding:14px 18px}#wave{height:125px}.hint{margin-bottom:10px}#overview{margin-bottom:12px}}
+@media(max-width:740px){aside,header,.values,.row,footer{flex-wrap:wrap}main,aside{width:calc(100vw - 32px)}main{padding:14px}.fields{grid-template-columns:1fr}.hint{line-height:1.6}.choices{gap:6px}button{padding:0 9px}footer button:first-child{width:100%;justify-content:center}}
+</style>
+<aside aria-label="Opciones de la maqueta">
+  <span>Maqueta interactiva · Datos de ejemplo · Sin audio ni guardado</span>
+  <div class="choices">
+    <select id="deck" aria-label="Deck de ejemplo"><option>Deck A</option><option>Deck B</option></select>
+    <select id="state" aria-label="Estado de ejemplo"><option>Con audífonos</option><option>Sin ruta PFL</option><option>Pista cambiada</option><option>Montaje en curso</option></select>
+  </div>
+</aside>
+<main>
+  <header>
+    <div><h1>Tomar del <span class="accent" id="source">deck A</span></h1>
+      <p>Audio original sin efectos · La selección queda fija mientras el deck avanza.</p></div>
+    <button id="align">Usar posición actual</button>
+  </header>
+  <div class="row" style="margin-bottom:8px">
+    <strong class="live"><svg viewBox="0 0 12 10" aria-hidden="true"><path d="M0 0h12L6 10Z"/></svg><span id="marker">Deck A</span><span class="num" id="clock"></span></strong>
+    <span class="num" style="color:var(--muted)">03:20,000</span>
+  </div>
+  <canvas id="overview" aria-label="Vista general de la pista. El triángulo indica dónde está el deck." role="img"></canvas>
+  <div class="values" aria-live="polite">
+    <span>Inicio &nbsp;<output class="accent" id="from"></output></span>
+    <span>Final &nbsp;<output class="accent" id="to"></output></span>
+    <span><output id="seconds"></output> &nbsp;·&nbsp; 120 BPM del proyecto</span>
+  </div>
+  <canvas id="wave" role="slider" tabindex="0" aria-label="Inicio de la selección" aria-valuemin="0" aria-valuemax="200" aria-describedby="hint"></canvas>
+  <p id="hint" class="hint">Haz clic o arrastra para mover el inicio. Usa las flechas para avanzar o retroceder un paso y Mayús para ajustar 10 ms.</p>
+  <div class="fields">
+    <label>Nombre<input id="name" value="Recorte" maxlength="30"></label>
+    <label>Duración<select id="duration">
+      <option value="1">1 paso</option><option value="2">2 pasos</option><option value="4">4 pasos</option><option value="8">8 pasos</option>
+      <option value="16">16 pasos · 1 compás</option><option value="32" selected>32 pasos · 2 compases</option><option value="64">64 pasos · 4 compases</option><option value="0">Otra cantidad…</option>
+    </select></label>
+    <label id="custom" hidden>Pasos · 1 a 128<input type="number" min="1" max="128" step="1" value="37" id="steps"></label>
+  </div>
+  <p id="message" role="status"></p>
+  <footer aria-label="Acciones ilustrativas sin conexión a la cabina">
+    <button disabled id="listen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 15V9a8 8 0 0 1 16 0v6M2 11h4v7H4a2 2 0 0 1-2-2ZM18 11h-4v7h2a2 2 0 0 0 2-2Z"/></svg>Probar en audífonos</button>
+    <button disabled>Cancelar</button><button disabled id="save" class="save">Añadir al banco</button>
+  </footer>
+</main>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const [wave,overview,align,deck,state,duration,steps] = ['wave','overview','align','deck','state','duration','steps'].map(byId);
+const total = 200, clamp = (x,max) => Math.max(0,Math.min(max,x));
+let start = 72, live = 78.25, length = 4, left = 68, span = 12, drag;
+const time = t => {
+  const ms = Math.round(t*1000);
+  return String(Math.floor(ms/60000)).padStart(2,'0')+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+','+String(ms%1000).padStart(3,'0');
+};
+function frame() {
+  span = Math.max(8,Math.ceil(length*1.8/4)*4);
+  left = clamp(Math.floor(start-(span-length)*.46),total-span);
+}
+// Deterministic decorative envelopes. No audio data or media APIs.
+function fraction(i){const n = Math.sin(i*37.719 + deck.selectedIndex*92.51)*1987.3;return n-Math.floor(n)}
+function draw(canvas,mini) {
+  const w=canvas.clientWidth, h=canvas.clientHeight, scale=window.devicePixelRatio || 1;
+  const a=mini ? 0 : left, width=mini ? total : span;
+  const x=t=>(t-a)*w/width, y=mini ? h/2 : h/2+10;
+  canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+  const ctx=canvas.getContext('2d');ctx.scale(scale,scale);
+  const accent=deck.selectedIndex ? '#ffae70' : '#76d6ff';
+  if(!mini){
+    ctx.font='12px Menlo, Consolas, monospace';ctx.textAlign='center';
+    const interval=width>16 ? 4 : 2;
+    for(let t=Math.ceil(a);t<=a+width;t++){
+      const pos=Math.round(x(t));
+      ctx.fillStyle=t%interval===0 ? '#373c41' : '#25292d';ctx.fillRect(pos,22,1,h-22);
+      if(t%interval===0 && pos>=22 && pos<w-22){ctx.fillStyle='#b1bbc3';ctx.fillText(time(t).slice(0,5),pos,15)}
+    }
+  }
+  const first=x(start),last=x(start+length), top=mini?0:22;
+  if(length){
+    ctx.fillStyle=accent+'28';ctx.fillRect(first,top,last-first,h-top);
+  }
+  for(let i=0;i<w;i+=mini?2:3){
+    const t=a+i*width/w, j=Math.floor(t*24), n=fraction(j);
+    const shape=.36+.31*fraction(Math.floor(t*2))+.27*fraction(Math.floor(t/5));
+    const height=(h-top)*.49*(mini ? .86 : 1)*shape*(.31+.69*n);
+    ctx.fillStyle=t>=start && t<start+length ? accent : (mini ? '#84919a':'#8194a0');
+    ctx.fillRect(i,y-height,mini?1.5:2,height*(1.73+.46*fraction(j+1)));
+  }
+  ctx.fillStyle=accent;
+  for(const edge of [first,last])ctx.fillRect(Math.min(w-2,Math.round(edge)),top,2,h-top);
+  if(!mini && length){ctx.fillRect(first,top,last-first,2);ctx.fillRect(first,h-2,last-first,2)}
+  const head=x(live);
+  ctx.fillStyle='#f3f5f6';ctx.fillRect(head-1,top,2,h-top);
+  ctx.beginPath();ctx.moveTo(head-6,top);ctx.lineTo(head+6,top);ctx.lineTo(head,top+8);ctx.fill();
+}
+function update(reframe=false) {
+  const count=Number(duration.value)||Number(steps.value);
+  const invalid=!Number.isInteger(count)||count<1||count>128;
+  length=invalid ? 0 : count*.125;
+  if(reframe)frame();
+  const gone=state.selectedIndex===2, over=start+length>total;
+  const note=gone ? 'La pista cambió. Vuelve a abrir Tomar desde el deck.' :
+    invalid ? 'Escribe un número entero de 1 a 128.' :
+    over ? 'Falta audio para completar el recorte. Mueve el inicio hacia atrás o elige menos pasos.' :
+    state.selectedIndex===1 ? 'Configura la preescucha en Salida. Puedes guardar el recorte sin audífonos.' :
+    state.selectedIndex===3 ? 'Detén el montaje para probar una toma.' :
+    'La prueba se escucha solo en audífonos. Queda fuera del máster y de la grabación.';
+  byId('message').textContent=note;byId('message').classList.toggle('warn',gone||over||invalid);
+  byId('save').classList.toggle('off',gone||over||invalid);
+  byId('listen').classList.toggle('off',!!state.selectedIndex||over||invalid);
+  for(const field of [align,duration,steps,byId('name')])field.disabled=gone;
+  byId('custom').hidden=duration.value!=='0';
+  byId('from').textContent=time(start);byId('to').textContent=invalid?'—':time(start+length);
+  byId('seconds').textContent=invalid?'—':length.toFixed(3).replace('.',',')+' s';
+  byId('source').textContent=deck.value.replace('Deck','deck');
+  byId('marker').textContent=deck.value;byId('clock').textContent=time(live);
+  wave.setAttribute('aria-valuenow',String(start));wave.setAttribute('aria-valuetext',time(start));
+  wave.setAttribute('aria-disabled',String(gone));
+  draw(overview,true);draw(wave,false);
+}
+function move(t,reframe){start=clamp(Math.round(t*1000)/1000,total);update(reframe)}
+for(const canvas of [wave,overview]){
+  const position=e=>{
+    const rect=canvas.getBoundingClientRect(), ratio=clamp((e.clientX-rect.left)/rect.width,1);
+    return canvas===overview ? total*ratio : left+span*ratio;
+  };
+  canvas.onpointerdown=e=>{
+    if(e.button!==0||state.selectedIndex===2)return;
+    const t=position(e);drag={id:e.pointerId,x:e.clientX,offset:t>=start && t<start+length ? t-start : 0};
+    canvas.setPointerCapture(e.pointerId);wave.focus({preventScroll:true});
+    if(drag.offset===0)move(t,canvas===overview);
+  };
+  canvas.onpointermove=e=>{if(drag?.id===e.pointerId&&canvas.hasPointerCapture(e.pointerId))move(position(e)-drag.offset,canvas===overview)};
+  canvas.onpointerup=e=>{if(drag?.id===e.pointerId&&Math.abs(e.clientX-drag.x)<3)move(position(e),canvas===overview)};
+  canvas.onlostpointercapture=()=>{drag=null;if(start<left||start+length>left+span)update(true)};
+}
+wave.onkeydown=e=>{
+  if(state.selectedIndex===2)return;
+  const delta=e.shiftKey ? .01 : .125;
+  const next={ArrowLeft:start-delta,ArrowDown:start-delta,ArrowRight:start+delta,ArrowUp:start+delta,Home:0,End:total-length}[e.key];
+  if(next!==undefined){e.preventDefault();move(next,next<left||next+length>left+span)}
+};
+align.onclick=()=>{move(live,true);wave.focus()};
+deck.onchange=()=>{document.body.classList.toggle('b',!!deck.selectedIndex);live=deck.selectedIndex?110.5:78.25;move(deck.selectedIndex?106:72,true)};
+duration.onchange=()=>update(true);steps.oninput=()=>update(true);state.onchange=()=>{drag=null;update()};
+window.addEventListener('resize',()=>update());update();
+</script>
+</html>

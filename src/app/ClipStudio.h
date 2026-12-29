@@ -25,6 +25,8 @@ struct SoundSource
     std::uint64_t generation{};
     double position{};
     clips::Hit hit{};
+    std::optional<std::uint64_t> startFrame{};
+    std::string projectId{};
 };
 
 class ClipStudio final

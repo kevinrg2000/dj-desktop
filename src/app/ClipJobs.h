@@ -90,6 +90,8 @@ struct ClipStudio::Impl
         bool sequence{}, pending{}, replacing{};
         std::uint64_t epoch{};
         audio::PreviewRoute route{audio::PreviewRoute::headphones};
+        std::optional<audio::Deck> deck{};
+        std::uint64_t generation{};
     };
     std::optional<Listen> listening;
     void stopListening();

@@ -44,6 +44,10 @@ La altura automática de las ondas se mantiene fija durante el desplazamiento y 
 
 Conservar tono mantuvo el máximo espectral en las 88 combinaciones de pruebas a 30, 40, 55 y 73 Hz. Los 135 recortes de un paso conservaron el impulso final. Persisten las pérdidas y repeticiones de ataques a intervalos cortos y una atenuación de hasta 0,533 dB a 6.023 Hz al convertir de 44,1 a 48 kHz. Véanse la [auditoría digital](../build/benchmark/seguimiento/audio/report.md) y la [revisión de QA](../build/benchmark/seguimiento/qa/report.md) en la máquina de pruebas.
 
+## Duración y ancho de los loops
+
+[Prueba de cuatro pulsos](../tests/ui/WaveReferenceChecks.cpp) con ambos decks a 48 kHz y bloques de 128 muestras. La prueba activa Auto Loop en la cabina simulada y compara dos vueltas con el reloj del motor. A 145 BPM espera 1,655 s. Al ajustar una pista de 82,51 a 80 BPM espera 3 s. La tolerancia es de dos bloques. El marcado usa 1,655 y 2,909 s de la fuente sobre una ventana de 8 s, con tolerancia de dos puntos lógicos a 960, 1280 y 1920 puntos y con escalas de 1× y 2×. Se comprueba la salida y el cambio de altura. Es un caso de tempo fijo con silencio.
+
 ## Sync tras mover el tempo
 
 Se evaluó el ajuste puntual en 36 casos con silencio, dos sentidos de seguimiento, fuentes de 44,1 y 48 kHz, ambas tasas de salida, bloques de 128, 256 y 512 y parejas de 120/120, 80/158 y 80/160 BPM. Tras el ajuste, la deriva acumulada máxima del reloj fue de 0,113 muestras en 64 compases sin cambios de velocidad. Al acelerar un 2 % la referencia durante ocho pulsos sin repetir Sync, la otra pista quedó unos 0,157 pulsos comunes por detrás. El valor coincide con los dos tempos y la rampa de velocidad. La prueba usó anclas conocidas y no mide la detección de golpes de una canción. [Diseño del seguimiento voluntario](design/seguir-tempo.md).

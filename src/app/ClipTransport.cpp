@@ -231,9 +231,22 @@ auto ClipStudio::Impl::prepareSound(ClipRequest &request, int steps, const Sound
 
     auto &next = request.project;
 
-    if (source.deck)
+    if (source.startFrame && (!source.deck || source.projectId != next.id))
+        return tr("Cambió el proyecto. Vuelve a abrir la toma.");
+    if (source.deck && source.startFrame)
     {
-
+        const auto info = session.takeSource(*source.deck);
+        if (!info || info->generation != source.generation)
+            return tr("Cambió la pista. Vuelve a abrir la toma.");
+        const auto frames =
+            clips::framesAt(steps, static_cast<int>(info->waveform->sampleRate()), next.bpm100);
+        request.take =
+            session.copySourceSlice(*source.deck, source.generation, *source.startFrame, frames);
+        if (!request.take)
+            return tr("Revisa el inicio y la duración del recorte.");
+    }
+    else if (source.deck)
+    {
         const auto index = static_cast<std::size_t>(*source.deck);
         if (index >= audio::kDeckCount ||
             session.snapshot().decks[index].positionSeconds != source.position)

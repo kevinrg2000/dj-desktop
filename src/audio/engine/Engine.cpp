@@ -389,7 +389,6 @@ auto Engine::unload(Deck deck) noexcept -> bool { return impl->submit({Action::r
 
 auto Engine::copyPausedSlice(Deck deck, std::uint64_t generation, std::uint64_t frames) const
     -> std::unique_ptr<Track>
-try
 {
     const auto i = static_cast<std::size_t>(deck);
     if (i >= kDeckCount || !generation || !frames)
@@ -399,16 +398,30 @@ try
         (state.state != State::paused && state.state != State::ready) ||
         std::ranges::any_of(state.sampleActive, [](bool active) { return active; }))
         return {};
-    const auto *source = impl->controls[i].source;
+    const auto position = state.positionSeconds * impl->controls[i].sourceRate;
+    if (!std::isfinite(position) || position < 0. ||
+        position > static_cast<double>(kMaxTrackFrames))
+        return {};
+    return copySourceSlice(deck, generation, static_cast<std::uint64_t>(std::llround(position)),
+                           frames);
+}
+
+auto Engine::copySourceSlice(Deck deck, std::uint64_t generation, std::uint64_t start,
+                             std::uint64_t frames) const -> std::unique_ptr<Track>
+try
+{
+    const auto i = static_cast<std::size_t>(deck);
+    if (i >= kDeckCount || !generation || !frames)
+        return {};
+    const auto state = snapshot().decks[i];
+    const auto &control = impl->controls[i];
+    if (state.loadGeneration != generation || control.loadPending || !control.loaded)
+        return {};
+    // Replacement and reclamation are both serialized on the control thread.
+    const auto *source = control.source;
     if (!source || (source->sampleRateHz != 44100. && source->sampleRateHz != 48000.) ||
-        frames > 32 * static_cast<std::uint64_t>(source->sampleRateHz))
-        return {};
-    const auto position = state.positionSeconds * source->sampleRateHz;
-    const auto size = source->left.size();
-    if (!std::isfinite(position) || position < 0. || position >= static_cast<double>(size))
-        return {};
-    const auto start = static_cast<std::size_t>(std::llround(position));
-    if (frames > size - start)
+        frames > 32 * static_cast<std::uint64_t>(source->sampleRateHz) ||
+        start >= source->left.size() || frames > source->left.size() - start)
         return {};
     const auto left = std::span(source->left).subspan(start, frames);
     const auto right = std::span(source->right).subspan(start, frames);

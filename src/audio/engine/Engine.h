@@ -163,6 +163,9 @@ class Engine final
     // Control thread only. Copy original stereo PCM at the acknowledged playhead.
     [[nodiscard]] auto copyPausedSlice(Deck deck, std::uint64_t generation,
                                        std::uint64_t frames) const -> std::unique_ptr<Track>;
+    // Control thread only. Read a fixed range of the acknowledged immutable source.
+    [[nodiscard]] auto copySourceSlice(Deck, std::uint64_t generation, std::uint64_t start,
+                                       std::uint64_t frames) const -> std::unique_ptr<Track>;
     auto play(Deck deck, float launchSpeed = 0.F) noexcept -> bool;
     auto setReverse(Deck deck, bool enabled) noexcept -> bool;
     auto updateSpin(Deck deck, float velocity) noexcept -> bool;

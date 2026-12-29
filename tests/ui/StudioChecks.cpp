@@ -221,6 +221,69 @@ void previewAndCancel(StudioFixture &fixture, ui::ClipPanel &panel)
     panel.update(fixture.settle());
 }
 
+void liveTake(bool phones)
+{
+    using audio::Deck;
+    Workspace temp;
+    SilentFile input(temp.folder, "live-take", 44100, 16);
+    StudioFixture f(temp.path(), phones ? preferences(temp.folder) : juce::File{});
+    for (auto deck : {Deck::a, Deck::b})
+        check(f.session.load(deck, input.file) != 0, "load two sources for live selection");
+    f.settle();
+    f.session.play(Deck::a);
+    f.session.play(Deck::b);
+    f.settle();
+    auto &studio = f.studio;
+    const auto source = f.session.takeSource(Deck::a);
+    check(source && source->cursor > 0 && source->waveform, "freeze independent cursor");
+    const auto total = source->waveform->frameCount();
+    const auto count = clips::framesAt(4, 44100, studio.project().bpm100);
+    check(source->length(total - count, 4, studio.project().bpm100).fits &&
+              !source->length(total - count + 1, 4, studio.project().bpm100).fits &&
+              !source->length(0, 129, studio.project().bpm100).fits,
+          "end is exclusive");
+    app::SoundSource selection{Deck::a, source->generation};
+    selection.startFrame = source->cursor;
+    selection.projectId = studio.project().id;
+    f.session.seek(Deck::a, 6.);
+    const auto before = f.settle().engine.decks;
+    check(before[0].positionSeconds >= 6., "seek after selecting");
+    check(studio.previewAvailable() == phones, "route fixture");
+    const auto error = studio.previewSound(4, selection);
+    check(error.isEmpty() == phones, "only audition a selection with a PFL route");
+    f.settle();
+    check(studio.previewing() == phones, "PFL is never redirected to master");
+    if (phones)
+        studio.stopPreview();
+    f.settle();
+    check(studio.saveSound("Live", 4, selection).isEmpty(), "save while both decks play");
+    const auto after = f.settle().engine.decks;
+    check(studio.project().clips.size() == 1 && studio.project().clips[0].frames == count,
+          "save exactly the selected source length");
+    for (std::size_t i = 0; i < before.size(); ++i)
+        check(after[i].playRequested && after[i].positionSeconds > before[i].positionSeconds &&
+                  after[i].loadGeneration == before[i].loadGeneration,
+              "both decks continue");
+    const auto current = studio.active();
+    studio.create("Other project", 13500);
+    f.settle();
+    check(studio.project().id != selection.projectId &&
+              studio.saveSound("Wrong project", 4, selection).isNotEmpty() &&
+              studio.previewSound(4, selection).isNotEmpty() && !studio.busy(),
+          "a selection cannot follow a project switch");
+    studio.select(current);
+    f.settle();
+    f.session.pause(Deck::a);
+    f.settle();
+    if (phones)
+        check(studio.previewSound(4, selection).isEmpty(), "prepare before replacing");
+    check(f.session.eject(Deck::a), "unload during selection");
+    f.settle();
+    check(!studio.previewing() && !studio.saveSound("Stale", 4, selection).isEmpty() &&
+              studio.project().clips.size() == 1,
+          "a stale source cannot preview or save");
+}
+
 void testTakeLengths()
 {
     Workspace temp;
@@ -736,6 +799,8 @@ void sendSequence(StudioFixture &fixture, ui::ClipPanel &panel)
 
 void checkStudio()
 {
+    liveTake(false);
+    liveTake(true);
     testTakeLengths();
     Workspace workspace;
     {

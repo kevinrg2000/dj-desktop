@@ -472,18 +472,49 @@ auto Session::loadMix(Deck deck, RenderedMix mix, juce::String displayName) -> s
 
 auto Session::sliceLength(Deck deck, int steps, int bpm100) const -> SliceLength
 {
-    const auto index = static_cast<std::size_t>(deck);
-    if (index >= audio::kDeckCount || !clips::validSteps(steps, true))
+    const auto info = takeSource(deck);
+    return info ? info->length(info->cursor, steps, bpm100) : SliceLength{};
+}
+
+auto Session::TakeSource::length(std::uint64_t start, int steps, int bpm100) const -> SliceLength
+{
+    if (!waveform || !clips::validSteps(steps, true))
         return {};
-    const auto rate = impl->tracks[index].sampleRate;
-    if (rate != 44100 && rate != 48000)
-        return {};
-    const auto state = snapshot().decks[index];
-    const auto start = std::llround(state.positionSeconds * rate);
-    const auto remaining = std::llround(state.durationSeconds * rate) - start;
+    const auto rate = waveform->sampleRate();
     const auto frames = clips::framesAt(steps, static_cast<int>(rate), bpm100);
-    return {static_cast<double>(frames) / rate,
-            remaining >= 0 && frames <= static_cast<std::uint64_t>(remaining)};
+    if (!frames)
+        return {};
+    const auto total = waveform->frameCount();
+    return {static_cast<double>(frames) / rate, start < total && frames <= total - start};
+}
+
+auto Session::takeSource(Deck deck) const -> std::optional<TakeSource>
+{
+    const auto i = static_cast<std::size_t>(deck);
+    if (i >= audio::kDeckCount || impl->replacing[i] || impl->live[i].active())
+        return {};
+    const auto &t = impl->tracks[i];
+    const auto state = snapshot().decks[i];
+    if (t.loading || t.error.isNotEmpty() || !t.waveform || !t.generation ||
+        state.loadGeneration != t.generation || state.state == audio::State::empty ||
+        (t.source && t.source->status == library::Status::protectedContent) ||
+        (t.sampleRate != 44100. && t.sampleRate != 48000.) || !t.frames ||
+        t.waveform->frameCount() != t.frames || t.waveform->sampleRate() != t.sampleRate)
+        return {};
+    const auto position = state.positionSeconds * t.sampleRate;
+    if (!std::isfinite(position) || position < 0. || position > static_cast<double>(t.frames) + .5)
+        return {};
+    return TakeSource{t.waveform, t.generation,
+                      std::min(t.frames, static_cast<std::uint64_t>(std::llround(position)))};
+}
+
+auto Session::copySourceSlice(Deck deck, std::uint64_t generation, std::uint64_t start,
+                              std::uint64_t frames) const -> std::unique_ptr<audio::Track>
+{
+    const auto source = takeSource(deck);
+    if (!source || source->generation != generation)
+        return {};
+    return impl->engine.copySourceSlice(deck, generation, start, frames);
 }
 
 auto Session::copyPausedSlice(Deck deck, std::uint64_t generation, int ticks, int bpm100)

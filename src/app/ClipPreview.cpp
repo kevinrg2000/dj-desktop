@@ -143,6 +143,11 @@ auto ClipStudio::previewSound(int steps, const SoundSource &source) -> juce::Str
         return error;
     if (!impl->audition(std::move(request)))
         return notice();
+    if (source.deck && source.startFrame)
+    {
+        impl->listening->deck = source.deck;
+        impl->listening->generation = source.generation;
+    }
     return {};
 }
 void ClipStudio::listenTo(int clip)

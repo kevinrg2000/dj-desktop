@@ -652,6 +652,60 @@ TEST_CASE("Slice requests reject unconfirmed and unavailable PCM", "[clips][slic
     CHECK_FALSE(engine.copyPausedSlice(Deck::b, 4, 1));
 }
 
+TEST_CASE("A fixed selection reads native frames while both decks advance", "[clips][slice]")
+{
+    for (const auto rate : {44100., 48000.})
+    {
+        Engine engine;
+        Block block;
+        const auto length = static_cast<std::size_t>(rate) * 32;
+        auto source = silent(length + 17, rate);
+        source->left[17] = .3125F;
+        source->right.back() = -.125F;
+        source->right[1] = std::numeric_limits<float>::infinity();
+        REQUIRE(engine.prepare(48000));
+        const auto loaded = engine.load(Deck::a, std::move(source), {31});
+        REQUIRE(loaded);
+        REQUIRE(engine.load(Deck::b, silent(), {32}));
+        REQUIRE(engine.play(Deck::a));
+        REQUIRE(engine.play(Deck::b));
+        CHECK_FALSE(engine.copySourceSlice(Deck::a, 31, 17, length));
+        block.render(engine);
+        const auto before = engine.snapshot().decks;
+        const auto take = engine.copySourceSlice(Deck::a, 31, 17, length);
+        REQUIRE(take);
+        CHECK(take->sampleRateHz == rate);
+        REQUIRE(take->left.size() == length);
+        CHECK(take->left.front() == .3125F);
+        CHECK(take->right.back() == -.125F);
+        CHECK_FALSE(engine.copyPausedSlice(Deck::a, 31, 1));
+        CHECK_FALSE(engine.copySourceSlice(Deck::a, 31, 1, 1));
+        CHECK_FALSE(engine.copySourceSlice(Deck::a, 31, 0, 0));
+        CHECK_FALSE(engine.copySourceSlice(Deck::a, 31, 17, length + 1));
+        CHECK_FALSE(engine.copySourceSlice(Deck::a, 31, 16, length + 1));
+        CHECK_FALSE(engine.copySourceSlice(Deck::a, 31, 18, length));
+        CHECK_FALSE(engine.copySourceSlice(Deck::a, 31, UINT64_MAX, 2));
+        CHECK_FALSE(engine.copySourceSlice(Deck::count, 31, 0, 1));
+        CHECK_FALSE(engine.copySourceSlice(Deck::a, 32, 0, 1));
+        block.render(engine);
+        const auto after = engine.snapshot().decks;
+        for (std::size_t i = 0; i < 2; ++i)
+        {
+            CHECK(after[i].positionSeconds > before[i].positionSeconds);
+            CHECK(after[i].playRequested);
+        }
+        REQUIRE(engine.load(Deck::a, silent(), {33, {}, true}));
+        CHECK_FALSE(engine.copySourceSlice(Deck::a, 31, 17, 1));
+        CHECK_FALSE(engine.copySourceSlice(Deck::a, 33, 17, 1));
+        block.render(engine);
+        CHECK_FALSE(engine.copySourceSlice(Deck::a, 31, 17, 1));
+        const auto fresh = engine.copySourceSlice(Deck::a, 33, 17, 1);
+        REQUIRE(fresh);
+        CHECK(fresh->left.front() == 0.F);
+        CHECK(take->left.front() == .3125F);
+    }
+}
+
 TEST_CASE("Concurrent playback never lends replaced source buffers to Compases", "[clips][slice]")
 {
     Engine engine;
@@ -674,6 +728,8 @@ TEST_CASE("Concurrent playback never lends replaced source buffers to Compases",
         pcm->left.front() = static_cast<float>(next) / 1024.F;
         if (engine.load(Deck::a, std::move(pcm), {next}))
             current = next;
+        if (const auto fixed = engine.copySourceSlice(Deck::a, current, 0, 512))
+            valid &= fixed->left.front() == static_cast<float>(current) / 1024.F;
         if (const auto copy = engine.copyPausedSlice(Deck::a, current, 512))
             valid &= copy->left.front() == static_cast<float>(current) / 1024.F;
     }

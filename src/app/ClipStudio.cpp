@@ -207,6 +207,15 @@ void ClipStudio::Impl::accept(ClipResult result)
 void ClipStudio::update(const ViewState &view)
 {
     using namespace std::chrono_literals;
+    if (impl->listening && impl->listening->deck)
+    {
+        const auto current = impl->session.takeSource(*impl->listening->deck);
+        if (!current || current->generation != impl->listening->generation)
+        {
+            stopPreview();
+            impl->say(tr("Cambió la pista. Vuelve a abrir la toma."));
+        }
+    }
     if (impl->listening && (!previewAvailable(impl->listening->route) ||
                             impl->session.clipPreviewEpoch() != impl->listening->epoch))
     {

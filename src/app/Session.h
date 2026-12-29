@@ -137,6 +137,15 @@ class Session final
         bool fits{};
     };
     [[nodiscard]] auto sliceLength(audio::Deck, int steps, int bpm100) const -> SliceLength;
+    struct TakeSource
+    {
+        std::shared_ptr<const wave::Waveform> waveform;
+        std::uint64_t generation{}, cursor{};
+        [[nodiscard]] auto length(std::uint64_t start, int steps, int bpm100) const -> SliceLength;
+    };
+    [[nodiscard]] auto takeSource(audio::Deck) const -> std::optional<TakeSource>;
+    [[nodiscard]] auto copySourceSlice(audio::Deck, std::uint64_t generation, std::uint64_t start,
+                                       std::uint64_t frames) const -> std::unique_ptr<audio::Track>;
     [[nodiscard]] auto copyPausedSlice(audio::Deck deck, std::uint64_t generation, int ticks,
                                        int bpm100) -> std::unique_ptr<audio::Track>;
     void cancel(audio::Deck deck);

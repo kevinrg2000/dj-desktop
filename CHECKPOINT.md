@@ -1,3 +1,12 @@
+# Recortes y nombres · macOS · 29 de diciembre de 2026
+
+**[Código 90b2a30](https://github.com/kevinrg2000/dj-desktop/commit/90b2a30b39670ab48c9f04bddd7c839ff3da099c)**. Árbol aprobado en revisión independiente `40fed878d3661350cc8805a0e705214bbe63d276` contra `f746966`. [App de Mac](build/package/Recortes/DJ%20Desktop.app) con firma local. MemoriasFX conservada y sesión abierta intacta.
+
+- Banco y Sampler permiten renombrar. La rejilla permite recortar por los dos bordes y recuperar el original. En Secuencia, Borrar o Suprimir sobre el bloque seleccionado retira solo esa aparición. Permanece al menos un bloque.
+- [QA](build/benchmark/recortes/qa/report.md) y [auditoría numérica](build/benchmark/recortes/audio/report.md). El primer ensayo detectó una interrupción del montaje en memoria al renombrar una toma con el archivo ausente o sustituido. La corrección separó el nombre del render, incluido Deshacer y Rehacer. En los seis escenarios finales el error frente a la referencia fue cero.
+- Mac 27.2.1 arm64, Apple Clang 21. CTest [Release](build/benchmark/recortes/release.log) y [Debug](build/benchmark/recortes/debug.log), 509 casos de núcleo y 20 de dispositivos simulados. 44 grupos del panel en [Release final](build/benchmark/recortes/final-panel-release.log) y [Debug final](build/benchmark/recortes/final-panel-debug.log). [Lint](build/benchmark/recortes/lint.log), [cambios finales](build/benchmark/recortes/lint-final.log) y formato correctos. [ASan/UBSan](build/benchmark/recortes/check-sanitizers.log) y [TSan](build/benchmark/recortes/check-tsan.log) dirigidos a 29 casos del núcleo. [Cobertura](build/benchmark/recortes/grain-engine.log) del 98,94 % de líneas y 90,94 % de ramas en dominio, motor y DSP.
+- [Artefactos verificados](build/benchmark/recortes/artifacts.sha256). [Reproducción](build/benchmark/recortes/repro.log) de 482 fuentes y 3.835 hashes. Kit de fuentes para Windows con 16 pruebas del empaquetador. Pendientes CI, Windows, hardware físico y VoiceOver. Siguiente paso en Mac, tomar una selección independiente mientras ambos decks suenan.
+
 # Memorias FX · macOS · 29 de diciembre de 2026
 
 **[Código f746966](https://github.com/kevinrg2000/dj-desktop/commit/f746966b0b803f61f8b67ed7b8747f45a298f409)**. Árbol revisado `0e08b261bf95934277f3f1dd8ae43aecbe01d87c` contra `3372684`. [App para Mac](build/package/MemoriasFX/DJ%20Desktop.app) con firma local. BancosSampler conservado.
