@@ -156,6 +156,13 @@ void createLegacyV3(const fs::path &folder)
         PRAGMA user_version=3;
     )SQL");
 }
+
+void removeSyncColumn(const fs::path &folder)
+{
+    // Reproduce the preceding schema, where every recording was a manual take or sample.
+    const auto db = sql::open(folder / "clips.sqlite3");
+    sql::execute(db.get(), "ALTER TABLE recordings DROP COLUMN synced; PRAGMA user_version=4");
+}
 } // namespace
 
 TEST_CASE("Compases reopens ordered project and clip metadata independently of original WAVs",
@@ -247,12 +254,13 @@ TEST_CASE("Compases migrates projects and old takes without modifying WAV bytes"
     CHECK(saved.clips.front().steps == 0);
     CHECK(saved.clips.front().ticks() == kBar);
     CHECK(saved.clips.front().source == 2);
+    CHECK_FALSE(saved.clips.front().synced);
     CHECK(store.read(saved.clips.front())->left.size() == take.frames);
     CHECK(bytes(migratedWave) == bytes(original));
     const auto db = sql::open(folder / "clips.sqlite3");
     sql::Statement version(db.get(), "PRAGMA user_version");
     REQUIRE(version.step());
-    CHECK(version.integer(0) == 4);
+    CHECK(version.integer(0) == 5);
     CHECK(saved.patternId == 0);
     CHECK(saved.title == "Base");
     CHECK(saved.bars == 8);
@@ -409,6 +417,104 @@ TEST_CASE("Compases migrates v3 patterns and saves custom deck slices", "[clips]
     CHECK(oldParts.integer(1) == 45);
     CHECK_FALSE(fs::exists(folder / "respaldo-v3-2"));
     CHECK(bytes(waveform) == encoded);
+}
+
+TEST_CASE("Compases upgrades v4 while saving deck-length takes at their original frames", "[clips]")
+{
+    const Sandbox data;
+    const auto folder = data.userData();
+    auto mix = project();
+    fs::path manualWave;
+    {
+        ClipStore store(folder);
+        const auto &manual = mix.clips.front();
+        manualWave = store.write(manual.id, silence(manual));
+        store.save(mix);
+    }
+    removeSyncColumn(folder);
+    const auto original = bytes(manualWave);
+
+    const Clip synced{"on-grid", "En rejilla", 1, 2, 44100, 170031, 0, true};
+    fs::path syncedWave;
+    {
+        ClipStore store(folder);
+        const auto migrated = store.projects();
+        REQUIRE(migrated.size() == 1);
+        CHECK(migrated.front().parts == mix.parts);
+        REQUIRE(migrated.front().clips.size() == 2);
+        CHECK_FALSE(migrated.front().clips.front().synced);
+        CHECK(bytes(manualWave) == original);
+        mix.clips.push_back(synced);
+        REQUIRE(place(mix, {2, 3, 16, 0, synced.ticks()}));
+        syncedWave = store.write(synced.id, silence(synced));
+        store.save(mix);
+    }
+    const auto recorded = bytes(syncedWave);
+    {
+        ClipStore store(folder);
+        const auto restored = store.projects();
+        REQUIRE(restored.size() == 1);
+        CHECK(restored.front().parts == mix.parts);
+        REQUIRE(restored.front().clips.size() == 3);
+        const auto &clip = restored.front().clips.back();
+        CHECK(clip.synced);
+        CHECK(clip.ticks() == synced.ticks());
+        CHECK(clip.frames == synced.frames);
+        const auto pcm = store.read(clip);
+        CHECK(pcm->sampleRateHz == synced.rate);
+        CHECK(pcm->left.size() == synced.frames);
+        CHECK(pcm->right.size() == synced.frames);
+        CHECK(bytes(syncedWave) == recorded);
+    }
+    const auto backup = sql::open(folder / "respaldo-v4-1" / "clips.sqlite3");
+    sql::Statement version(backup.get(), "PRAGMA user_version");
+    REQUIRE(version.step());
+    CHECK(version.integer(0) == 4);
+    CHECK_FALSE(fs::exists(folder / "respaldo-v4-2"));
+}
+
+TEST_CASE("Compases rejects an invalid sync designation without changing saved takes", "[clips]")
+{
+    const Sandbox data;
+    const auto folder = data.userData();
+    auto mix = project();
+    mix.clips.front().source = 2;
+    ClipStore store(folder);
+    store.save(mix);
+    const auto db = sql::open(folder / "clips.sqlite3");
+    CHECK_THROWS_AS(sql::execute(db.get(), "UPDATE recordings SET synced=2"), std::runtime_error);
+    CHECK_THROWS_AS(sql::execute(db.get(), "UPDATE recordings SET synced=1 WHERE source=2"),
+                    std::runtime_error);
+    CHECK_THROWS_AS(
+        sql::execute(db.get(), "UPDATE recordings SET synced=1, frames=4 WHERE source=0"),
+        std::runtime_error);
+    mix.clips.front().synced = true;
+    CHECK_THROWS_AS(store.save(mix), std::runtime_error);
+    const auto before = store.projects();
+    REQUIRE(before.size() == 1);
+    REQUIRE(before.front().clips.size() == 2);
+    CHECK_FALSE(before.front().clips.front().synced);
+    CHECK(before.front().parts == mix.parts);
+}
+
+TEST_CASE("Compases rolls back the v4 migration when an old take is invalid", "[clips]")
+{
+    const Sandbox data;
+    const auto folder = data.userData();
+    {
+        ClipStore store(folder);
+        store.save(project());
+    }
+    removeSyncColumn(folder);
+    const auto database = folder / "clips.sqlite3";
+    {
+        const auto db = sql::open(database);
+        sql::execute(db.get(), "UPDATE recordings SET frames=16");
+    }
+    const auto before = bytes(database);
+    CHECK_THROWS_AS(ClipStore(folder), std::runtime_error);
+    CHECK(bytes(database) == before);
+    CHECK_FALSE(fs::exists(folder / "respaldo-v4-1"));
 }
 
 TEST_CASE("Compases rolls back a v3 migration with an invalid clip offset", "[clips]")
@@ -607,7 +713,7 @@ TEST_CASE("Compases preserves unsupported and damaged databases", "[clips]")
             store.save(project());
         }
         auto connection = sql::open(database);
-        sql::execute(connection.get(), "PRAGMA user_version=5");
+        sql::execute(connection.get(), "PRAGMA user_version=6");
     }
     SECTION("corruption")
     {

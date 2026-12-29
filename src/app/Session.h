@@ -160,6 +160,8 @@ class Session final
     [[nodiscard]] auto captureStatus() const -> audio::CaptureStatus;
     auto armCapture(audio::CaptureSource source, std::uint64_t anchor, int bpm100, int bars)
         -> bool;
+    auto armGridCapture(const audio::GridCapture &) -> bool;
+    void invalidateCaptureGrid(audio::Deck);
     void cancelCapture();
     // Consumes a terminal status. Only a complete take returns audio.
     auto takeCapture() -> std::unique_ptr<audio::Track>;

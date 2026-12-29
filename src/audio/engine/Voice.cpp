@@ -105,6 +105,8 @@ void Voice::set(Parameters settings, bool adaptive) noexcept
         looping ? std::min(static_cast<double>(track->left.size()), p.loopEnd * track->sampleRateHz)
                 : 0;
     const bool loopChanged = begin != loopBegin || end != loopEnd;
+    if (loopChanged || p.speed != speed.target)
+        ++transportRevision;
     if (loopChanged)
         preserveAttack = hasBoundaryAttack(begin, end);
     if (p.keyLock != locked || (locked && loopChanged))

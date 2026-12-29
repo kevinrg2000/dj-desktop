@@ -25,17 +25,19 @@ auto integer(sql::Statement &statement, int column) -> int
 
 void readClips(sqlite3 *db, Project &project)
 {
-    sql::Statement rows(db, "SELECT ordinal,id,name,source,bars,rate,frames,steps FROM recordings "
-                            "WHERE project=? ORDER BY ordinal");
+    sql::Statement rows(
+        db, "SELECT ordinal,id,name,source,bars,rate,frames,steps,synced FROM recordings "
+            "WHERE project=? ORDER BY ordinal");
     rows.bind(1, project.id);
     while (rows.step())
     {
-        if (project.clips.size() >= kMaxClips ||
+        const auto synced = integer(rows, 8);
+        if (project.clips.size() >= kMaxClips || (synced != 0 && synced != 1) ||
             rows.integer(0) != static_cast<std::int64_t>(project.clips.size()))
             throw std::runtime_error("No se pudo reconstruir el banco de clips.");
         project.clips.push_back({rows.text(1), rows.text(2), integer(rows, 3), integer(rows, 4),
                                  integer(rows, 5), static_cast<std::uint64_t>(rows.integer(6)),
-                                 integer(rows, 7)});
+                                 integer(rows, 7), synced == 1});
     }
 }
 
@@ -159,8 +161,8 @@ void saveHeader(sqlite3 *db, const Project &project)
 void saveClips(sqlite3 *db, const Project &project)
 {
     sql::Statement add(
-        db, "INSERT INTO recordings(project,ordinal,id,name,source,bars,rate,frames,steps)"
-            " VALUES(?,?,?,?,?,?,?,?,?)");
+        db, "INSERT INTO recordings(project,ordinal,id,name,source,bars,rate,frames,steps,synced)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?)");
     std::int64_t ordinal{};
     for (const auto &clip : project.clips)
     {
@@ -173,6 +175,7 @@ void saveClips(sqlite3 *db, const Project &project)
         add.bind(7, static_cast<std::int64_t>(clip.rate));
         add.bind(8, static_cast<std::int64_t>(clip.frames));
         add.bind(9, static_cast<std::int64_t>(clip.steps));
+        add.bind(10, static_cast<std::int64_t>(clip.synced));
         add.finish();
         add.reset();
     }

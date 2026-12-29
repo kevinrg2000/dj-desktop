@@ -1,6 +1,7 @@
 #include "audio/engine/ArrangementRender.h"
 #include "domain/Sequence.h"
 #include "infrastructure/MixExport.h"
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <fstream>
@@ -106,5 +107,45 @@ TEST_CASE("Full 128-second float WAV publishes exclusively and cancellation leav
     CHECK(data.get() == 32);
     data.close();
     CHECK(fs::remove(file));
+}
+TEST_CASE("Synced takes fit project bars without shifting a split or borrowing trimmed frames")
+{
+    for (const int rate : {44100, 48000})
+        for (const int tempo : {9600, 12500})
+        {
+            auto p = draft(12000, rate);
+            auto &take = p.clips.front();
+            take.synced = true;
+            take.bars = 2;
+            take.frames = framesAt(32, rate, tempo);
+            p.parts.front().length = 32;
+            const auto read = [](const Clip &c)
+            {
+                auto t = impulse(c);
+                for (std::size_t i = 0; i < c.frames; ++i)
+                {
+                    t->left[i] = static_cast<float>(i) / static_cast<float>(c.frames);
+                    t->right[i] = i < c.frames / 2 ? -.25F : .75F;
+                }
+                return t;
+            };
+            const auto bar = framesAt(16, rate, p.bpm100);
+            const auto all = render(p, 1, 2, read);
+            REQUIRE(all->left.size() == bar * 2);
+            CHECK(all->left[bar] == .5F);
+            CHECK(all->left.back() > .9999F);
+            CHECK(all->left[bar / 2] == .25F);
+            p.parts = {{0, 3, 0, 0, 9}, {0, 3, 9, 9, 23}};
+            CHECK(render(p, 1, 2, read)->left == all->left);
+            const auto second = render(p, 2, 2, read);
+            CHECK(std::equal(second->left.begin(), second->left.end(),
+                             all->left.begin() + static_cast<std::ptrdiff_t>(bar)));
+            p.parts = {{0, 3, 0, 16, 16}};
+            CHECK(render(p, 1, 1, read)->left == second->left);
+            p.parts.front().offset = 0;
+            CHECK(render(p, 1, 1, read)->right.back() == -.25F);
+            take.synced = false;
+            CHECK_FALSE(valid(p));
+        }
 }
 } // namespace dj::clips

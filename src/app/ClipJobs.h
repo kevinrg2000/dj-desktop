@@ -54,9 +54,12 @@ struct ClipStudio::Impl
     {
         int source{}, bars{};
         std::string name;
+        bool synced{};
     };
     explicit Impl(Session &target, std::filesystem::path path);
     Session &session;
+    const GridStudio *grid{};
+    const LiveControls *controls{};
     std::filesystem::path root;
     std::vector<clips::Project> all;
     int index{-1}, requested{};

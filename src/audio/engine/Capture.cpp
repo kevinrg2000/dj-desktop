@@ -2,6 +2,7 @@
 #include "Engine.h"
 #include "domain/Arrangement.h"
 
+#include <cmath>
 #include <limits>
 
 namespace dj::audio::detail
@@ -24,12 +25,7 @@ auto available(CaptureSource source, const DeckSnapshot &a, const DeckSnapshot &
            (active(a) || active(b));
 }
 
-struct Window
-{
-    std::uint64_t start{}, end{};
-};
-
-auto window(CaptureRequest request, std::uint64_t clock, int rate) noexcept -> Window
+auto window(CaptureRequest request, std::uint64_t clock, int rate) noexcept -> CaptureRange
 {
     const auto [source, anchor, bpm, bars] = request;
     if (anchor > clock || bpm < 6000 || bpm > 20000 ||
@@ -50,6 +46,45 @@ auto window(CaptureRequest request, std::uint64_t clock, int rate) noexcept -> W
     if (last <= first || last - first > 32ULL * 48000 || anchor > kMax - last)
         return {};
     return {anchor + first, anchor + last};
+}
+
+auto crossedAfter(double target, double cursor, double step) noexcept -> std::uint64_t
+{
+    // Round to a crossing only when the difference is source-frame roundoff.
+    // A genuinely fractional crossing belongs to the next output frame.
+    const auto distance = target - cursor;
+    const auto nearest = std::round(distance / step);
+    const auto tolerance = 4. * std::numeric_limits<double>::epsilon() * target;
+    const auto offset =
+        std::abs(distance - nearest * step) <= tolerance ? nearest : std::ceil(distance / step);
+    return static_cast<std::uint64_t>(offset);
+}
+
+auto gridWindow(const GridCapture &request, const DeckSnapshot &deck, double rate,
+                std::uint64_t clock) noexcept -> CaptureRange
+{
+    const bool settled = deck.state == State::playing && !deck.commandPending &&
+                         deck.stableSpeed >= .4 && deck.stableSpeed <= 2. &&
+                         deck.sourceRate >= 1. && deck.sourceRate <= 768000.;
+    if (!settled || !request.generation || request.generation != deck.loadGeneration ||
+        request.revision != deck.transportRevision)
+        return {};
+    const auto frames = std::round(deck.durationSeconds * deck.sourceRate);
+    const bool inRange = deck.sourceFrame >= 0. && request.startFrame > deck.sourceFrame &&
+                         request.endFrame > request.startFrame && request.endFrame <= frames &&
+                         frames <= kMaxTrackFrames;
+    if (!inRange)
+        return {};
+
+    // Use Voice's exact order of multiplication, including fractional pitch.
+    const auto step = deck.sourceRate / rate * deck.stableSpeed;
+    const auto first = crossedAfter(request.startFrame, deck.sourceFrame, step);
+    const auto last = crossedAfter(request.endFrame, deck.sourceFrame, step);
+    if (!first || last <= first ||
+        last - first > clips::kMaxCaptureSeconds * static_cast<std::uint64_t>(rate) ||
+        clock > std::numeric_limits<std::uint64_t>::max() - last)
+        return {};
+    return {clock + first, clock + last};
 }
 } // namespace
 
@@ -76,6 +111,24 @@ auto Capture::arm(CaptureRequest request, const Snapshot &snapshot) noexcept -> 
         request.anchor < routeStart || !available(request.source, a, b))
         return false;
     const auto range = window(request, snapshot.clockFrames, static_cast<int>(rate));
+    return reserve(request.source, snapshot, range, {});
+}
+
+auto Capture::armGrid(const GridCapture &request, const Snapshot &snapshot) noexcept -> bool
+{
+    if (phase.load() != Phase::idle || !snapshot.connected || request.epoch != epoch ||
+        (rate != 44100 && rate != 48000) ||
+        (request.source != CaptureSource::a && request.source != CaptureSource::b))
+        return false;
+    const auto &deck = snapshot.decks[static_cast<std::size_t>(request.source)];
+    const auto range = gridWindow(request, deck, rate, snapshot.clockFrames);
+    return reserve(request.source, snapshot, range, request.revision);
+}
+
+auto Capture::reserve(CaptureSource input, const Snapshot &snapshot, CaptureRange range,
+                      std::optional<std::uint64_t> transport) noexcept -> bool
+{
+    const auto &[a, b] = snapshot.decks;
     if (!range.end)
         return false;
     try
@@ -92,7 +145,8 @@ auto Capture::arm(CaptureRequest request, const Snapshot &snapshot) noexcept -> 
     }
     start = range.start;
     end = range.end;
-    source = request.source;
+    source = input;
+    revision = transport;
     generationA = a.loadGeneration;
     generationB = b.loadGeneration;
     written = 0;
@@ -171,7 +225,17 @@ auto Capture::begin(std::uint64_t clock, int frames) noexcept -> bool
 
 void Capture::validate(const DeckSnapshot &a, const DeckSnapshot &b) noexcept
 {
-    valid = available(source, a, b) &&
+    if (revision)
+    {
+        // Validate both after command application and before the last required
+        // sample. A pad may continue ringing beyond the deck's actual EOF.
+        const auto &deck = source == CaptureSource::a ? a : b;
+        const auto generation = source == CaptureSource::a ? generationA : generationB;
+        valid = valid && deck.state == State::playing && deck.stableSpeed > 0. &&
+                deck.transportRevision == *revision && deck.loadGeneration == generation;
+        return;
+    }
+    valid = valid && available(source, a, b) &&
             (source == CaptureSource::b || a.loadGeneration == generationA) &&
             (source == CaptureSource::a || b.loadGeneration == generationB);
 }

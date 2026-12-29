@@ -19,6 +19,7 @@ struct GridEdit
     std::int64_t frames{}, position{};
     std::uint64_t generation{};
     int detectedBpm100{}, taps{};
+    [[nodiscard]] auto nextBars(double cursor, int bars) const -> std::optional<grid::FrameWindow>;
     [[nodiscard]] auto estimated() const -> grid::BeatGrid
     {
         if (!waveform || !detectedBpm100)

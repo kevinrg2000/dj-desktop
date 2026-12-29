@@ -30,10 +30,22 @@ auto validPrefix(unsigned char lead, unsigned char second) -> bool
     }
 }
 
+auto validCaptureBars(int bars) -> bool { return bars == 1 || bars == 2 || bars == 4 || bars == 8; }
+
+auto validSyncedTake(const Clip &clip) -> bool
+{
+    return (clip.source == 0 || clip.source == 1) && clip.steps == 0 &&
+           validCaptureBars(clip.bars) && (clip.rate == 44100 || clip.rate == 48000) &&
+           clip.frames >= static_cast<unsigned>(clip.ticks()) &&
+           clip.frames <= static_cast<unsigned>(clip.rate) * kMaxCaptureSeconds;
+}
+
 auto validClip(const Clip &clip, int bpm100) -> bool
 {
     if (!validId(clip.id) || !validName(clip.name) || clip.source < 0 || clip.source > 3)
         return false;
+    if (clip.synced)
+        return validSyncedTake(clip);
     if (clip.steps)
     {
         if (clip.bars != 1 || clip.source == 2 || !validSteps(clip.steps, clip.source < 2))
@@ -41,9 +53,7 @@ auto validClip(const Clip &clip, int bpm100) -> bool
         const auto length = framesAt(clip.ticks(), clip.rate, bpm100);
         return length > 0 && clip.frames == length;
     }
-    if (clip.source == 3)
-        return false;
-    if (clip.bars != 1 && clip.bars != 2 && clip.bars != 4 && clip.bars != 8)
+    if (clip.source == 3 || !validCaptureBars(clip.bars))
         return false;
     const auto length = framesAt(clip.ticks(), clip.rate, bpm100);
     return length > 0 && clip.frames >= length - 1 && clip.frames <= length + 1;
@@ -145,6 +155,16 @@ auto framesAt(int tick, int rate, int bpm100) -> std::uint64_t
     const auto numerator = static_cast<std::uint64_t>(tick) * static_cast<unsigned>(rate) * 1500;
     const auto denominator = static_cast<unsigned>(bpm100);
     return (numerator + denominator / 2) / denominator;
+}
+
+auto clipFrame(const Clip &clip, int tick, int bpm100) -> std::uint64_t
+{
+    if (!clip.synced)
+        return framesAt(tick, clip.rate, bpm100);
+    if (tick < 0 || !validSyncedTake(clip) || tick > clip.ticks())
+        return 0;
+    const auto ticks = static_cast<unsigned>(clip.ticks());
+    return (static_cast<unsigned>(tick) * clip.frames + ticks / 2) / ticks;
 }
 
 auto valid(const Project &project) -> bool

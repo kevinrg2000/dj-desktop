@@ -9,6 +9,16 @@
 
 namespace dj::app
 {
+class GridStudio;
+class LiveControls;
+
+struct GridTake
+{
+    double seconds{}, bpm{};
+    juce::String reason;
+    audio::GridCapture request{};
+};
+
 struct SoundSource
 {
     std::optional<audio::Deck> deck{};
@@ -42,6 +52,9 @@ class ClipStudio final
 
     void create(juce::String name, int bpm100);
     void select(int index);
+    void bindGrid(const GridStudio &, const LiveControls &);
+    [[nodiscard]] auto gridTake(int source, int bars) const -> GridTake;
+    void armGrid(int source, int bars);
     void mark(int source);
     void arm(int source, int bars, juce::String name = {});
     void cancel();

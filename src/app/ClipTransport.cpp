@@ -113,13 +113,17 @@ void ClipStudio::Impl::finishCapture()
     auto pcm = session.takeCapture();
     if (!pcm)
     {
-        say(cancelling ? tr("Toma cancelada.")
-                       : tr("Se interrumpió la captura. Revisa la fuente y la salida."));
+        if (cancelling)
+            say(tr("Toma cancelada."));
+        else if (take.synced)
+            say(tr("Toma descartada. Revisa la pista, la rejilla, el tempo y la salida."));
+        else
+            say(tr("Se interrumpió la captura. Revisa la fuente y la salida."));
         return;
     }
     auto next = current();
     next.clips.push_back({juce::Uuid().toString().toStdString(), take.name, take.source, take.bars,
-                          static_cast<int>(pcm->sampleRateHz), pcm->left.size()});
+                          static_cast<int>(pcm->sampleRateHz), pcm->left.size(), 0, take.synced});
     start({ClipJob::capture, std::move(next), std::move(pcm)}, "Guardando toma…");
 }
 auto ClipStudio::saveSound(juce::String name, int steps, const SoundSource &source) -> juce::String

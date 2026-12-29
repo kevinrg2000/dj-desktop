@@ -133,6 +133,12 @@ class Voice
                             duration(), level.target,
                             false,      sampler.active()};
         result.loadGeneration = loadGeneration;
+        result.sourceFrame = position;
+        result.sourceRate = track ? track->sampleRateHz : 0.;
+        result.transportRevision = transportRevision;
+        if (track && state == State::playing && !speed.remaining && !spinRemaining && !reversing &&
+            loopEnd <= loopBegin && !roll.slot)
+            result.stableSpeed = speed.current;
         result.spinning = spinRemaining > 0;
         result.reversing = reversing;
         if (track && loopEnd > loopBegin)
@@ -205,6 +211,8 @@ class Voice
 
     void resetPosition(double frame) noexcept
     {
+        // Keep a seek followed by a return in the same block observable.
+        ++transportRevision;
         origin = position = frame;
         elapsed = 0;
     }
@@ -372,7 +380,7 @@ class Voice
     int spinRemaining{}, spinLength{};
     double loopBegin{}, loopEnd{};
     std::unique_ptr<Track> track;
-    std::uint64_t loadGeneration{};
+    std::uint64_t loadGeneration{}, transportRevision{};
     State state{State::empty};
     double outputRate{48000.0};
     double position{};

@@ -153,6 +153,7 @@ void Cabin::showClips(bool visible)
     if (visible && !studio)
     {
         studio = std::make_unique<app::ClipStudio>(session, clipPath);
+        studio->bindGrid(grid, live);
         clips = std::make_unique<ClipPanel>(*studio, session);
         clips->onCollapse = [this] { showClips(false); };
         addChildComponent(*clips);

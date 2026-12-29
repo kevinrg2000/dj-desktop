@@ -34,11 +34,22 @@ class PhaseSync
                 deck.commandPending || deck.spinning || deck.reversing)
                 return 0;
         }
+        requestedFollower = index;
         incoming.publish({++submitted, sequence, index, grid});
         return submitted;
     }
 
-    void cancel() noexcept { incoming.publish({}); }
+    // Control-thread only. A pending phase jump has not yet reached the published cursor.
+    auto awaiting(std::size_t index, std::uint64_t reported) const noexcept -> bool
+    {
+        return index == requestedFollower && submitted != reported;
+    }
+
+    void cancel() noexcept
+    {
+        requestedFollower = kDeckCount;
+        incoming.publish({});
+    }
 
     auto pending() noexcept -> const Request & { return incoming.read(); }
 
@@ -83,6 +94,7 @@ class PhaseSync
 
   private:
     Latest<Request> incoming;
+    std::size_t requestedFollower{kDeckCount};
     std::uint64_t submitted{}, processed{};
     bool aligned{};
 };

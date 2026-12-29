@@ -55,22 +55,38 @@ void ClipPanel::configureControls()
     configureEditor();
     configureStudio();
     int order = 1;
-    const std::array<juce::Component *, 31> tabOrder{&projects,   &newProject,
-                                                     &helpButton, &play[0],
-                                                     &play[1],    &send[0],
-                                                     &send[1],    &collapse,
-                                                     &source,     &lengths,
-                                                     &mark,       &capture,
-                                                     &empty[0],   &empty[1],
-                                                     &snap,       &deleteBank,
-                                                     &bank,       &timeline,
-                                                     &split,      &duplicate,
-                                                     &trim,       &remove,
-                                                     &undo,       &redo,
-                                                     &add,        &back,
-                                                     &scope,      &previewDestination,
-                                                     &listen,     &previewRangeButton,
-                                                     &samplerSend};
+    const auto tabOrder = std::to_array<juce::Component *>({&projects,
+                                                            &newProject,
+                                                            &helpButton,
+                                                            &play[0],
+                                                            &play[1],
+                                                            &send[0],
+                                                            &send[1],
+                                                            &collapse,
+                                                            &source,
+                                                            &lengths,
+                                                            &startMode,
+                                                            &mark,
+                                                            &capture,
+                                                            &empty[0],
+                                                            &empty[1],
+                                                            &snap,
+                                                            &deleteBank,
+                                                            &bank,
+                                                            &timeline,
+                                                            &split,
+                                                            &duplicate,
+                                                            &trim,
+                                                            &remove,
+                                                            &undo,
+                                                            &redo,
+                                                            &add,
+                                                            &back,
+                                                            &scope,
+                                                            &previewDestination,
+                                                            &listen,
+                                                            &previewRangeButton,
+                                                            &samplerSend});
     for (auto *component : tabOrder)
         component->setExplicitFocusOrder(order++);
     forward.setExplicitFocusOrder(order);
@@ -84,7 +100,9 @@ void ClipPanel::configureProject()
     caption(sourceLabel, tr("Fuente"));
     caption(tempo, {});
     caption(captureInfo, {});
+    captureInfo.setComponentID("clips-capture-state");
     caption(next, {});
+    next.setComponentID("clips-capture-time");
     caption(bankTitle, tr("Banco"));
     bankTitle.setColour(juce::Label::textColourId, style::kText);
     bankTitle.setFont(style::font(13.F, true));
@@ -151,14 +169,27 @@ void ClipPanel::configureCapture()
     for (const auto bars : kCaptureBars)
         lengths.addItem(juce::String{bars} + (bars == 1 ? tr(" compás") : tr(" compases")), bars);
     lengths.setSelectedId(2, juce::dontSendNotification);
-    lengths.onChange = [this] { refreshCapture(); };
+    lengths.onChange = [this] { captureSelectionChanged(); };
     addAndMakeVisible(source);
     source.setComponentID("clips-source");
     source.setTitle(tr("Fuente de grabación"));
     for (int i = 0; i < 3; ++i)
         source.addItem(sourceName(i), i + 1);
     source.setSelectedId(1, juce::dontSendNotification);
-    source.onChange = [this] { refreshCapture(); };
+    source.onChange = [this]
+    {
+        startMode.setSelectedId(kManualCapture, juce::dontSendNotification);
+        startMode.setTitle(tr("Inicio de captura del deck ") +
+                           style::deckLetter(static_cast<audio::Deck>(sourceIndex())));
+        captureSelectionChanged();
+    };
+    addAndMakeVisible(startMode);
+    startMode.setComponentID("clips-start-mode");
+    startMode.setTitle(tr("Inicio de captura del deck A"));
+    startMode.addItem(tr("Manual"), kManualCapture);
+    startMode.addItem(tr("Rejilla"), kGridCapture);
+    startMode.setSelectedId(kManualCapture, juce::dontSendNotification);
+    startMode.onChange = [this] { captureSelectionChanged(); };
     addAndMakeVisible(progressBar);
     progressBar.setTextToDisplay({});
     progressBar.setPercentageDisplay(false);
@@ -221,17 +252,27 @@ void ClipPanel::layoutHeader(juce::Rectangle<int> row, bool compact)
 void ClipPanel::layoutCapture(juce::Rectangle<int> row, bool compact)
 {
     const auto height = compact ? 26 : 30;
+    const auto narrow = getWidth() < 1024;
+    const auto gap = narrow ? 3 : 6;
     row = row.withSizeKeepingCentre(row.getWidth(), height);
-    put(sourceLabel, row, 40, 4);
-    put(source, row, 79);
-    put(lengths, row, 102);
-    put(mark, row, 72);
-    put(capture, row, compact ? 172 : 186);
-    putRight(snap, row, 108);
+    sourceLabel.setVisible(!narrow);
+    if (!narrow)
+        put(sourceLabel, row, 40, 4);
+    put(source, row, 79, gap);
+    put(lengths, row, 102, gap);
+    startMode.setVisible(sourceIndex() < 2);
+    if (startMode.isVisible())
+        put(startMode, row, narrow ? 86 : 94, gap);
+    mark.setVisible(!useGridCapture());
+    if (mark.isVisible())
+        put(mark, row, 72, gap);
+    put(capture, row, compact ? 172 : 186, gap);
+    putRight(snap, row, 108, gap);
     putRight(snapLabel, row, 41, 2);
-    putRight(empty[1], row, 67);
-    putRight(empty[0], row, 67);
-    row.removeFromRight(3);
+    putRight(empty[1], row, 67, gap);
+    putRight(empty[0], row, 67, gap);
+    if (!narrow)
+        row.removeFromRight(3);
     row = row.withSizeKeepingCentre(row.getWidth(), 36);
     captureInfo.setBounds(row.removeFromTop(15));
     progressBar.setBounds(row.removeFromBottom(4));

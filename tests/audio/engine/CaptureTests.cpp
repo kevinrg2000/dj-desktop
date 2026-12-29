@@ -370,4 +370,258 @@ TEST_CASE("Cancellation against the last frame yields one complete take or none"
     audio.join();
     CHECK(valid);
 }
+
+namespace
+{
+auto gridRequest(const Engine &engine, CaptureSource source, double first, double last)
+    -> GridCapture
+{
+    const auto deck = engine.snapshot().decks[static_cast<std::size_t>(source)];
+    return {
+        source, deck.loadGeneration, deck.transportRevision, engine.captureStatus().epoch, first,
+        last};
+}
+
+void verifyCrossings(Deck id, int sourceRate, int outputRate, int block)
+{
+    CAPTURE(id, sourceRate, outputRate, block);
+    const auto source = id == Deck::a ? CaptureSource::a : CaptureSource::b;
+    const auto numerator = id == Deck::a ? 5U : 3U;
+    const auto speed = static_cast<float>(numerator) / 4.F;
+    auto track = silence(180000, sourceRate);
+    for (std::size_t i = 0; i < track->left.size(); ++i)
+        track->left[i] = static_cast<float>(i) / 262144.F;
+    Engine engine;
+    Output output;
+    REQUIRE(engine.prepare(outputRate));
+    const bool accepted = engine.load(id, std::move(track), {42});
+    REQUIRE(accepted);
+    REQUIRE(engine.setPerformance(id, {.speed = speed}));
+    REQUIRE(engine.play(id));
+    output.block(engine, block);
+    constexpr auto kFirst = 12001U;
+    const auto end = kFirst + (id == Deck::a ? rounded(1, sourceRate, 12000)
+                                             : rounded(1, sourceRate, 12345) + 37);
+    const auto request = gridRequest(engine, source, kFirst, static_cast<double>(end));
+    REQUIRE(engine.armGridCapture(request));
+    const auto crossing = [&](std::uint64_t frame)
+    {
+        const auto divisor = static_cast<unsigned>(sourceRate) * numerator;
+        return (frame * 4 * static_cast<unsigned>(outputRate) + divisor - 1) / divisor;
+    };
+    const auto range = engine.captureStatus();
+    CHECK(range.start == crossing(kFirst));
+    CHECK(range.end == crossing(end));
+    for (auto n = range.clock; n < range.end; n += static_cast<unsigned>(block))
+        output.block(engine, block);
+    const auto take = engine.takeCapture();
+    REQUIRE(take);
+    REQUIRE(take->left.size() == crossing(end) - crossing(kFirst));
+    double error = 0.;
+    for (std::size_t i = 0; i < take->left.size(); ++i)
+    {
+        const auto position =
+            static_cast<double>(crossing(kFirst) + i) * sourceRate / outputRate * speed;
+        error = std::max(error, std::abs(take->left[i] * 262144. - position));
+    }
+    CHECK(error < .05);
+}
+} // namespace
+
+TEST_CASE("Deck capture projects both source markers independently at fixed pitch")
+{
+    for (const auto sourceRate : {44100, 48000})
+        for (const auto outputRate : {44100, 48000})
+            for (const auto frames : {128, 256, 512})
+            {
+                verifyCrossings(Deck::a, sourceRate, outputRate, frames);
+                verifyCrossings(Deck::b, sourceRate, outputRate, frames);
+            }
+}
+
+TEST_CASE("Deck capture respects exact EOF and every position within the block")
+{
+    for (const auto first : {640U, 850U, 1151U})
+    {
+        Engine engine;
+        constexpr auto kLength = 2048U;
+        start(engine, first + kLength);
+        CHECK_FALSE(engine.armGridCapture(
+            gridRequest(engine, CaptureSource::a, first, first + kLength + 1)));
+        REQUIRE(
+            engine.armGridCapture(gridRequest(engine, CaptureSource::a, first, first + kLength)));
+        Output{}.advance(engine, first + kLength);
+        const auto take = engine.takeCapture();
+        REQUIRE(take);
+        CHECK(take->left.size() == kLength);
+    }
+}
+
+TEST_CASE("Grid reservations reject stale clocks, invalid markers and oversized takes")
+{
+    Engine engine;
+    start(engine, 1600000);
+    const auto good = gridRequest(engine, CaptureSource::a, 256, 256 + 32 * 48000);
+    auto bad = good;
+    ++bad.epoch;
+    CHECK_FALSE(engine.armGridCapture(bad));
+    bad = good;
+    ++bad.generation;
+    CHECK_FALSE(engine.armGridCapture(bad));
+    bad = good;
+    ++bad.revision;
+    CHECK_FALSE(engine.armGridCapture(bad));
+    bad = good;
+    bad.source = CaptureSource::master;
+    CHECK_FALSE(engine.armGridCapture(bad));
+    bad = good;
+    bad.startFrame = 128.;
+    CHECK_FALSE(engine.armGridCapture(bad));
+    for (const auto last :
+         {good.endFrame + 1., good.startFrame, std::numeric_limits<double>::quiet_NaN(),
+          std::numeric_limits<double>::infinity()})
+    {
+        bad = good;
+        bad.endFrame = last;
+        CHECK_FALSE(engine.armGridCapture(bad));
+    }
+    REQUIRE(engine.armGridCapture(good));
+    CHECK_FALSE(engine.armGridCapture(good));
+    REQUIRE(engine.prepare(44100));
+    CHECK(engine.captureStatus().state == CaptureState::cancelled);
+    CHECK_FALSE(engine.takeCapture());
+}
+
+TEST_CASE("Grid capture requires settled playback and an up-to-date transport revision")
+{
+    Engine engine;
+    start(engine);
+    const auto stale = gridRequest(engine, CaptureSource::a, 5000, 10000);
+    REQUIRE(engine.setPerformance(Deck::a, {.speed = 1.25F}));
+    CHECK_FALSE(engine.armGridCapture(stale));
+    Output output;
+    output.block(engine, 1);
+    CHECK(engine.snapshot().decks[0].stableSpeed == 0.);
+    output.advance(engine, 1024);
+    CHECK(engine.snapshot().decks[0].stableSpeed == 1.25);
+    CHECK_FALSE(engine.armGridCapture(stale));
+    REQUIRE(engine.seek(Deck::a, 0.));
+    CHECK_FALSE(engine.armGridCapture(gridRequest(engine, CaptureSource::a, 5000, 10000)));
+    output.block(engine);
+    REQUIRE(engine.setReverse(Deck::a, true));
+    output.block(engine);
+    CHECK_FALSE(engine.armGridCapture(gridRequest(engine, CaptureSource::a, 5000, 10000)));
+}
+
+TEST_CASE("Invalidated deck captures cannot be salvaged by sampler audio or a restored cursor")
+{
+    Engine engine;
+    start(engine);
+    Output output;
+    REQUIRE(engine.armGridCapture(gridRequest(engine, CaptureSource::a, 640, 3000)));
+    SECTION("Seek and return during wait in one block")
+    {
+        REQUIRE(engine.seek(Deck::a, 1.));
+        REQUIRE(engine.seek(Deck::a, 128. / 48000.));
+    }
+    SECTION("Pause with long sampler during capture")
+    {
+        output.advance(engine, 1024);
+        REQUIRE(engine.triggerSample(Deck::a, 0, 0, 2));
+        REQUIRE(engine.pause(Deck::a));
+    }
+    SECTION("Pitch change just before the final frame")
+    {
+        output.advance(engine, 2999 - 128);
+        REQUIRE(engine.setPerformance(Deck::a, {.speed = .8F}));
+    }
+    SECTION("Loop")
+    {
+        REQUIRE(engine.setPerformance(Deck::a, {.loopStart = 0, .loopEnd = 2, .loop = true}));
+    }
+    SECTION("Reverse") { REQUIRE(engine.setReverse(Deck::a, true)); }
+    SECTION("Platter") { REQUIRE(engine.updateSpin(Deck::a, -1.F)); }
+    SECTION("Roll") { REQUIRE(engine.startRoll(Deck::a, 42, 0, {12000, 0})); }
+    output.block(engine);
+    CHECK(engine.captureStatus().state == CaptureState::failed);
+    CHECK_FALSE(engine.takeCapture());
+}
+
+TEST_CASE("Grid recording ignores mixer settings and playback edits on the other deck")
+{
+    Engine engine;
+    start(engine);
+    REQUIRE(engine.armGridCapture(gridRequest(engine, CaptureSource::a, 640, 3000)));
+    REQUIRE(engine.load(Deck::b, silence(), {43}));
+    REQUIRE(engine.play(Deck::b));
+    REQUIRE(engine.seek(Deck::b, 1.));
+    REQUIRE(engine.setPerformance(Deck::b, {.speed = .8F}));
+    REQUIRE(engine.setPerformance(Deck::a, {.high = .5F}));
+    REQUIRE(engine.setLevel(Deck::a, 0));
+    REQUIRE(engine.setMonitor(true, false, 0, 1));
+    REQUIRE(engine.setCrossfader(1));
+    Output{}.advance(engine, 3000);
+    const auto take = engine.takeCapture();
+    REQUIRE(take);
+    CHECK(take->left.size() == 2360);
+}
+
+TEST_CASE("The follower cannot arm before a requested phase adjustment reaches the audio clock")
+{
+    Engine engine;
+    start(engine);
+    REQUIRE(engine.load(Deck::b, silence(), {43}));
+    REQUIRE(engine.play(Deck::b));
+    Output output;
+    output.block(engine);
+    const PhaseGrid grid{{{42, 120., 0.}, {43, 120., 0.}}};
+    REQUIRE(engine.syncPhase(Deck::a, grid) != 0);
+    const auto request = gridRequest(engine, CaptureSource::a, 2000, 4000);
+    CHECK_FALSE(engine.armGridCapture(request));
+    CHECK(engine.snapshot().decks[1].stableSpeed == 1.);
+    output.block(engine);
+    REQUIRE(engine.armGridCapture(gridRequest(engine, CaptureSource::a, 2000, 4000)));
+    REQUIRE(engine.load(Deck::a, silence(), {.generation = 99, .replacePlaying = true}));
+    output.block(engine);
+    CHECK(engine.captureStatus().state == CaptureState::cancelled);
+    CHECK_FALSE(engine.takeCapture());
+}
+
+TEST_CASE("The grid clock tolerates representation error only and rejects late publication")
+{
+    detail::Capture capture;
+    Snapshot snapshot;
+    snapshot.connected = true;
+    auto &deck = snapshot.decks[0];
+    deck.state = State::playing;
+    deck.loadGeneration = 13;
+    deck.durationSeconds = 40.;
+    deck.sourceRate = 44100.;
+    deck.stableSpeed = 1.;
+    capture.configure(96000, 0);
+    GridCapture request{CaptureSource::a,        13,     0,
+                        capture.status(0).epoch, 22050., 22050. + 32 * 44100};
+    CHECK_FALSE(capture.armGrid(request, snapshot));
+    capture.configure(44100, 0);
+    request.epoch = capture.status(0).epoch;
+    snapshot.clockFrames = std::numeric_limits<std::uint64_t>::max() - 22050;
+    CHECK_FALSE(capture.armGrid(request, snapshot));
+    snapshot.clockFrames = 0;
+    request.endFrame += 1.;
+    CHECK_FALSE(capture.armGrid(request, snapshot));
+    request.endFrame -= 1.;
+    deck.sourceFrame = std::nextafter(10., 0.);
+    REQUIRE(capture.armGrid(request, snapshot));
+    const auto range = capture.status(0);
+    CHECK(range.start == 22040);
+    CHECK(range.end - range.start == 32 * 44100);
+    REQUIRE(capture.begin(range.start + 1, 128));
+    capture.validate(deck, snapshot.decks[1]);
+    capture.finish();
+    CHECK(capture.status(range.start + 129).state == CaptureState::failed);
+    CHECK_FALSE(capture.take());
+    deck.sourceFrame = 10. - 1.e-7;
+    REQUIRE(capture.armGrid(request, snapshot));
+    CHECK(capture.status(0).start == 22041);
+}
 } // namespace dj::audio

@@ -36,9 +36,12 @@ En la cabina, elige **Sampler** en el deck de destino. Mantén el pad pulsado pa
 1. Carga una pista autorizada en A o B. Reproduce el deck y abre **Compases**. Puedes controlar la reproducción desde el propio panel.
 2. Pulsa **Nuevo proyecto…** e introduce el nombre y el BPM. El tempo queda fijo al crear el proyecto. Se admiten de 60 a 200 BPM, con hasta dos decimales, en 4/4. El proyecto inicial usa 120 BPM.
 3. Elige **Deck A**, **Deck B** o **Máster** como fuente. Selecciona 1, 2, 4 u 8 compases. Máster incluye la mezcla de salida y excluye la preescucha PFL. La captura requiere una salida activa a 44,1 o 48 kHz.
-4. Mientras suena la fuente, pulsa **Marcar 1** en el primer tiempo del compás. Pulsa **Grabar desde el próximo 1**. La captura empieza en el siguiente primer tiempo calculado desde la marca y se guarda al terminar. **Cancelar captura** descarta una toma mientras espera o graba. Si el motor ya terminó de grabar, la toma se guarda en el Banco aunque la pantalla aún muestre el botón de cancelar.
+4. En **Manual**, pulsa **Marcar 1** en el primer tiempo y luego **Grabar desde el próximo 1**. La marca y el tempo del proyecto fijan el inicio y la duración. Es el único modo para Máster.
+5. En **Rejilla**, pulsa Grabar mientras el deck suena a velocidad estable. La toma empieza en el siguiente «1» confirmado y termina en el «1» que cierra la cantidad elegida. Si falta el primer tiempo, corrige y aplica la rejilla o usa Manual. Si faltan marcas o la toma excede 32 segundos, elige menos compases.
 
-Si cambia la fuente o se interrumpe la salida, la captura puede cancelarse. Comprueba la fuente y vuelve a marcar antes de intentarlo de nuevo. La marca es manual y el BPM debe coincidir con la fuente para mantener la cuadrícula alineada.
+En Rejilla puedes fijar el pitch antes de grabar. No cambies de pista, posición, velocidad, rejilla o salida durante la espera y la grabación. Desactiva Loop y Roll. **Cancelar captura** descarta una toma en espera o en curso. Si el motor ya terminó, la toma pasa al Banco.
+
+El **Banco** conserva la duración grabada. Dos compases de un deck a 125 BPM duran 3,84 segundos. Al usarlos en un proyecto de 120 BPM, se ajustan a 4 segundos por cambio de velocidad, lo que también modifica el tono. El archivo original queda intacto. En rejillas variables se ajusta la duración total y se conservan las variaciones internas.
 
 ## Editar y enviar
 

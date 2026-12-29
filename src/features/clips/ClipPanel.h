@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/engine/Capture.h"
 #include "features/clips/ClipTimeline.h"
 
 namespace dj::app
@@ -75,6 +76,9 @@ class ClipPanel final : public juce::Component,
     void refreshProject();
     void refreshEditor();
     void refreshCapture();
+    [[nodiscard]] auto captureCaption(audio::CaptureState, bool ready) const -> juce::String;
+    void refreshCaptureTiming(const audio::CaptureStatus &, const juce::String &duration);
+    void captureSelectionChanged();
     void refreshDecks(const app::ViewState &);
     void showNotice(const juce::String &, bool error = false);
     void showDragNotice(const juce::String &, bool error);
@@ -88,6 +92,7 @@ class ClipPanel final : public juce::Component,
     void addSelected();
     [[nodiscard]] auto sourceIndex() const -> int;
     [[nodiscard]] auto captureBars() const -> int;
+    [[nodiscard]] auto useGridCapture() const -> bool;
 
     app::ClipStudio &studio;
     app::Session &session;
@@ -108,7 +113,8 @@ class ClipPanel final : public juce::Component,
         void focusLost(FocusChangeType) override { repaint(); }
         void focusOfChildComponentChanged(FocusChangeType) override { repaint(); }
     } bank;
-    FocusedComboBox projects, source, lengths, snap;
+    static constexpr int kManualCapture = 1, kGridCapture = 2;
+    FocusedComboBox projects, source, lengths, startMode, snap;
     juce::Label heading, sourceLabel, tempo, captureInfo, next, bankTitle, bankEmpty, snapLabel,
         cursorValue, summary, hint, notice;
     CabinButton newProject, helpButton, mark, capture, add, undo, redo, back, forward, split, trim,
@@ -152,6 +158,7 @@ class ClipPanel final : public juce::Component,
     };
     double progress{};
     CaptureProgress progressBar;
+    audio::CaptureState capturePhase{};
     std::array<CabinButton, 2> play, empty, send;
     std::array<bool, 2> playing{};
     std::array<bool, 3> liveSource{}, loadedSource{};
@@ -159,5 +166,6 @@ class ClipPanel final : public juce::Component,
     int activeProject{-2};
     std::uint64_t version{};
     juce::String monitorName, localNotice, studioNotice, dragNotice, selectionNotice;
+    juce::String captureNotice, captureNoticeBaseline;
 };
 } // namespace dj::ui

@@ -57,6 +57,8 @@ void GridStudio::update(const ViewState &view)
                                    : 0;
             if (!v.corrected)
             {
+                if (v.applied != v.estimated())
+                    session.invalidateCaptureGrid(static_cast<Deck>(i));
                 v.applied = v.estimated();
                 if (!v.dirty)
                     v.draft = v.applied;
@@ -71,7 +73,10 @@ void GridStudio::update(const ViewState &view)
 void GridStudio::accept(Deck id, std::optional<grid::BeatGrid> value)
 {
     auto &v = slots[static_cast<std::size_t>(id)].view;
-    v.applied = value.value_or(v.estimated());
+    const auto applied = value.value_or(v.estimated());
+    if (applied != v.applied)
+        session.invalidateCaptureGrid(id);
+    v.applied = applied;
     v.corrected = value.has_value();
     v.temporary = false;
     if (!v.dirty)
@@ -290,6 +295,8 @@ void GridStudio::apply()
     }
     entry.request = catalog.saveGrid(static_cast<std::size_t>(selected), *entry.source, value);
     v.saving = entry.request != 0;
+    if (v.saving && v.draft != v.applied)
+        session.invalidateCaptureGrid(selected);
     v.notice = v.saving ? tr("Guardando…") : tr("Biblioteca ocupada. Vuelve a intentarlo.");
 }
 } // namespace dj::app

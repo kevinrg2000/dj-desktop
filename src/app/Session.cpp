@@ -30,6 +30,7 @@ struct Session::Impl
     std::array<io::DeckLoader, 2> loaders;
     std::array<TrackInfo, 2> tracks;
     audio::StereoOutput output;
+    std::optional<audio::Deck> capturingGrid;
     OutputPreferences preferences;
     DeckLayout layout{preferences.deckLayout()};
     WaveOptions waveOptions{preferences.waveOptions()};
@@ -638,8 +639,26 @@ auto Session::armCapture(audio::CaptureSource source, std::uint64_t anchor, int 
 {
     return impl->engine.armCapture(source, anchor, bpm100, bars);
 }
+auto Session::armGridCapture(const audio::GridCapture &request) -> bool
+{
+    if (!impl->engine.armGridCapture(request))
+        return false;
+    impl->capturingGrid = request.source == audio::CaptureSource::a ? Deck::a : Deck::b;
+    return true;
+}
+void Session::invalidateCaptureGrid(Deck deck)
+{
+    if (impl->capturingGrid == deck)
+        cancelCapture();
+}
 void Session::cancelCapture() { impl->engine.cancelCapture(); }
-auto Session::takeCapture() -> std::unique_ptr<audio::Track> { return impl->engine.takeCapture(); }
+auto Session::takeCapture() -> std::unique_ptr<audio::Track>
+{
+    auto take = impl->engine.takeCapture();
+    if (impl->engine.captureStatus().state == audio::CaptureState::idle)
+        impl->capturingGrid.reset();
+    return take;
+}
 
 auto Session::readScope(std::span<audio::ScopePoint> destination) noexcept -> std::size_t
 {

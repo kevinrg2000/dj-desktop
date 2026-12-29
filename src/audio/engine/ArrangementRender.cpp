@@ -71,19 +71,22 @@ auto readTake(const Clip &clip, const Loader &load) -> std::unique_ptr<Track>
     return source;
 }
 
-void mix(Track &output, const Selection &selection, Part part, const Track &input)
+void mix(Track &output, const Selection &selection, Part part, const Track &input, const Clip &clip)
 {
     const auto origin = selection.frame(selection.begin);
     const auto start = selection.frame(part.start);
     const auto end =
         std::min(selection.frame(part.start + part.length), origin + output.left.size());
-    const auto rate = static_cast<int>(input.sampleRateHz);
-    const std::size_t offset = framesAt(part.offset, rate, selection.bpm100);
-    const std::size_t limit = framesAt(part.offset + part.length, rate, selection.bpm100);
+    const std::size_t offset = clipFrame(clip, part.offset, selection.bpm100);
+    const std::size_t limit = clipFrame(clip, part.offset + part.length, selection.bpm100);
     // The recorded final tick may differ by a frame when captured far from beat one.
-    const auto last = (input.left.size() <= limit + 1 ? input.left.size() : limit) - 1;
+    const auto last =
+        (!clip.synced && input.left.size() <= limit + 1 ? input.left.size() : limit) - 1;
     const float gain = static_cast<float>(part.gain) / 10000.F;
-    const auto step = input.sampleRateHz / output.sampleRateHz;
+    const auto step =
+        clip.synced ? static_cast<double>(limit - offset) /
+                          static_cast<double>(selection.frame(part.start + part.length) - start)
+                    : input.sampleRateHz / output.sampleRateHz;
     for (auto frame = std::max(origin, start); frame < end; ++frame)
     {
         // Clamp a one-frame rounding discrepancy at the trim boundary. A moved
@@ -136,9 +139,10 @@ try
     for (std::size_t i = 0; i < runs.size();)
     {
         const auto clip = runs[i].clip;
-        const auto source = readTake(project.clips[static_cast<std::size_t>(clip)], load);
+        const auto &take = project.clips[static_cast<std::size_t>(clip)];
+        const auto source = readTake(take, load);
         while (i < runs.size() && runs[i].clip == clip)
-            mix(*output, selection, runs[i++], *source);
+            mix(*output, selection, runs[i++], *source, take);
     }
     attenuate(*output);
     return output;

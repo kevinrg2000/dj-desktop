@@ -117,6 +117,9 @@ struct DeckSnapshot
     bool spinning{}, reversing{};
     std::optional<LoopBounds> confirmedLoop{};
     std::optional<unsigned> rollSlot{}; // The transport cursor always tracks the slip position.
+    // Next source frame at clockFrames. A zero speed disallows grid capture.
+    double sourceFrame{}, sourceRate{}, stableSpeed{};
+    std::uint64_t transportRevision{};
 };
 
 struct Snapshot
@@ -212,6 +215,7 @@ class Engine final
     [[nodiscard]] auto captureStatus() const noexcept -> CaptureStatus;
     auto armCapture(CaptureSource source, std::uint64_t anchor, int bpm100, int bars) noexcept
         -> bool;
+    auto armGridCapture(const GridCapture &request) noexcept -> bool;
     void cancelCapture() noexcept;
     // Consumes a terminal status. Only a complete take returns audio.
     auto takeCapture() noexcept -> std::unique_ptr<Track>;

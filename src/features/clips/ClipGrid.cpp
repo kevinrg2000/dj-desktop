@@ -146,9 +146,9 @@ void ClipTimeline::paintClip(juce::Graphics &g, const clips::Part &part, bool ch
     {
         const auto start = part.offset + std::max(0, viewStart() - part.start);
         const auto end = part.offset + std::min(part.length, viewEnd() - part.start);
-        const auto first = static_cast<double>(clips::framesAt(start, clip.rate, project.bpm100)) /
+        const auto first = static_cast<double>(clips::clipFrame(clip, start, project.bpm100)) /
                            static_cast<double>(clip.rate);
-        const auto last = static_cast<double>(clips::framesAt(end, clip.rate, project.bpm100)) /
+        const auto last = static_cast<double>(clips::clipFrame(clip, end, project.bpm100)) /
                           static_cast<double>(clip.rate);
         g.setColour(ink.withMultipliedAlpha(.8F));
         waveDrawing::peaks(g, *wave, bounds.reduced(3, 1), {first, last - first}, true);

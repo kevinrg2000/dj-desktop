@@ -93,7 +93,10 @@ void LiveControls::tap(Deck id)
     else
         d.lastTap = now;
     if (d.tempo != previousTempo || wasTapped != d.tappedTempo)
+    {
+        session.invalidateCaptureGrid(id);
         invalidatePhase();
+    }
     apply(id);
 }
 auto LiveControls::setTargetBpm(Deck id, std::uint64_t generation, int bpm100) -> bool

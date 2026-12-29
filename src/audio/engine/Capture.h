@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 
 namespace dj::audio
@@ -18,6 +19,15 @@ enum class CaptureSource
     a,
     b,
     master
+};
+
+// Positions in the selected track's source frames. Both boundaries are
+// projected onto the output clock from the same acknowledged transport.
+struct GridCapture
+{
+    CaptureSource source{};
+    std::uint64_t generation{}, revision{}, epoch{};
+    double startFrame{}, endFrame{};
 };
 
 enum class CaptureState
@@ -46,6 +56,11 @@ struct CaptureRequest
     int bpm100, bars;
 };
 
+struct CaptureRange
+{
+    std::uint64_t start{}, end{};
+};
+
 // A single SPSC slot. Control owns allocation and disposal. Audio borrows
 // both planes from arm's release until it publishes a terminal phase.
 class Capture
@@ -64,6 +79,7 @@ class Capture
   public:
     void configure(double rate, std::uint64_t clock) noexcept;
     auto arm(CaptureRequest request, const Snapshot &snapshot) noexcept -> bool;
+    auto armGrid(const GridCapture &request, const Snapshot &snapshot) noexcept -> bool;
     auto status(std::uint64_t clock) const noexcept -> CaptureStatus;
     void cancel() noexcept;
     void replacing(std::size_t deck) noexcept;
@@ -78,6 +94,7 @@ class Capture
     }
     void interrupt() noexcept;
     auto begin(std::uint64_t clock, int frames) noexcept -> bool;
+    auto followsDeck() const noexcept -> bool { return revision.has_value(); }
     auto checkFrame() const noexcept -> int { return check; }
     void validate(const DeckSnapshot &a, const DeckSnapshot &b) noexcept;
     void write(int i, Stereo a, Stereo b, Stereo master) noexcept
@@ -94,12 +111,16 @@ class Capture
     void finish() noexcept;
 
   private:
+    auto reserve(CaptureSource input, const Snapshot &snapshot, CaptureRange range,
+                 std::optional<std::uint64_t> transport) noexcept -> bool;
+
     std::atomic<Phase> phase{};
     std::unique_ptr<Track> buffer;
     double rate{};
     std::uint64_t epoch{}, routeStart{};
     CaptureSource source{};
     std::uint64_t start{}, end{}, generationA{}, generationB{};
+    std::optional<std::uint64_t> revision;
     std::span<float> left, right;
     // Audio-owned while armed.
     std::uint64_t written{};

@@ -102,7 +102,12 @@ struct Engine::Impl
         for (std::size_t i = 0; i < controls.size(); ++i)
         {
             auto &control = controls[i];
-            snapshot.decks[i].commandPending = latest.progress.sequence < control.lastCommand;
+            auto &deck = snapshot.decks[i];
+            deck.commandPending = latest.progress.sequence < control.lastCommand;
+            if (deck.commandPending || control.settings.loop ||
+                deck.stableSpeed != control.settings.speed ||
+                phase.awaiting(i, snapshot.phaseTicket))
+                deck.stableSpeed = 0.;
             if (!snapshot.decks[i].commandPending)
             {
                 const auto state = snapshot.decks[i].state;
@@ -679,6 +684,11 @@ auto Engine::armCapture(CaptureSource source, std::uint64_t anchor, int bpm100, 
     return impl->capture.arm({source, anchor, bpm100, bars}, snapshot());
 }
 
+auto Engine::armGridCapture(const GridCapture &request) noexcept -> bool
+{
+    return impl->capture.armGrid(request, snapshot());
+}
+
 void Engine::cancelCapture() noexcept { impl->capture.cancel(); }
 
 auto Engine::takeCapture() noexcept -> std::unique_ptr<Track> { return impl->capture.take(); }
@@ -728,6 +738,8 @@ void Engine::render(float *left, float *right, int frames, float *cueLeft, float
     const bool armed = capture.begin(impl->clock, frames);
     auto &a = impl->voices[0];
     auto &b = impl->voices[1];
+    if (armed && capture.followsDeck())
+        capture.validate(a.snapshot(), b.snapshot());
     for (int i = 0; i < frames; ++i)
     {
         if (armed && i == capture.checkFrame())

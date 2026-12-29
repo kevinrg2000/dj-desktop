@@ -11,6 +11,7 @@ namespace dj::clips
 {
 inline constexpr int kBar = 16, kMaxBars = 8, kEnd = kBar * kMaxBars;
 inline constexpr int kLanes = 4, kMaxPatterns = 16, kMaxBlocks = 4, kMaxBankSize = 256;
+inline constexpr int kMaxCaptureSeconds = 32;
 constexpr auto validSteps(int steps, bool fromDeck) noexcept -> bool
 {
     return steps > 0 && (fromDeck ? steps <= kEnd : steps <= kBar && (steps & (steps - 1)) == 0);
@@ -21,6 +22,7 @@ struct Clip
     int source{}, bars{}, rate{};
     std::uint64_t frames{};
     int steps{};
+    bool synced{}; // Source frames follow the deck's grid.
 
     [[nodiscard]] auto ticks() const -> int { return steps ? steps : bars * kBar; }
 };
@@ -68,6 +70,9 @@ auto usedBars(const Project &) -> std::optional<BarRange>;
 // Round from the origin, including capture anchors beyond the editable grid.
 // A negative tick or unsupported sample rate or tempo yields zero.
 auto framesAt(int tick, int rate, int bpm100) -> std::uint64_t;
+// For a synced take, distribute its recorded frames over its logical ticks.
+// An invalid synced take or tick outside that interval yields zero.
+auto clipFrame(const Clip &, int tick, int bpm100) -> std::uint64_t;
 auto fits(const Project &, Part, int replace = -1) -> bool;
 auto place(Project &, Part, int replace = -1) -> bool;
 // Remove absolute ticks [from, to). Equal interior endpoints split the occurrence.

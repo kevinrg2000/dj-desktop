@@ -123,6 +123,75 @@ TEST_CASE("Bank entries tolerate exactly one frame of anchor-dependent rounding"
     CHECK_FALSE(valid(project));
 }
 
+TEST_CASE("Synced takes retain deck frames at a different project tempo", "[clips]")
+{
+    for (const auto rate : {44100, 48000})
+    {
+        auto project = example(rate);
+        auto &clip = project.clips.front();
+        clip.frames = 92805;
+        CHECK_FALSE(valid(project));
+        clip.synced = true;
+        CHECK(valid(project));
+        CHECK(clipFrame(clip, 0, project.bpm100) == 0);
+        CHECK(clipFrame(clip, 1, project.bpm100) == 5800);
+        CHECK(clipFrame(clip, 8, project.bpm100) == 46403);
+        CHECK(clipFrame(clip, kBar, project.bpm100) == clip.frames);
+        CHECK(clipFrame(clip, -1, project.bpm100) == 0);
+        CHECK(clipFrame(clip, kBar + 1, project.bpm100) == 0);
+        CHECK(clipFrame(clip, 8, 13456) == 46403);
+        clip.synced = false;
+        CHECK(clipFrame(clip, 8, project.bpm100) == framesAt(8, rate, project.bpm100));
+    }
+}
+
+TEST_CASE("Synced takes require a deck, a whole supported bar count and bounded PCM", "[clips]")
+{
+    auto project = example(44100, 12000, 8);
+    auto &clip = project.clips.front();
+    clip.synced = true;
+    clip.frames = 32 * 44100;
+    CHECK(valid(project));
+    SECTION("deck B")
+    {
+        clip.source = 1;
+        CHECK(valid(project));
+    }
+    SECTION("master")
+    {
+        clip.source = 2;
+        CHECK_FALSE(valid(project));
+    }
+    SECTION("over the frame limit")
+    {
+        ++clip.frames;
+        CHECK_FALSE(valid(project));
+    }
+    SECTION("fewer source frames than ticks")
+    {
+        clip.frames = 127;
+        CHECK_FALSE(valid(project));
+        CHECK(clipFrame(clip, 1, project.bpm100) == 0);
+    }
+    SECTION("partial bar")
+    {
+        clip.bars = 1;
+        clip.steps = 4;
+        CHECK_FALSE(valid(project));
+    }
+    SECTION("unsupported number of bars")
+    {
+        clip.bars = std::numeric_limits<int>::max();
+        CHECK_FALSE(valid(project));
+        CHECK(clipFrame(clip, 1, project.bpm100) == 0);
+    }
+    SECTION("unsupported rate")
+    {
+        clip.rate = 96000;
+        CHECK_FALSE(valid(project));
+    }
+}
+
 TEST_CASE("Short samples use their exact step count and frame count")
 {
     for (const auto rate : {44100, 48000})

@@ -24,7 +24,7 @@ Los enlaces llevan al código y a sus pruebas. Para saber qué se ejecutó y en 
 | Hot Cues y loops | Ocho cues y cuatro loops con nombre, además del último. P0 reabrir y cotejar posiciones y solapamientos sin activar un loop. |
 | Rejilla | Pulsos variables y ajuste manual. P0 medir el error en milisegundos y los falsos primeros tiempos frente a [referencias conocidas](../tests/infrastructure/BarGridTests.cpp). |
 | Próxima canción | Tres opciones y desempate por energía. Una pasada por los resultados filtrados. Prueba local con 10.000 registros. |
-| Captura por compases | Inicio manual en A, B o máster. P0 evaluar el siguiente primer tiempo confirmado para evitar recortar a mano. |
+| Captura por compases | Inicio manual en A, B o máster. Rejilla graba desde el siguiente primer tiempo confirmado de A o B y sigue el tempo del deck. |
 | Montaje | Cuatro carriles, escucha y envío a deck o pad. P1 verificar que cambiar la ruta detiene la [escucha](../tests/audio/engine/ClipPreviewTests.cpp) sin filtrarse a REC. |
 | Ondas | Color, memorias y marcas. P0 cotejar el mismo punto a 1 y 32 segundos en las tres vistas, también a doble escala. |
 | Pads y saltos | Beat Jump y Roll. P1 verificar la [posición al soltar](../tests/audio/engine/RollTests.cpp) en ambos decks con acciones simultáneas. |
@@ -47,9 +47,9 @@ Las sugerencias conservan los dos órdenes posibles durante una sola lectura del
 
 En Mac arm64, con 10.000 referencias sintéticas y otras compilaciones en curso, se alternaron 20 consultas por modo tras dos de calentamiento. Con idéntica función de disponibilidad se comprobaron seis archivos por consulta y las tres respuestas en orden. Sin energía la mediana fue de 658 ms y el percentil 95 de 743 ms. Con energía fueron 671 y 737 ms. Son tiempos del catálogo en memoria con disponibilidad simulada. Una unidad externa puede tardar más.
 
-## Próximo paso sin consola
+## Captura en Compases
 
-**Proponer una toma al siguiente «1» en Compases.** Conservar el inicio manual y ofrecer espera opcional en A o B cuando haya un primer tiempo confirmado. El [motor de captura](../src/audio/engine/Capture.cpp) ya admite esperar y recortar dentro de un bloque. Falta convertir la posición del deck al reloj de salida. Con silencio y contadores de muestras, exigir un error máximo de una muestra a 44,1 y 48 kHz en bloques de 128, 256 y 512. Cancelar si cambia la pista, el tempo o la posición durante la espera. Mantener el máster manual. Esta propuesta necesita diseño y aprobación.
+[Rejilla](COMPASES.md#grabar-una-toma) espera el siguiente «1» confirmado de A o B y proyecta ambos límites al reloj de salida. El modo Manual sigue disponible para los decks y el máster. Queda pendiente probar la continuidad con dispositivos físicos.
 
 ## Alcance de la referencia
 

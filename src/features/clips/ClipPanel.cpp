@@ -5,21 +5,34 @@
 #include "ui/WaveDrawing.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace dj::ui
 {
 namespace
 {
 
-auto durationText(int ticks, int bpm100) -> juce::String
-{
-    const auto seconds = static_cast<double>(ticks) * 1500.0 / bpm100;
-    return waveDrawing::secondsText(seconds);
-}
-
 auto captureActive(audio::CaptureState state) -> bool
 {
     return state == audio::CaptureState::waiting || state == audio::CaptureState::recording;
+}
+
+auto tempoCaption(double bpm) -> juce::String
+{
+    return juce::String(bpm, 2).trimCharactersAtEnd("0").trimCharactersAtEnd(".").replaceCharacter(
+               '.', ',') +
+           tr(" BPM");
+}
+
+auto gridCaptureNotice(const app::GridTake &take, double projectBpm, const juce::String &deck)
+    -> juce::String
+{
+    if (take.reason.isNotEmpty())
+        return take.reason;
+    if (std::abs(take.bpm - projectBpm) < .005)
+        return {};
+    return deck + " " + tempoCaption(take.bpm) + tr(" · Proyecto ") + tempoCaption(projectBpm) +
+           tr(". El patrón cambia la velocidad y puede variar el tono.");
 }
 
 } // namespace
@@ -93,10 +106,8 @@ void ClipPanel::refreshProject()
     }
     refreshBank(switched);
     refreshPatterns();
-    const auto bpm = juce::String{static_cast<double>(studio.project().bpm100) / 100.0, 2}
-                         .trimCharactersAtEnd("0")
-                         .trimCharactersAtEnd(".");
-    tempo.setText(bpm.replaceCharacter('.', ',') + tr(" BPM · 4/4"), juce::dontSendNotification);
+    tempo.setText(tempoCaption(studio.project().bpm100 / 100.) + tr(" · 4/4"),
+                  juce::dontSendNotification);
     bankEmpty.setVisible(getNumRows() == 0);
     timeline.updateProject(switched);
     refreshEditor();
@@ -160,48 +171,102 @@ void ClipPanel::refreshCapture()
     using enum audio::CaptureState;
     const auto status = studio.status();
     const auto active = captureActive(status.state);
-    const auto sourceIndexValue = sourceIndex();
-    const auto available = connected && liveSource[static_cast<std::size_t>(sourceIndexValue)];
-    const auto loaded = loadedSource[static_cast<std::size_t>(sourceIndexValue)];
-    const auto armed = studio.marked(sourceIndexValue);
-    const auto editable = studio.ready() && !studio.busy();
+    const auto index = static_cast<std::size_t>(sourceIndex());
+    const auto grid = useGridCapture();
+    const auto deck = index == 0 ? juce::String("A") : juce::String("B");
+    const auto editable = studio.ready() && !studio.busy() && status.state == idle;
+    const auto available = connected && liveSource[index];
+    const auto checkGrid = grid && editable && available;
+    const auto take = checkGrid ? studio.gridTake(sourceIndex(), captureBars()) : app::GridTake{};
+    const auto ready = grid ? checkGrid && take.reason.isEmpty() : studio.marked(sourceIndex());
+    captureNotice =
+        checkGrid ? gridCaptureNotice(take, studio.project().bpm100 / 100., deck) : juce::String{};
     source.setEnabled(editable);
     lengths.setEnabled(editable);
-    mark.setEnabled(editable && available);
-    capture.setEnabled(active || (editable && available && armed));
+    startMode.setEnabled(editable && index < 2);
+    mark.setEnabled(editable && available && !grid);
+    capture.setEnabled(active || (editable && available && ready));
     const auto action = active ? tr("Cancelar captura") : tr("Grabar desde el próximo 1");
     capture.setButtonText(action);
     capture.setTitle(action);
-    captureInfo.setText(status.state == waiting     ? tr("Esperando el primer tiempo")
-                        : status.state == recording ? tr("Grabando")
-                        : !connected                ? tr("Configura la salida")
-                        : !loaded                   ? tr("Carga una pista primero")
-                        : !available                ? tr("Reproduce la fuente elegida")
-                        : armed                     ? tr("Primer tiempo marcado")
-                                                    : tr("Marca el primer tiempo"),
-                        juce::dontSendNotification);
-    auto duration = durationText(captureBars() * clips::kBar, studio.project().bpm100);
+    const auto caption = captureCaption(status.state, ready);
+    captureInfo.setText(caption, juce::dontSendNotification);
+    captureInfo.setTooltip(captureNotice.isEmpty() ? caption : caption + "\n" + captureNotice);
+    if (capturePhase != status.state && active && isShowing())
+        juce::AccessibilityHandler::postAnnouncement(
+            caption, juce::AccessibilityHandler::AnnouncementPriority::medium);
+    capturePhase = status.state;
+    const auto projectSeconds = 1500. * clips::kBar * captureBars() / studio.project().bpm100;
+    auto duration = !grid ? waveDrawing::secondsText(projectSeconds) : juce::String{};
+    if (grid && ready)
+        duration = juce::String(take.seconds, 2).replaceCharacter('.', ',') + tr(" s · ") +
+                   tempoCaption(take.bpm);
+    refreshCaptureTiming(status, duration);
+}
+
+auto ClipPanel::captureCaption(audio::CaptureState phase, bool ready) const -> juce::String
+{
+    using enum audio::CaptureState;
+    const auto index = static_cast<std::size_t>(sourceIndex());
+    const auto grid = useGridCapture();
+    const auto deck = style::deckLetter(static_cast<audio::Deck>(index));
+    if (phase == waiting)
+        return grid ? tr("Esperando el 1 de ") + deck : tr("Esperando el primer tiempo");
+    if (phase == recording)
+        return grid ? tr("Grabando ") + deck : tr("Grabando");
+    if (phase == complete)
+        return tr("Guardando toma…");
+    if (phase == idle && studio.busy())
+        return studioNotice;
+    if (!connected)
+        return tr("Configura la salida");
+    if (!loadedSource[index])
+        return tr("Carga una pista primero");
+    if (!liveSource[index])
+        return grid ? tr("Reproduce ") + deck : tr("Reproduce la fuente elegida");
+    if (grid)
+        return ready ? deck + tr(" · 1 confirmado") : tr("Rejilla no disponible");
+    return ready ? tr("Primer tiempo marcado") : tr("Marca el primer tiempo");
+}
+
+void ClipPanel::refreshCaptureTiming(const audio::CaptureStatus &status,
+                                     const juce::String &estimate)
+{
+    auto duration = estimate;
+    const auto active = captureActive(status.state);
     if (active && status.end > status.start && status.rate > 0)
     {
         const auto samples = std::clamp(status.clock, status.start, status.end) - status.start;
-        const auto fraction =
-            static_cast<double>(samples) / static_cast<double>(status.end - status.start);
+        const auto length = status.end - status.start;
+        const auto fraction = static_cast<double>(samples) / static_cast<double>(length);
         if (fraction != progress)
         {
             progress = fraction;
             progressBar.repaint();
         }
-        if (status.state == waiting && status.start >= status.clock)
+        if (status.state == audio::CaptureState::waiting && status.start >= status.clock)
             duration =
                 tr("En ") + waveDrawing::secondsText(
                                 static_cast<double>(status.start - status.clock) / status.rate);
         else
             duration = waveDrawing::secondsText(static_cast<double>(samples) / status.rate) +
-                       " / " + duration;
+                       " / " + waveDrawing::secondsText(static_cast<double>(length) / status.rate);
     }
+    const auto index = sourceIndex();
+    progressBar.setColour(juce::ProgressBar::foregroundColourId,
+                          index < 2 ? style::deckColour(static_cast<audio::Deck>(index))
+                                    : style::kText);
     next.setText(duration, juce::dontSendNotification);
-    captureInfo.setTooltip(captureInfo.getText());
     progressBar.setVisible(active);
+}
+
+void ClipPanel::captureSelectionChanged()
+{
+    captureNoticeBaseline = studioNotice;
+    localNotice.clear();
+    resized();
+    refreshCapture();
+    refreshNotice();
 }
 
 void ClipPanel::refreshDecks(const app::ViewState &view)
@@ -260,8 +325,15 @@ void ClipPanel::refreshDestinations()
 auto ClipPanel::sourceIndex() const -> int { return std::clamp(source.getSelectedId() - 1, 0, 2); }
 auto ClipPanel::captureBars() const -> int { return std::max(1, lengths.getSelectedId()); }
 
+auto ClipPanel::useGridCapture() const -> bool
+{
+    return sourceIndex() < 2 && startMode.getSelectedId() == kGridCapture;
+}
+
 void ClipPanel::triggerMark()
 {
+    if (useGridCapture() || studio.busy())
+        return;
     refreshCapture();
     if (mark.isEnabled())
         studio.mark(sourceIndex());
@@ -272,8 +344,18 @@ void ClipPanel::triggerMark()
 void ClipPanel::triggerCapture()
 {
     refreshCapture();
-    if (captureActive(studio.status().state))
-        studio.cancel();
+    const auto phase = studio.status().state;
+    if (captureActive(phase))
+        return studio.cancel();
+    if (phase != audio::CaptureState::idle || studio.busy())
+        return;
+    if (useGridCapture())
+    {
+        if (capture.isEnabled())
+            studio.armGrid(sourceIndex(), captureBars());
+        else
+            showNotice(captureNotice.isEmpty() ? captureInfo.getText() : captureNotice);
+    }
     else if (capture.isEnabled())
         studio.arm(sourceIndex(), captureBars());
     else
@@ -301,8 +383,12 @@ void ClipPanel::refreshNotice()
 {
     const auto preview = dragNotice.isNotEmpty();
     const auto local = localNotice.isNotEmpty();
+    const auto showCaptureNotice =
+        captureNotice.isNotEmpty() &&
+        (studioNotice.isEmpty() || studioNotice == captureNoticeBaseline);
     const auto text = preview                     ? dragNotice
                       : local                     ? localNotice
+                      : showCaptureNotice         ? captureNotice
                       : studioNotice.isNotEmpty() ? studioNotice
                                                   : selectionNotice;
     notice.setColour(juce::Label::textColourId,
