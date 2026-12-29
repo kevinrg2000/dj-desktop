@@ -1,6 +1,6 @@
 # Primera mezcla con DJ Desktop
 
-Abre [DJ Desktop para Mac](../build/package/BancosSampler/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás los canales del máster en la cabecera. Si falta espacio, deja el puntero sobre la ruta para consultar el dispositivo, la frecuencia y el tamaño del búfer.
+Abre [DJ Desktop para Mac](../build/package/MemoriasFX/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás los canales del máster en la cabecera. Si falta espacio, deja el puntero sobre la ruta para consultar el dispositivo, la frecuencia y el tamaño del búfer.
 
 Al abrir, la cabina muestra las dos ondas encima de los decks, el mezclador y los efectos en el centro y la biblioteca debajo. Usa **Cabina** para volver a los decks o el botón de ampliación de la biblioteca para ver más filas. Arrastra una fila a un deck en pausa para cargarla. **Compases** abre el montaje y conserva la biblioteca debajo.
 
@@ -216,6 +216,16 @@ Para guardar una muestra que sobreviva a un cambio de canción o un reinicio, us
 **Nivel individual.** Haz clic secundario, Control + clic o Mayús + F10 sobre un pad guardado. Mueve el deslizador o usa las flechas para ajustar por puntos porcentuales. Inicio silencia la muestra y Fin recupera el nivel original. A 0 % la posición sigue avanzando mientras mantengas el pad. Al 50 % la amplitud se reduce a la mitad. Suelta el deslizador o pulsa Intro para guardar. Esc descarta el ajuste de teclado pendiente.
 
 Si un pad aparece como **No disponible**, usa **Reintentar** en su menú. Si una operación de guardado falla, verifica el espacio y el acceso al disco antes de intentarlo otra vez.
+
+### Memorias FX
+
+En la barra de efectos, junto al EQ, abre **Memorias FX** o **Mem. FX** en una ventana estrecha. También puedes hacer clic secundario, Control + clic o Mayús + F10 en el selector de efectos de cualquiera de los decks.
+
+1. Ajusta el efecto, la duración en tiempos y Wet/Dry. Pulsa **Guardar** en una de las cuatro filas. Puedes hacerlo mientras suena el efecto.
+2. Con los efectos de A y B apagados, pulsa **Preparar**. Ambos decks muestran el ajuste y las colas de Echo o Reverb pueden terminar. **Mantén** o **Fijar** lo activa en el deck que elijas.
+3. Para sustituir o borrar una memoria, revisa la confirmación. Esc la cancela. Si una posición se muestra como no disponible, corrige el acceso a su archivo y pulsa **Reintentar**.
+
+Las memorias se guardan en archivos locales separados y se recuperan sin activarse al iniciar. La copia de ajustes y marcas aún no incluye estos cuatro archivos. Con un controlador, acerca el mando de Wet/Dry al nivel recuperado para retomar el control sin saltos.
 
 ## Comprobación física pendiente
 

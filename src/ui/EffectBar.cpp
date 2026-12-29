@@ -77,11 +77,31 @@ void EffectBar::HoldButton::setKeyboardHeld(bool enabled)
         onStateChange();
 }
 
-EffectBar::EffectBar(app::LiveControls &controller) : live(controller)
+auto EffectBar::EffectChoice::keyPressed(const juce::KeyPress &key) -> bool
+{
+    if (isEnabled() && onMemories && key.getKeyCode() == juce::KeyPress::F10Key &&
+        key.getModifiers().isShiftDown())
+    {
+        onMemories();
+        return true;
+    }
+    return FocusedComboBox::keyPressed(key);
+}
+
+void EffectBar::EffectChoice::mouseDown(const juce::MouseEvent &event)
+{
+    if (isEnabled() && event.mods.isPopupMenu() && onMemories)
+        onMemories();
+    else
+        FocusedComboBox::mouseDown(event);
+}
+
+EffectBar::EffectBar(app::LiveControls &controller) : live(controller), memoryPanel(controller)
 {
     setTitle(tr("Efectos y ecualización"));
     setFocusContainerType(FocusContainerType::focusContainer);
     configureEq();
+    configureMemories();
     for (std::size_t i = 0; i < decks.size(); ++i)
         configureDeck(i);
     setDeckColours({});
@@ -90,6 +110,7 @@ EffectBar::EffectBar(app::LiveControls &controller) : live(controller)
 
 EffectBar::~EffectBar()
 {
+    memoryPanel.close();
     for (auto &deck : decks)
     {
         deck.hold.release();
@@ -115,6 +136,37 @@ void EffectBar::configureEq()
     addAndMakeVisible(eq);
 }
 
+void EffectBar::configureMemories()
+{
+    memories.setComponentID("fx-memories");
+    memories.setButtonText(tr("Memorias FX"));
+    style::describeButton(memories, tr("Memorias de efectos compartidas entre A y B"));
+    memories.setTooltip(memories.getTitle());
+    memories.setExplicitFocusOrder(7);
+    memories.onClick = [this] { showMemories(memories); };
+    memoryPanel.pendingChoice = [this] { return hasPendingChoice(); };
+    memoryPanel.onPrepared = [this] { show(); };
+    addAndMakeVisible(memories);
+}
+
+void EffectBar::showMemories(juce::Component &source)
+{
+    if (memoryPanel.isVisible() && &source == &memories)
+        return memoryPanel.close(true);
+    if (isVisible())
+        memoryPanel.showFrom(memories, source);
+}
+
+auto EffectBar::hasPendingChoice() const -> bool
+{
+    return std::ranges::any_of(decks,
+                               [](const auto &deck)
+                               {
+                                   return deck.choice.getSelectedId() != deck.shownEffect ||
+                                          deck.beats.getSelectedId() != deck.shownBeats;
+                               });
+}
+
 void EffectBar::configureDeck(std::size_t i)
 {
     auto &d = decks[i];
@@ -130,7 +182,7 @@ void EffectBar::configureDeck(std::size_t i)
     d.wetLabel.setAccessible(false);
     configureParameters(i, tag, suffix);
     configureSwitches(i, tag, suffix);
-    auto order = i == 0 ? 1 : 7;
+    auto order = i == 0 ? 1 : 8;
     for (auto *control :
          std::array<juce::Component *, 5>{&d.choice, &d.beats, &d.wet, &d.hold, &d.latch})
     {
@@ -147,6 +199,9 @@ void EffectBar::configureParameters(std::size_t i, const juce::String &tag,
     auto &d = decks[i];
     const auto shared = tr(" compartido · Deck ") + tag;
     configureChoice(d.choice, "fx-choice" + suffix, tr("Efecto") + shared);
+    d.choice.setTooltip(d.choice.getTitle() +
+                        tr(" · Clic secundario o Mayús + F10 abre Memorias FX."));
+    d.choice.onMemories = [this, i] { showMemories(decks[i].choice); };
     configureChoice(d.beats, "fx-beats" + suffix, tr("Tiempo del efecto") + shared);
     for (std::size_t index = 0; index < kEffectNames.size(); ++index)
         d.choice.addItem(kEffectNames[index], static_cast<int>(index + 1));
@@ -214,6 +269,8 @@ void EffectBar::show()
     }
     for (std::size_t i = 0; i < decks.size(); ++i)
         showDeck(i);
+    memoryPanel.refresh();
+    memoryPanel.place();
 }
 
 void EffectBar::showDeck(std::size_t i)
@@ -231,8 +288,11 @@ void EffectBar::showDeck(std::size_t i)
 void EffectBar::visibilityChanged()
 {
     if (!isVisible())
+    {
+        memoryPanel.close();
         for (auto &deck : decks)
             deck.hold.release();
+    }
 }
 
 void EffectBar::setDeckColours(app::DeckColours colours)
@@ -282,10 +342,22 @@ void EffectBar::resized()
     auto area = getLocalBounds();
     const auto centre = std::min(centreWidth(), area.getWidth());
     layoutDeck(decks[0], area.removeFromLeft((area.getWidth() - centre) / 2));
-    const auto eqArea = area.removeFromLeft(centre).reduced(6, 3);
-    eq.setBounds(
-        eqArea.withSizeKeepingCentre(std::min(148, eqArea.getWidth()), eqArea.getHeight()));
+    const auto controls = area.removeFromLeft(centre).reduced(6, 3);
+    const auto eqWidth = std::min(148, controls.getWidth());
+    const auto gap = 4;
+    const auto width = std::clamp(controls.getWidth() - eqWidth - gap, 0, 112);
+    auto group = controls.withSizeKeepingCentre(
+        std::min(controls.getWidth(), eqWidth + gap + width), controls.getHeight());
+    eq.setBounds(group.removeFromLeft(eqWidth));
+    group.removeFromLeft(gap);
+    memories.setBounds(group);
+    const auto caption = tr("Memorias FX");
+    const auto height = memories.getHeight();
+    const auto type = style::font(height <= 32 ? 13.F : 14.F, true);
+    const auto textWidth = juce::GlyphArrangement::getStringWidthInt(type, caption);
+    memories.setButtonText(textWidth + 16 <= group.getWidth() ? caption : tr("Mem. FX"));
     layoutDeck(decks[1], area);
+    memoryPanel.place();
 }
 
 void EffectBar::layoutDeck(DeckEffects &d, juce::Rectangle<int> area)

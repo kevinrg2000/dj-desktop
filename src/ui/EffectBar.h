@@ -1,4 +1,5 @@
 #pragma once
+#include "EffectMemoryPanel.h"
 #include "app/DeckLayout.h"
 #include "ui/ConsoleKnob.h"
 
@@ -33,10 +34,19 @@ class EffectBar final : public juce::Component
         bool keyboardHeld{};
     };
 
+    class EffectChoice final : public FocusedComboBox
+    {
+      public:
+        std::function<void()> onMemories;
+        auto keyPressed(const juce::KeyPress &) -> bool override;
+        void mouseDown(const juce::MouseEvent &) override;
+    };
+
     struct DeckEffects
     {
         juce::Label section, wetLabel;
-        FocusedComboBox choice, beats;
+        EffectChoice choice;
+        FocusedComboBox beats;
         ConsoleKnob wet;
         HoldButton hold;
         CabinButton latch;
@@ -44,6 +54,9 @@ class EffectBar final : public juce::Component
         bool holding{};
     };
     void configureEq();
+    void configureMemories();
+    void showMemories(juce::Component &source);
+    auto hasPendingChoice() const -> bool;
     void configureDeck(std::size_t);
     void configureParameters(std::size_t, const juce::String &, const juce::String &);
     void configureSwitches(std::size_t, const juce::String &, const juce::String &);
@@ -54,6 +67,8 @@ class EffectBar final : public juce::Component
     app::LiveControls &live;
     std::array<DeckEffects, 2> decks;
     FocusedComboBox eq;
+    CabinButton memories;
+    EffectMemoryPanel memoryPanel;
     bool shownAdaptive{};
     int mixerWidth{};
 };

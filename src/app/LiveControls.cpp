@@ -89,7 +89,7 @@ void LiveControls::apply(Deck id)
     d.sound.fx = d.held || d.locked || d.paddleUp || d.paddleDown;
     d.sound.bpm =
         d.tempo > 0 ? std::clamp(static_cast<float>(d.effectiveTempo()), 30.F, 300.F) : 120.F;
-    if (!session.performance(id, d.sound))
+    if (!publishSound(id))
     {
         d.sound.loop = false;
         inform(tr("Ajuste rechazado. Revisa el intervalo de la pista."));

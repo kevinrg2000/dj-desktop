@@ -1,4 +1,5 @@
 #include "Session.h"
+#include "EffectMemories.h"
 #include "OutputPreferences.h"
 #include "PlayingReplacement.h"
 #include "SessionText.h"
@@ -18,7 +19,7 @@ using audio::Deck;
 struct Session::Impl
 {
     Impl(std::unique_ptr<juce::AudioIODeviceType> backend, const juce::File &file)
-        : output(engine, std::move(backend)), preferences(file)
+        : output(engine, std::move(backend)), preferences(file), effects(file)
     {
         engine.setAdaptiveEq(preferences.adaptiveEq());
         engine.setCrossfaderCurve(preferences.curve());
@@ -32,6 +33,7 @@ struct Session::Impl
     audio::StereoOutput output;
     std::optional<audio::Deck> capturingGrid;
     OutputPreferences preferences;
+    EffectMemories effects;
     DeckLayout layout{preferences.deckLayout()};
     DeckColours colours{preferences.deckColours()};
     WaveOptions waveOptions{preferences.waveOptions()};
@@ -273,10 +275,13 @@ Session::~Session()
     masterRun.finishAfterDisconnect();
 }
 
+auto Session::effectMemories() noexcept -> EffectMemories & { return impl->effects; }
+
 auto Session::poll() -> ViewState
 {
     impl->output.poll();
     masterRun.poll();
+    impl->effects.poll();
     if (shelf.busy())
     {
         shelf.poll();

@@ -17,7 +17,7 @@ El [estado de las 21 tareas](ESTADO_TRANSICIONES.md) incluye las mejoras de prep
 | Mezcla armónica | Tonalidad, sugerencias y [bloqueo de tono con protección de golpes aislados](#medición-de-key-lock) | Comprobar la calidad percibida y evaluar la transposición |
 | Grabación por compases | [Toma de A/B entre dos primeros tiempos](COMPASES.md#grabar-una-toma), duración original en el Banco y [filtrado al acelerar](#calidad-de-la-toma-al-acelerar) y conservación de tono opcional por toma | Mejorar los ataques muy próximos al estirar |
 | Sampler | [Cuatro bancos de ocho pads por deck y nivel individual](USO.md#bancos-del-sampler). [Envío desde Compases](COMPASES.md#guardar-un-montaje-en-sampler) | Escucha y uso simultáneo con el controlador físico |
-| Efectos | [Tres vistas](USO.md#cambiar-la-vista-de-los-decks) con selección compartida de efecto, duración y Wet/Dry. Activación por deck | [Memorias FX](design/memorias-fx.md), encadenamiento y escucha de Echo y Reverb |
+| Efectos | [Tres vistas](USO.md#cambiar-la-vista-de-los-decks) con selección compartida de efecto, duración y Wet/Dry. Activación por deck y [cuatro memorias FX compartidas](USO.md#memorias-fx) | Encadenamiento y escucha de Echo y Reverb |
 | Crossfader | [Lineal, Potencia constante y Corte](USO.md#curva-del-crossfader), además de cortes por pads | Probar con la consola física |
 | Cola e historial | [A continuación](BIBLIOTECA.md#la-cola-a-continuación) y [registro opcional tras diez segundos en máster](BIBLIOTECA.md#historial-de-sesión) | Verificar con dos salidas físicas |
 | Automix | Pendiente | Transición manualmente interrumpible y sin arranque involuntario |

@@ -79,6 +79,7 @@ struct ReplacementReceipt
     juce::String error;
 };
 
+class EffectMemories;
 class Session final
 {
   public:
@@ -87,6 +88,7 @@ class Session final
     ~Session();
     Session(const Session &) = delete;
     auto operator=(const Session &) -> Session & = delete;
+    auto effectMemories() noexcept -> EffectMemories &;
     auto pads() noexcept -> PadShelf & { return shelf; }
     auto recording() noexcept -> recording::MasterRun & { return masterRun; }
     [[nodiscard]] auto poll() -> ViewState;

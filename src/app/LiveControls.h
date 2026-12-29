@@ -1,4 +1,5 @@
 #pragma once
+#include "app/EffectMemories.h"
 #include "app/Session.h"
 #include "app/WheelMotion.h"
 #include "domain/BeatGrid.h"
@@ -154,6 +155,10 @@ class LiveControls final
     void releaseRolls();
     auto sampler() -> PadShelf & { return session.pads(); }
     void chooseBank(audio::Deck, unsigned bank);
+    auto memories() -> EffectMemories & { return session.effectMemories(); }
+    [[nodiscard]] auto currentEffect() const -> EffectMemory;
+    [[nodiscard]] auto effectBlocker() const -> juce::String;
+    auto prepareEffect(unsigned slot) -> bool;
     void triggerRoll(audio::Deck, unsigned slot);
     void inform(const juce::String &message);
     auto setTargetBpm(audio::Deck, std::uint64_t generation, int bpm100) -> bool;
@@ -207,6 +212,8 @@ class LiveControls final
     void updateTempoBend(Deck id, double now, bool validRoute);
     void startReverse(Deck id);
     void releaseReverse(Deck id);
+    std::array<std::optional<EffectMemory>, audio::kDeckCount> tailSettings;
+    auto publishSound(Deck) -> bool;
     void releasePads(Deck id);
     void updateSamples(Deck);
     void stopHeldRolls(Deck id);

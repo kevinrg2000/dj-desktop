@@ -1,6 +1,6 @@
 # Memorias de efectos
 
-Propuesta para aprobación de Kevin. El [benchmark](../BENCHMARK.md) identifica las memorias como una mejora de la [barra de efectos](../../src/ui/EffectBar.cpp). La cabina comparte el efecto, el tiempo y Wet/Dry entre A y B. Cuatro memorias locales permiten recuperar esa combinación y decidir después dónde hacerla sonar.
+Diseño aprobado por Kevin. El [benchmark](../BENCHMARK.md) identifica las memorias como una mejora de la [barra de efectos](../../src/ui/EffectBar.cpp). La cabina comparte el efecto, el tiempo y Wet/Dry entre A y B. Cuatro memorias locales permiten recuperar esa combinación y decidir después dónde hacerla sonar.
 
 ## Acceso desde la cabina
 
@@ -60,4 +60,4 @@ Tab recorre FX A, EQ, Memorias FX y FX B. En el panel enfocar la primera acción
 
 Comparar antes y después en los tres tamaños a escala 1× y Retina 2×. Verificar los extremos del deslizador, la separación mínima de 8 puntos antes de Mantén, las seis opciones de efecto y la navegación del EQ. Ensayar guardado, reemplazo, cancelación, borrado, persistencia al reabrir, activación simultánea en ambos decks y recuperación tras error. El alcance conserva un único efecto compartido y activación independiente por deck.
 
-Diseño en modo Operate con las guías locales de Impeccable 4.13.20. El lanzador no está disponible en el proyecto. Esta propuesta queda pendiente de aprobación, comprobación en JUCE y auditoría de sonido.
+Diseño en modo Operate con las guías locales de Impeccable 4.13.20. El lanzador no está disponible en el proyecto. Consulta las pruebas realizadas en [CHECKPOINT](../../CHECKPOINT.md).

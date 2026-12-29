@@ -139,7 +139,7 @@ if(DJ_BUILD_DESKTOP AND (NOT DJ_ENABLE_COVERAGE OR APPLE)
     set(DJ_APP_HEADERS src/app/DeckLayout.h src/ui/TempoText.h src/app/GridStudio.h src/features/grid/GridPanel.h
         src/app/MasterStudio.h src/features/recording/MasterPanel.h
         src/app/SessionText.h src/app/ClipJobs.h src/app/ClipStudio.h
-        src/features/clips/StudioSamplerTargets.h src/features/clips/StudioForms.h src/features/clips/ClipForm.h src/features/clips/ClipTimeline.h src/features/clips/ClipPanel.h src/app/PadShelf.h src/app/Library.h src/app/LiveControls.h src/app/WheelMotion.h
+        src/features/clips/StudioSamplerTargets.h src/features/clips/StudioForms.h src/features/clips/ClipForm.h src/features/clips/ClipTimeline.h src/features/clips/ClipPanel.h src/app/EffectMemories.h src/ui/EffectMemoryPanel.h src/app/PadShelf.h src/app/Library.h src/app/LiveControls.h src/app/WheelMotion.h
         src/features/library/BrowserTable.h src/features/library/BrowserDialog.h src/features/library/BrowserSources.h src/ui/DeckPads.h src/ui/EffectBar.h src/ui/ConsoleKnob.h
         src/ui/WaveDisplay.h src/ui/WaveOverview.h src/features/midi/MixtrackLights.h src/ui/WaveDrawing.h src/features/library/FolderAnalysis.h src/features/library/FolderScan.h src/features/library/TrackBrowser.h src/features/midi/MidiBindings.h
         src/features/midi/MixtrackInput.h src/ui/MidiPanel.h src/app/PlayingReplacement.h src/app/Session.h src/app/OutputPreferences.h src/app/Text.h src/audio/devices/CallbackTiming.h src/audio/devices/StereoOutput.h src/audio/devices/HeadphoneOutput.h
