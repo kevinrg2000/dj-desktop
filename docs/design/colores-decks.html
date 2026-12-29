@@ -1,0 +1,603 @@
+<!doctype html>
+<!--
+Propuesta local · Operate · basada en vistas-decks.html y CabinetStyle.h.
+Abrir sin red. #colores abre la muestra. #basica, #pads y #completa cambian la vista.
+Las ondas y los datos son ejemplos estáticos. Solo se simula interacción de presentación.
+Guías Impeccable aplicadas a la propuesta web. Sin auditoría automática ni certificación JUCE.
+
+Traslado a JUCE tras aprobación visual humana
+• Cabin::layoutHeader conserva el centro de los pulsos, la traza si caben 175 pt
+  y la ruta completa en la ayuda accesible. Un botón de menú de 108 pt (100 pt
+  en compacto) incluye la vista actual y abre opciones por teclado. EffectBar
+  conserva EQ y los FX. Mantener foco, atajos, estado de pads y gestos MIDI.
+• Resolver los dos acentos por deck en el hilo de interfaz. Al aceptar, invalidar
+  ondas y miniaturas en caché, actualizar los componentes y repintar sin recargar
+  audio. Mantener las letras, el verde del loop, el amarillo del foco y las alertas.
+  Las marcas globales y la traza del máster conservan su color original.
+• Selección temporal en el diálogo, con grupos de opciones accesibles por deck,
+  anuncio del intercambio, retorno del foco al selector y descarte con Escape.
+  Guardar identificadores válidos de preferencias locales solo al aplicar. Si no
+  se pueden guardar, retener la selección y ofrecer reintento. Sin preferencias
+  válidas, usar azul y naranja. Esta maqueta guarda solo en memoria.
+• Vacío, cargando, error y salida desconectada conservan el selector y las letras
+  aunque falte la onda. Mostrar el estado real en la línea de datos o la ruta.
+  Verificar a 960×660, 1280×800 y 1920×1080, en unidades lógicas a 1× y 2×.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>DJ Desktop · Vistas y colores de los decks</title>
+<style>
+:root{--well:#101214;--deck:#181b1e;--panel:#202428;--rule:#373c41;--rail:#6c777e;--text:#f3f5f6;--dim:#b1bbc3;--blue:#76D6FF;--orange:#FFAE70;--violet:#CEACFF;--pink:#FF9CCB;--lime:#C1E972;--a:var(--blue);--b:var(--orange);--focus:#fff4a6;--loop:#73edb4;--red:#ff938e;--ink:var(--text);font:600 13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--text);background:var(--well)}
+*{box-sizing:border-box;min-width:0;min-height:0}
+body{margin:0}
+::selection{background:var(--focus);color:var(--well)}
+main{display:grid;grid-template-rows:var(--header) var(--waves) var(--body) var(--fx) minmax(156px,1fr) var(--footer);min-width:960px;min-height:660px;height:100vh;overflow:hidden}
+button,input,select,.key{font:inherit;color:inherit}
+button,select,.key{display:flex;justify-content:center;align-items:center;border:1px solid var(--rail);background:var(--panel);border-radius:4px;padding:0 6px;white-space:nowrap}
+button,select,input{cursor:pointer}
+button:hover,select:hover{border-color:var(--text);background:#30373e}
+:focus-visible{outline:2px solid var(--focus);outline-offset:1px;z-index:3}
+select{height:100%;padding-left:6px;padding-right:2px;font-weight:600}
+button:active,button[aria-pressed=true],.key.chosen{background:var(--ink);border-color:var(--ink);color:var(--well)}
+.row{display:flex;align-items:center;gap:6px}
+.a{--ink:var(--a)}.b{--ink:var(--b)}
+.num{font-family:Menlo,Consolas,monospace;letter-spacing:-.03em}
+.aux{color:var(--dim);font-size:12px}
+.flex{flex:1}
+canvas{display:block;width:100%;height:100%}
+header{display:grid;align-items:center;padding:0 var(--side);--start:390px;--end:489px;--gap:7px;--view:108px;--tall:32px;grid-template-columns:var(--start) 1fr var(--end);white-space:nowrap}
+.brand{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:750;flex:1}
+.tabs,.actions{display:flex;align-items:center;height:100%}
+.tab{display:grid;place-items:center;background:var(--deck);height:90%;width:27%;font-size:14px;border-bottom:3px solid transparent}
+.tab:last-child{width:31%}
+.tab.active{background:var(--rule);border-bottom-color:var(--blue)}
+.actions{gap:var(--gap);padding-left:var(--gap)}
+.actions>.key,#viewButton{height:var(--tall)}
+.output{width:74px}.zoom{width:106px}.midi{width:56px;color:var(--blue)}.record{flex:1;color:var(--red)}
+.centerTrace{display:grid;align-items:center;height:100%;grid-template-columns:calc(var(--mid) - 42px) 84px 1fr}
+.trace{width:100%;max-width:320px;justify-self:end;padding:0 10px;height:72%}
+#master{background:var(--deck);border-radius:4px}
+.route{padding:0 6px;display:flex;flex-wrap:wrap;justify-content:center;column-gap:8px;line-height:15px}
+.lights{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.lights i{border-radius:2px;background:var(--rule);height:6px}
+.lights i:nth-child(2){background:var(--a)}.lights i:nth-child(6){background:var(--b)}
+.ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#waves{display:grid;grid-template-rows:1fr 1fr;border-bottom:1px solid var(--rule)}
+.wave{display:grid;grid-template-columns:11.5% 1fr 10%;align-items:center;padding:2px 9px;gap:7px;color:var(--ink)}
+.wave+.wave{border-top:1px solid var(--rule)}
+.wave .num{font-size:15px}
+.wave .key{justify-self:end;width:92%;height:26px;background:var(--well);font-size:12px}
+.wave small{display:block;color:var(--dim);font-size:12px;margin-top:3px}
+.columns{display:grid;grid-template-columns:var(--left) var(--mx) 1fr}
+.deck{background:var(--deck);display:grid;grid-template-rows:var(--title) 10% 1fr;padding:0 var(--pad) var(--pad);overflow:hidden;container-type:inline-size}
+.track{display:flex;align-items:center;gap:9px}
+.track strong{font-size:17px;display:block;font-weight:750}
+.track .badge{font-size:21px;font-weight:800;width:34px;height:34px;background:var(--ink);border-radius:4px;display:grid;place-items:center;color:var(--well)}
+.track .bpm{color:var(--ink);font-size:24px;text-align:right;font-weight:750;line-height:1}
+.track .bpm small{font-size:10px;display:block;color:var(--dim);margin-top:3px}
+.track .key{color:var(--ink);width:64px;height:32px}
+.track .aux{margin-top:2px;display:block}
+.deck canvas.overview{background:var(--panel);border-radius:3px}
+.console{margin-top:var(--topgap);display:flex;gap:6px;font-size:13px}
+.deck.b .console{flex-direction:row-reverse}
+.console .key,.console button{padding:0 2px;background:#282d32}
+.console button[aria-pressed=true]{background:var(--ink);color:var(--well)}
+.pitch{width:clamp(60px,16.666%,84px);display:flex;flex-direction:column;align-items:stretch;text-align:center;gap:3px}
+.pitch>.key,.pitch>.pair{height:var(--small)}
+.micro,.subhead{font-size:10px;font-weight:700;color:var(--dim)}
+.pitch .num{font-size:11px;color:var(--ink);font-weight:bold}
+.pitch canvas{flex:1}
+.pair,.transport,.loops,.padtools{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.wheel{flex:1;display:grid;grid-template-rows:var(--small) 1fr calc(var(--small) + 4px);row-gap:4px}
+.disc{display:grid;grid-template: minmax(0,1fr) / minmax(0,1fr);place-items:center;overflow:hidden}
+.transport{grid-template-columns:31fr 36fr 33fr;font-weight:750}
+.transport .go{border-color:var(--ink);background:color-mix(in srgb,var(--ink) 18%,var(--well));color:var(--ink);font-size:16px}
+.controls{width:clamp(136px,40%,300px);display:flex;flex-direction:column;gap:4px;border-left:1px solid var(--rule);padding-left:5px}
+.b .controls{border-left:0;border-right:1px solid var(--rule);padding-right:5px;padding-left:0}
+.subhead{display:flex;align-items:center;gap:5px}
+.subhead i{flex:1;height:1px;background:var(--rule)}
+.subhead .key{font-size:11px;color:var(--text);padding:1px 7px}
+.loops{grid-template-columns:1fr 2.8fr 1fr;height:var(--short);flex-shrink:0}
+.loops button:nth-child(2)[aria-pressed=true]{--ink:var(--loop)}
+.padtools{grid-template-columns:2fr 1fr;height:var(--short)}
+.padtools select{color:var(--ink)}
+.padgrid{display:grid;flex:1;grid-template-columns:repeat(4,1fr);grid-template-rows:1fr 1fr;gap:4px}
+.padgrid button{font-weight:750;font-size:15px}
+.console .padgrid button[data-full]{font-size:clamp(10px,2.7cqw,16px)!important;padding:0;letter-spacing:-.03em}
+.padgrid button.saved{background:color-mix(in srgb,var(--ink) 14%,var(--panel));color:var(--ink);border-color:var(--ink)}
+.padgrid button:active,.padgrid button[data-held=true]{background:var(--ink);color:var(--well)}
+.subhead span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#desk[data-view=basica] .advanced,#desk[data-view=basica] .padtools,#desk[data-view=basica] .padgrid,#desk[data-view=basica] .padtitle,#desk[data-view=pads] .extra{display:none}
+#desk[data-view=basica] .controls{width:clamp(102px,28%,180px);justify-content:center;gap:6px}
+#desk[data-view=basica] .loops{grid-template-columns:1fr 1fr;grid-template-rows:1.15fr 1fr;height:45%;gap:6px}
+#desk[data-view=basica] .loops button:nth-child(2){order:-1;grid-column:span 2;font-size:16px}
+#desk[data-view=basica] .wheel{grid-template-rows:1fr 20%}
+#desk[data-view=basica] .pitch{width:15%}
+#desk[data-view=pads] .pitch{width:13%}
+#desk[data-view=pads] .controls{width:53%}
+#desk[data-view=pads] .padtitle{margin-top:0}
+#desk[data-view=pads] .padgrid{gap:5px}
+#desk[data-view=pads] .padgrid button{font-size:clamp(14px,3.8cqw,22px)}
+#desk[data-view=pads] .wheel{grid-template-rows:var(--small) 1fr calc(var(--small) + 4px)}
+#desk[data-view=pads] .loops,#desk[data-view=pads] .padtools{height:var(--small)}
+.padtitle{margin-top:3px}
+#mix{background:var(--well)}
+#strips{border-block:1px solid var(--rule);background:var(--panel)}
+.fx{padding:3px 8px;display:flex;gap:5px;align-items:stretch;font-size:12px}
+.fx .fxlabel{font-size:12px;font-weight:800;align-self:center;color:var(--ink);white-space:nowrap}
+.fx select{width:20%;color:var(--text)}
+.fx select.time{width:19%}
+.fx button{width:16%;padding:0 3px;color:var(--ink)}
+.fx button[aria-pressed=true]{color:var(--well)}
+.fx label{display:flex;flex-direction:column;gap:0;align-items:stretch;justify-content:center;margin-inline:4px;flex:1;white-space:nowrap;font-size:10px;text-align:center}
+.fx input{accent-color:var(--text);width:100%;margin:0;height:15px}
+.fx.live{box-shadow:inset 0 -3px var(--ink);background:color-mix(in srgb,var(--ink) 8%,var(--panel))}
+#eq{display:flex;justify-content:center;padding:3px 0;border-inline:1px solid var(--rule)}
+#eq select{width:70%;max-width:210px}
+#viewSelector{position:relative;width:var(--view)}
+#viewButton{justify-content:space-between;width:100%;padding:0 10px}
+#viewButton[aria-expanded=true]{border-color:var(--text);background:var(--rule)}
+#viewMenu{position:absolute;top:calc(100% + 5px);right:0;z-index:10;background:var(--panel);border-radius:5px;width:206px;padding:5px;box-shadow:0 8px 24px #0009}
+#viewMenu button{width:100%;height:35px;justify-content:flex-start;padding:0 10px 0 31px;position:relative;border:none}
+#viewMenu [aria-checked=true]::before,.swatch input:checked+span::after{content:"";position:absolute;width:10px;height:5px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(-45deg);left:11px;top:13px}
+#viewMenu button:focus-visible{outline-offset:-2px;background:var(--rule)}
+#viewMenu hr{margin:5px;border:none;border-top:1px solid var(--rail)}
+#viewMenu .duo{position:absolute;left:10px;width:6px;height:14px;background:var(--a);box-shadow:7px 0 var(--b)}
+dialog{background:var(--deck);color:var(--text);border:1px solid var(--rail);border-radius:7px;width:min(510px,96vw);padding:22px;max-height:95vh;overflow:auto}
+dialog::backdrop{background:#06090caa}
+h1{font-size:21px;margin:0 0 16px;line-height:1.25}
+.samples{background:var(--well);padding:5px 12px;border-radius:4px}
+.sample{height:52px;gap:12px;color:var(--ink)}
+.sample+.sample{border-top:1px solid var(--rule)}
+.sample strong{background:var(--ink);color:var(--well);font-size:19px;width:30px;height:30px;display:grid;place-items:center;border-radius:3px}
+.sample canvas{height:36px}
+.sample .num{font-size:15px}
+fieldset{margin:16px 0 0;padding:0;border:0}
+legend{padding:0;margin-bottom:8px;font-size:14px}
+.palette{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.swatch{display:grid;grid-template-rows:34px auto;text-align:center;position:relative;cursor:pointer;gap:5px}
+.swatch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.swatch span{pointer-events:none;position:relative;display:grid;place-items:center;background:var(--tone);border:2px solid var(--deck);border-radius:5px;color:var(--well)}
+.swatch:hover span{border-color:var(--rail)}
+.swatch input:checked+span{outline:1px solid var(--text)}
+.swatch input:checked+span::after{left:calc(50% - 7px);top:8px;width:13px;height:7px;border-width:0 0 3px 3px}
+.swatch input:focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}
+#explain{margin:14px 0 18px;font-weight:500;line-height:1.5;color:var(--dim)}
+.dialogActions{display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--rule);padding-top:16px}
+.dialogActions button{height:34px;padding:0 16px}
+#reset{margin-right:auto}
+#apply{background:var(--text);color:var(--well);border-color:var(--text)}
+#apply:hover{background:var(--dim)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#library{display:grid;grid-template-columns:clamp(165px,17%,310px) 1fr;grid-template-rows:40px 1fr;overflow:hidden}
+#library nav,#library .toolbar{background:var(--deck)}
+#library nav strong{font-size:16px}
+#library .toolbar{display:flex;align-items:center;gap:5px;padding:4px 8px}
+#library .toolbar .key{height:100%;padding:0 12px;font-size:12px}
+#library .search{width:29%;justify-content:flex-start;color:var(--dim)}
+#library .folder{display:flex;justify-content:space-between;align-items:center;padding:0 8px;margin:0 6px;height:30px;font-size:12px}
+#library .folder.on{background:#33424e;border-radius:4px}
+#library nav{border-right:1px solid var(--rule)}
+#library table{table-layout:fixed;border-collapse:collapse;width:100%;font-size:12px}
+#library td,#library th{text-align:left;padding:0 8px;height:29px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid var(--rule)}
+#library th{height:25px;color:var(--dim);background:var(--panel);border-right:1px solid var(--rule)}
+#library td:nth-child(3){font-family:Menlo,monospace}
+#library tr.now{background:#304552}
+#library .list{overflow:hidden}
+footer{display:flex;align-items:center;padding:0 var(--side);font-size:12px;color:var(--dim);border-top:1px solid var(--rule);gap:7px}
+footer strong{color:var(--text)}
+@container(max-width:420px){
+ .track{gap:5px}.track .badge{width:28px;height:28px;font-size:18px}.track .key{width:54px;height:28px}
+ .track strong{font-size:15px}.track .bpm{font-size:19px}.track .aux{font-size:10px}
+ .console{gap:4px;font-size:11px}.padtools select{font-size:11px;padding:0 1px}
+ .padgrid button{font-size:11px;padding:0}.transport{gap:3px;font-size:11px}
+ .subhead .key{padding:1px 3px}.padtools select{font-size:10.5px}
+ #desk[data-view=basica] .loops button:nth-child(2){font-size:14px}
+}
+@container(min-width:620px){
+ .track strong{font-size:21px}.track .bpm{font-size:29px}.track .badge{width:40px;height:40px}
+ .track .key{width:78px;height:32px}.track .aux{font-size:13px}
+ .console{font-size:15px;gap:9px}.padgrid button{font-size:17px}
+}
+@media(max-width:1279px){
+ header{--start:345px;--end:439px;--gap:5px}
+ .trace{display:none}
+ .centerTrace{grid-template-columns:calc(var(--mid) - 42px) 84px 1fr;grid-template-rows:1fr 1fr}
+ .lights{grid-column:2;align-self:end;gap:3px}
+ .route{grid-row:2;grid-column:1/-1;align-self:start;padding:1px 0 0;white-space:nowrap;flex-wrap:nowrap;justify-self:start;width:136px;margin-left:clamp(0px,calc(var(--mid) - 68px),100% - 136px)}
+ .output{width:68px}.zoom{width:94px}.midi{width:44px}
+ .actions>.key{padding:0 3px;font-size:12px}
+ .brand{font-size:16px}
+}
+@media(max-width:1119px){
+ header{--start:332px;--end:424px;--view:100px;--tall:28px;font-size:12px}
+ .tab{font-size:13px}
+ .wave .num{font-size:12px}.wave .key{font-size:11px}
+ .fx{gap:3px;padding:3px 5px;font-size:11px}.fx label{font-size:9px;margin-inline:2px}.fx select{padding:0 2px}
+ .fx .fxlabel{font-size:10px}.fx button{padding:0 1px}.fx select.time{width:18%}
+ #library{grid-template-rows:34px 1fr}#library .folder{height:26px}#library .toolbar .key{padding:0 6px}
+ #library td,#library th{height:24px}footer{font-size:11px}
+}
+@media(min-width:1600px){.fx{font-size:14px;gap:8px;padding:5px 14px}.fx label{font-size:12px}.fx .fxlabel{font-size:14px}#library .folder{height:34px}#library td{height:34px}#library table{font-size:13px}}
+</style>
+</head>
+<body>
+<main id="desk" data-view="completa">
+<header>
+ <div class="tabs">
+  <span class="brand"><svg width="28" height="24" viewBox="0 0 28 24" aria-hidden="true"><path stroke="var(--blue)" stroke-width="3" d="M2 8v8M8 3v17M14 6v11"/><path stroke="var(--orange)" stroke-width="3" d="M20 1v22M26 7v9"/></svg>DJ Desktop</span>
+  <span class="tab active">Cabina</span><span class="tab">Compases</span>
+ </div>
+ <div class="centerTrace">
+  <div class="trace row"><span class="aux">Máster</span><canvas id="master" class="flex"></canvas></div>
+  <div class="lights" role="img" aria-label="Pulsos de A y B"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <span class="aux route" title="Máster 1–2 · PFL 3–4 · 48 kHz · 256 fr"><span>Máster 1–2</span><span>PFL 3–4</span></span>
+ </div>
+ <div class="actions">
+  <span class="key output">Salida</span>
+  <div id="viewSelector">
+   <button id="viewButton" aria-haspopup="menu" aria-controls="viewMenu" aria-expanded="false" title="Vista y colores de los decks">
+    <span id="currentView">Completa</span><svg aria-hidden="true" width="10" height="6" viewBox="0 0 10 6"><path fill="currentColor" d="M0 0h10L5 6Z"/></svg>
+   </button>
+   <div id="viewMenu" role="menu" aria-label="Vista de los dos decks" hidden>
+    <button role="menuitemradio" aria-checked="false" tabindex="-1" data-mode="basica">Básica</button>
+    <button role="menuitemradio" aria-checked="false" tabindex="-1" data-mode="pads">Pads + FX</button>
+    <button role="menuitemradio" aria-checked="true" tabindex="-1" data-mode="completa">Completa</button>
+    <hr role="separator">
+    <button role="menuitem" tabindex="-1" id="openColours" aria-haspopup="dialog"><span class="duo"></span>Colores de A y B…</button>
+   </div>
+  </div>
+  <span class="key zoom" title="Zoom de las ondas">8 s · 100 %　▾</span><span class="key midi">MIDI</span><span class="key record">●　Grabación</span>
+ </div>
+</header>
+<section id="waves" aria-label="Ondas de ejemplo"></section>
+<section class="columns" id="mainDecks" aria-label="Cabina">
+ <section id="A" class="deck a" aria-label="Deck A"></section>
+ <canvas id="mix" aria-label="Mezclador central sin cambios"></canvas>
+ <section id="B" class="deck b" aria-label="Deck B"></section>
+</section>
+<section class="columns" id="strips">
+ <div id="fxA" class="fx a"></div>
+ <div id="eq">
+  <select aria-label="Ecualización global"><option>EQ Clásico</option><option>EQ Adaptativo</option></select>
+ </div>
+ <div id="fxB" class="fx b"></div>
+</section>
+<section id="library" aria-label="Biblioteca de ejemplo">
+ <div class="toolbar"><strong>Biblioteca　·　24</strong></div>
+ <div class="toolbar"><span class="key search">Buscar título, artista o álbum</span><span class="key">Filtros</span><span class="key">Acciones…</span><span class="key">Última sesión…</span><i class="flex"></i><span class="key chosen a">Cargar A</span><span class="key chosen b">Cargar B</span></div>
+ <nav><div class="folder on">Todas <span>24</span></div><div class="folder">Favoritas <span>6</span></div><div class="folder">A continuación <span>3</span></div><div class="folder">Por revisar <span>1</span></div><div class="folder aux">Listas</div><div class="folder">Apertura <span>12</span></div></nav>
+ <div class="list"><table><thead><tr><th style="width:29%">Título</th><th style="width:23%">Artista</th><th>BPM　▴</th><th>Tono</th><th>Gan. dB</th><th>Duración</th><th>Formato</th></tr></thead><tbody></tbody></table></div>
+</section>
+<footer><strong>Maqueta sin audio</strong><span id="hint" aria-live="polite" class="flex ellipsis"></span><span>Para cambiar los colores, abre el menú de vista junto a Salida.</span></footer>
+</main>
+<dialog id="colours" aria-labelledby="colourTitle" aria-describedby="explain">
+ <h1 id="colourTitle">Colores de A y B</h1>
+ <div class="samples" aria-label="Muestra de los colores">
+  <div class="sample row a"><strong>A</strong><canvas class="flex" data-sample="A"></canvas><span class="num">01:12.3</span></div>
+  <div class="sample row b"><strong>B</strong><canvas class="flex" data-sample="B"></canvas><span class="num">00:16.1</span></div>
+ </div>
+ <fieldset><legend>Deck A</legend><div class="palette" id="tonesA"></div></fieldset>
+ <fieldset><legend>Deck B</legend><div class="palette" id="tonesB"></div></fieldset>
+ <p id="explain">Si eliges el color del otro deck, los colores se intercambian.</p>
+ <span class="sr" id="announcement" role="status"></span>
+ <div class="dialogActions">
+  <button id="reset" title="Azul para A y naranja para B">Restablecer</button>
+  <button id="cancel">Cancelar</button><button id="apply">Aplicar</button>
+ </div>
+</dialog>
+<script>
+"use strict";
+const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)];
+const tracks=[["Luz de tarde","Bruma","119,00","Fa","−3,1","03:38","WAV"],["Marea suave","Salina","120,00","Do m","−4,7","04:36","MP3"],["Vía nocturna","Río Claro","121,50","Sol m","−2,4","05:20","WAV"],["Línea de costa","Umbral","122,00","Sol m","−5,5","04:18","M4A"],["Cielo de papel","Bruma","122,50","Re m","−5,2","04:02","WAV"],["Último tren","Umbral","123,00","Do m","−1,7","03:34","M4A"],["Cobre","Pliegue","124,00","La m","−4,1","03:49","MP3"],["Primer vuelo","Cenit","126,00","Do","−3,4","04:42","WAV"],["Niebla","Ondina","127,50","Re","−2,1","03:01","WAV"]];
+$("tbody").innerHTML=tracks.map((row,i)=>'<tr class="'+(i===2?'now':'')+'">'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('');
+const modes={"Hot Cue":["1","2","3","4","5","6","7","8"],"Auto Loop":["1","2","4","8","1/8","1/4","1/2","16"],"Cuts":["0%","33%","67%","100%","10%","25%","50%","75%"],"Sampler":["1","2","3","4","5","6","7","8"],"Beat Jump":["−1","−2","−4","−8","+1","+2","+4","+8"],"Roll":["1/32","1/16","1/8","1/4","1/2","1","2","4"]};
+const options=(list,active)=>list.map(x=>'<option'+(x===active?' selected':'')+'>'+x+'</option>').join('');
+const info=s=>$('#hint').textContent=s;
+const key=(text,cl='')=>'<span class="key '+cl+'">'+text+'</span>';
+const shared={effect:"Echo",time:"1 beat",wet:40};
+const state={A:{bank:"Hot Cue",loop:false,beats:4},B:{bank:"Roll",loop:true,beats:4}};
+const palette={blue:'Azul',orange:'Naranja',violet:'Violeta',pink:'Rosa',lime:'Lima'};
+const tone=id=>getComputedStyle(document.documentElement).getPropertyValue('--'+id).trim();
+const defaults={A:'blue',B:'orange'};
+let selected={...defaults},draft={...defaults};
+const ink={A:tone(selected.A),B:tone(selected.B)};
+const lengths=["1/32","1/16","1/8","1/4","1/2","1","2","4","8","16","32"];
+for(const side of ['A','B']){
+ const a=side==='A', data=tracks[a?1:3],d=state[side], deck=$('#'+side);
+ $('#waves').insertAdjacentHTML('beforeend','<div class="wave '+side.toLowerCase()+'"><div class="num">'+side+'　'+(a?'01:12.3':'00:16.1')+'<small>'+(a?'−03:23.7':'−04:01.9')+'</small></div><canvas data-wave="'+side+'"></canvas>'+key("Rejilla "+side)+'</div>');
+ deck.innerHTML='<div class="track"><span class="badge">'+side+'</span><div class="flex ellipsis"><strong class="ellipsis">'+data[0]+'</strong><span class="aux ellipsis">'+data[3]+' · Auto '+data[4]+' dB · '+data[6]+' · 48 kHz</span></div><span class="bpm">'+(a?'120.00':'122.00')+'<small>BPM</small></span>'+key("Cargar")+'</div><canvas class="overview" data-side="'+side+'"></canvas>'+
+ '<div class="console"><div class="pitch"><span class="micro">Tempo</span><span class="num">0,00 %</span><canvas data-pitch="'+side+'"></canvas>'+key('±8 %')+'<div class="pair advanced">'+key('−')+key('+')+'</div>'+key("Tap","extra advanced")+key("Key","extra advanced")+'</div>'+
+ '<div class="wheel"><div class="pair advanced">'+key("Scratch")+key("Inicio")+'</div><div class="disc"><canvas data-wheel="'+side+'"></canvas></div><div class="transport">'+key("CUE")+key(a?"Ⅱ":"▶","go")+key("SYNC")+'</div></div>'+
+ '<div class="controls"><div class="subhead"><span class="loopname">Loop</span><i></i></div><div class="loops"><button aria-label="Reducir loop '+side+'">½</button><button aria-label="Activar loop '+side+'"></button><button aria-label="Ampliar loop '+side+'">×2</button></div><div class="subhead padtitle"><span>Pads</span><i></i>'+key("Atajos")+'</div><div class="padtools"><select aria-label="Modo de pads '+side+'">'+options(Object.keys(modes),d.bank)+'</select>'+key("Shift")+'</div><div class="padgrid"></div></div></div>';
+ const loop=[...deck.querySelectorAll('.loops button')]; d.beats=7;
+ const updateLoop=()=>{const value=lengths[d.beats];loop[1].textContent=value+(value==='1'?' beat':' beats');loop[1].setAttribute('aria-pressed',d.loop);const tag=deck.querySelector('.loopname');tag.textContent=d.loop?'Loop activo':'Loop';tag.style.color=d.loop?'var(--loop)':'';drawWaves()};
+ loop.forEach((button,index)=>button.onclick=()=>{if(index===1)d.loop=!d.loop;else d.beats=Math.min(lengths.length-1,Math.max(0,d.beats+index-1));updateLoop()});
+ d.syncLoop=updateLoop;
+ const selector=deck.querySelector('.padtools select');
+ function paintPads(){
+  d.bank=selector.value;
+  deck.querySelector('.padgrid').innerHTML=modes[d.bank].map((text,i)=>'<button class="'+(d.bank==='Hot Cue'&&i<3?'saved':'')+'" aria-label="'+side+' · '+d.bank+' · '+text+'">'+text+'</button>').join('');
+  for(const p of deck.querySelectorAll('.padgrid button')){
+   p.toggleAttribute('data-full',p.textContent==='100%');
+   p.onclick=()=>{if(d.bank==='Auto Loop'){d.loop=true;d.beats=lengths.indexOf(p.textContent);updateLoop()}if(d.bank==='Hot Cue')p.classList.add('saved')};
+   const status=deck.querySelector('.padtitle span');
+   hold(p,on=>{p.dataset.held=on;status.textContent=on?d.bank+' · '+p.textContent:'Pads'});
+  }
+ }
+ selector.onchange=paintPads;paintPads();
+ const fx=$('#fx'+side);
+ fx.innerHTML='<span class="fxlabel">FX '+side+'</span><select data-share="effect" aria-label="Efecto compartido desde '+side+'">'+options(['HPF','LPF','Flanger','Echo','Reverb','Phaser'],shared.effect)+'</select><select class="time" data-share="time" aria-label="Tiempo compartido desde '+side+'">'+options(['1/16','1/8','1/4','1/2','1 beat','2 beats','4 beats','8 beats'],shared.time)+'</select><label>Wet/Dry<input type="range" min="0" max="100" value="40" data-share="wet" aria-label="Wet/Dry compartido desde '+side+'"></label><button class="hold" aria-pressed="false">Mantén</button><button class="lock" aria-pressed="false">Fijar '+side+'</button>';
+ const latch=fx.querySelector('.lock'),moment=fx.querySelector('.hold');
+ const update=()=>{fx.classList.toggle('live',d.locked||d.holding);latch.setAttribute('aria-pressed',!!d.locked);moment.setAttribute('aria-pressed',!!d.holding)};
+ latch.onclick=()=>{d.locked=!d.locked;update();info("FX "+side+(d.locked?" fijado":" liberado"))};
+ hold(moment,active=>{d.holding=active;update()});
+}
+function hold(element,change){
+ let down=false;
+ const update=next=>{if(next===down)return;down=next;change(next)};
+ element.addEventListener("pointerdown",e=>{if(e.button===0){element.setPointerCapture(e.pointerId);update(true)}});
+ element.addEventListener("keydown",e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();if(!e.repeat){update(true);if(element.onclick)element.click()}}});
+ element.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')update(false)});
+ for(const ev of ['pointerup','pointercancel','lostpointercapture','blur'])element.addEventListener(ev,()=>update(false));
+ element.addEventListener("cancelhold",()=>update(false));
+}
+window.addEventListener("blur",()=>all(".hold,.padgrid button").forEach(p=>p.dispatchEvent(new Event("cancelhold"))));
+for(const node of all("[data-share]"))node.title="El efecto, el tiempo y Wet/Dry se comparten entre A y B.";
+all("[data-share]").forEach(el=>el.oninput=()=>{
+ const field=el.dataset.share;
+ shared[field]=el.value;
+ all('[data-share="'+field+'"]').forEach(other=>other.value=el.value);
+ info([shared.effect,shared.time,"Wet/Dry "+shared.wet+" %"].join(" · "));
+});
+const eq=$('#eq select');
+eq.onchange=()=>{eq.title=eq.value;info(eq.title)};
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const half=Math.PI, circle=half*2;
+function draw(node,paint){
+ const w=node.clientWidth,h=node.clientHeight,r=window.devicePixelRatio||1;
+ if(!w||!h)return;
+ node.width=Math.round(w*r);node.height=Math.round(h*r);
+ const g=node.getContext('2d');g.scale(r,r);
+ const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
+ const label=(s,x,y,size,color='#b1bbc3',font='-apple-system, system-ui')=>{
+  g.fillStyle=color;g.textAlign='center';g.textBaseline='middle';
+  g.font='650 '+size+'px '+font;g.fillText(s,x,y);
+ };
+ const arc=(x,y,r,c,t=1,start=0,end=circle)=>{
+  g.beginPath();g.arc(x,y,r,start,end);g.lineWidth=t;g.strokeStyle=c;g.stroke();
+ };
+ paint({w,h,g,rect,label,arc});
+}
+function drawMixer({w,h,g,rect,label,arc}){
+ const line='#373c41',dark='#101214',white='#f3f5f6',mid='#6c777e';
+ const head=clamp(Math.floor(h*.17),44,72),cross=clamp(Math.floor(h*.13),35,58);
+ const ph=clamp(Math.floor(h*.1),26,39),pw=w-16,bt=h-cross-ph;
+ const gap=(bt-head-5)/5,eqw=Math.floor(pw*.24),sz=clamp(Math.floor(h/30),10,13);
+ rect(0,0,w,h,dark);rect(0,0,1,h,line);rect(w-1,0,1,h,line);
+ const knob=(x,y,r,v=0)=>{
+  g.beginPath();g.arc(x,y,r-1,0,circle);g.fillStyle='#202428';g.fill();
+  arc(x,y,r,line,2.4,.75*half,2.25*half);
+  if(v!==0)arc(x,y,r,white,2.4,.75*half,half*(.75+1.5*v));
+  g.save();g.translate(x,y);g.rotate(half*(1.5*v-.75));rect(-1,-r,2,r,white);g.restore();
+ };
+ for(const [i,title] of ['Cue mix','Máster','Cue vol'].entries()){
+  const x=8+pw*(i+.5)/3;
+  knob(x,(head-sz)/2,Math.min((head-sz)/2-4,22),[0,1,.5][i]);
+  label(title,x,head-sz*.7,sz);
+ }
+ rect(8,head,pw,1,line);
+ const center=pw-eqw*2,fw=Math.floor(center*.31);
+ for(const side of ['A','B']){
+  const a=side==='A',x=a?8+eqw/2:w-8-eqw/2,fx=a?8+eqw+fw/2:w-8-eqw-fw/2;
+  for(const [i,title] of ['Gain','High','Mid','Low','Filtro'].entries()){
+   const y=head+3+gap*i;
+   knob(x,y+(gap-sz)/2,clamp((gap-sz-6)/2,7,14),.5);
+   label(title,x,y+gap-sz*.6,sz);
+  }
+  label(side,fx,head+11,sz+2,ink[side]);
+  const top=head+21,foot=bt-25,position=a?.84:.52,y=foot-position*(foot-top);
+  rect(fx-2,top,4,foot-top,mid);rect(fx-2,y,4,foot-y,ink[side]);
+  const tw=Math.min(19,fw*.44);
+  rect(fx-tw,y-9,tw*2,18,'#869198');rect(fx-tw+1,y-8,tw*2-2,16,'#202428');
+  rect(fx-tw+2,y-1,tw*2-4,2,ink[side]);
+  label(Math.round(position*100)+' %',fx,bt-11,sz,ink[side],'Menlo, monospace');
+  const px=a?10:w/2+3,bw=pw/2-5;
+  rect(px,bt+1,bw,ph-3,a?mid:ink[side]);rect(px+1,bt+2,bw-2,ph-5,a?'#202428':ink[side]);
+  label('PFL '+side,px+bw/2,bt+ph/2,sz+2,a?white:dark);
+ }
+ const mw=(center-2*fw-6)/4,n=Math.floor((bt-head-38)/5);
+ for(let i=0;i<4;i++)for(let j=0;j<n;j++){
+  const value=[.72,.64,.56,.42][i],color=[ink.A,white,white,ink.B][i];
+  rect(w/2+(i-2)*mw,bt-24-j*5,mw-2,4,j/n<value?color:line);
+ }
+ const cy=h-cross/2;
+ rect(8,h-cross,pw,1,line);label('A',18,cy,sz+2,ink.A);label('B',w-18,cy,sz+2,ink.B);
+ rect(34,cy-2,w-68,4,mid);rect(w/2-11,cy-cross*.37,22,cross*.74,white);
+ rect(w/2-.8,cy-cross*.28,1.6,cross*.56,dark);
+}
+function drawWheel({w,h,g,arc,label,rect},side){
+ const x=w/2,y=h/2,r=Math.min(x,y)-2,a=side==='A',accent=ink[side];
+ const scale=clamp(r/88,.65,1.45);
+ g.beginPath();g.arc(x,y,r,0,circle);g.fillStyle='#101214';g.fill();
+ arc(x,y,r,'#6c777e',1.5);
+ for(let i=0;i<120;i++){
+  g.save();g.translate(x,y);g.rotate(circle*i/120);
+  rect(-.7,-r+3,1.4,(i%10?3:7)*scale,i%10?'#6c777e':'#f3f5f6');g.restore();
+ }
+ for(let i=0;i<8;i++)arc(x,y,r*(.58+i*.035),'#373c41',1);
+ arc(x,y,r*.85,accent,3.5*scale,-half/2,-half/2+circle*(a?72.3/276:16.1/258));
+ g.save();g.translate(x,y);g.rotate(a?1.2:3.5);rect(-1.6,-r*.82,3.2,r*.2,accent);g.restore();
+ const font='Menlo, monospace';
+ label(a?'SONANDO':'EN PAUSA',x,y-r*.28,Math.max(9,11*scale),accent);
+ label(a?'01:12.3':'00:16.1',x,y,Math.min(r*.4,22*scale),'#f3f5f6',font);
+ label(a?'−03:23.7':'−04:01.9',x,y+r*.27,Math.min(r*.26,14*scale),'#b1bbc3',font);
+}
+function drawPitch({w,h,rect},side){
+ for(let i=0;i<17;i++){const span=i%4===0?16:10;rect(w/2-span,3+(h-6)*i/16,2*span,1,'#435059')}
+ rect(w/2-3,0,6,h,'#101214');rect(w/2-16,h/2-6,32,12,'#6c777e');
+ rect(w/2-15,h/2-5,30,10,'#373c41');rect(w/2-15,h/2-1,30,2,ink[side]);
+}
+function drawWaves(){
+ const toneBlue=tone('blue');
+ for(const el of all('#master,[data-wave],.overview')){
+  const side=el.dataset.wave||el.dataset.side||'A',a=side==='A',master=el.id==='master',mini=!!el.dataset.side;
+  draw(el,({w,h,g,label,rect})=>{
+   const d=state[side],height=h-(master||mini?0:15),t=a?72.3:16.1,total=a?276:258;
+   const beat=w*(60/(a?120:122))/(mini?total:8),x0=w*(mini?t/total:.5),s=mini?4:1;
+   for(let x=0;x<w;x++){
+    const u=(x-x0)/beat+(a?0.3:.8),phase=u-Math.floor(u),p=x/w;
+    const texture=Math.abs(Math.sin(32.41*x+2.8)*Math.cos(22.76*x));
+    const body=mini?(.55+.17*Math.sin(32*p)+.13*Math.sin(70*p+.2)+texture*.15)*Math.min(1,p*24,(1-p)*22):
+     .14+.48*Math.exp(-phase*6)+.2*Math.exp(-Math.abs(phase-.51)*20)+.15*Math.sin(2*u)**2+.2*texture;
+    const v=Math.max(1,body*height*.45);
+    rect(x,height/2-v,1,2*v,master?toneBlue:ink[side]);
+   }
+   if(master)return;
+   if(mini)rect(0,0,x0,height,'#1012146b');
+   const first=x0-(a?.3:.8)*beat;
+   for(let i=-Math.ceil(first/beat/s);i<(w-first)/beat/s;i++){
+    const x=Math.round(first+i*beat*s),bar=(i*s)%4===0;
+    rect(x,0,bar&&!mini?2:1,height,bar?(mini?'#fff4a648':'#fff4a6cf'):ink[side]+'77');
+    if(!mini)rect(x-1,height,bar?4:3,bar?5:3,bar?'#fff4a6':ink[side]);
+   }
+   if(!mini)for(let i=Math.ceil(t-4);i<=t+4;i++){
+    label(String(Math.floor(i/60)).padStart(2,'0')+':'+String(i%60).padStart(2,'0'),x0+(i-t)*w/8,h-5,10,'#99a7af','Menlo, monospace');
+   }
+   if(d.loop){
+    const len=Math.max(4,beat*Math.pow(2,d.beats-5)),start=x0-len*.31;
+    rect(start,0,len,height,'#73edb433');rect(start,0,len,2,'#73edb4');
+    rect(start,0,2,height,'#73edb4');rect(start+len-2,0,2,height,'#73edb4');
+   }
+   if(mini){g.strokeStyle='#f3f5f6aa';g.strokeRect(x0-4*w/total,.5,w*8/total,h-1)}
+   rect(x0-2,0,4,height,'#101214');rect(x0-1,0,2,height,'#f3f5f6');
+   if(!mini){g.fillStyle='#f3f5f6';g.beginPath();g.moveTo(x0-6,0);g.lineTo(x0+6,0);g.lineTo(x0,7);g.fill()}
+  });
+ }
+}
+function resize(){
+ const desk=$('#desk'),w=desk.clientWidth,h=desk.clientHeight;
+ const scale=(size,low,mid,high)=>(a,b,c)=>Math.floor(size<mid?a+(b-a)*clamp((size-low)/(mid-low),0,1):b+(c-b)*clamp((size-mid)/(high-mid),0,1));
+ const H=scale(h,660,800,1080),W=scale(w,960,1280,1920),mx=W(232,294,380);
+ const left=Math.floor((w-mx)/2),body=H(274,320,424),title=Math.floor(body*.17)+1;
+ const pad=clamp(Math.floor((left-364)/32)+8,8,18),topgap=clamp(Math.floor(body/40),6,10);
+ const available=body-title-pad-body*.1-topgap;
+ const vars={mx,left,body,pad,topgap,title,header:H(39,46,54),waves:H(104,128,173),fx:H(35,40,48),footer:H(23,25,25),side:W(8,12,18),small:clamp(Math.floor(available/9),24,33),short:clamp(Math.floor(available/6),24,42)};
+ for(const [name,value] of Object.entries(vars))desk.style.setProperty('--'+name,value+'px');
+ const start=parseFloat(getComputedStyle($('header')).getPropertyValue('--start'));
+ desk.style.setProperty('--mid',(w/2-vars.side-start)+'px');
+ if($('#colours').open)paintSamples();
+ draw($('#mix'),drawMixer);
+ for(const node of all('[data-wheel]'))draw(node,p=>drawWheel(p,node.dataset.wheel));
+ for(const node of all('[data-pitch]'))draw(node,p=>drawPitch(p,node.dataset.pitch));
+ drawWaves();
+}
+function changeView(mode){
+ const descriptions={basica:"Plato grande, tempo, transporte, loop y FX.",pads:"Ocho pads ampliados y acceso rápido a loop y FX.",completa:"Todos los controles del deck, ocho pads y FX."};
+ if(!Object.hasOwn(descriptions,mode))mode='completa';
+ $('#desk').dataset.view=mode;
+ for(const b of all('[data-mode]')){
+  const active=b.dataset.mode===mode;
+  b.setAttribute('aria-checked',active);
+  if(active){
+   $('#currentView').textContent=b.textContent;
+   $('#viewButton').setAttribute('aria-label','Vista de los decks, '+b.textContent);
+  }
+ }
+ info(descriptions[mode]);resize();
+}
+const trigger=$('#viewButton'),menu=$('#viewMenu'),items=all('#viewMenu button'),dialog=$('#colours');
+function showMenu(item){
+ menu.hidden=false;
+ trigger.setAttribute('aria-expanded','true');
+ (item||menu.querySelector('[aria-checked=true]')).focus();
+}
+function hideMenu(restore=true){
+ menu.hidden=true;
+ trigger.setAttribute('aria-expanded','false');
+ if(restore)trigger.focus();
+}
+trigger.onclick=()=>menu.hidden?showMenu():hideMenu();
+trigger.onkeydown=e=>{
+ if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+  e.preventDefault();showMenu(e.key==='ArrowDown'?items[0]:items.at(-1));
+ }
+};
+menu.onkeydown=e=>{
+ const i=items.indexOf(document.activeElement);
+ const next={ArrowDown:(i+1)%items.length,ArrowUp:(i+items.length-1)%items.length,Home:0,End:items.length-1};
+ if(e.key==='Escape'||e.key==='Tab'){
+  hideMenu();
+  if(e.key==='Escape')e.preventDefault();
+ } else if(Object.hasOwn(next,e.key)){
+  e.preventDefault();items[next[e.key]].focus();
+ }
+};
+document.addEventListener('pointerdown',e=>{
+ if(!menu.hidden&&!$('#viewSelector').contains(e.target))hideMenu(false);
+});
+for(const item of all('[data-mode]'))item.onclick=()=>{hideMenu();changeView(item.dataset.mode)};
+function paintSamples(){
+ for(const el of all('[data-sample]')){
+  const side=el.dataset.sample;
+  const colour=tone(draft[side]);
+  draw(el,({w,h,rect})=>{
+   for(let x=0;x<w;x+=2){
+    const phase=((x+(side==='A'?9:35))%56)/56;
+    const v=h*(.08+.29*Math.exp(-phase*5)+.13*Math.abs(Math.cos(x*22)*Math.sin(x*.15)));
+    rect(x,h/2-v,2,2*v,colour);
+   }
+   rect(w/2-2,0,4,h,'#101214');rect(w/2-1,0,2,h,'#f3f5f6');
+  });
+ }
+}
+function preview(){
+ for(const side of ['A','B']){
+  dialog.style.setProperty('--'+side.toLowerCase(),tone(draft[side]));
+  $('#tones'+side+' input[value="'+draft[side]+'"]').checked=true;
+ }
+ $('#announcement').textContent='A, '+palette[draft.A]+'. B, '+palette[draft.B]+'.';
+ paintSamples();
+}
+for(const side of ['A','B']){
+ const group=$('#tones'+side);
+ group.innerHTML=Object.entries(palette).map(([id,name])=>
+  '<label class="swatch" style="--tone:var(--'+id+')"><input type="radio" name="deck'+side+'" value="'+id+'"><span></span>'+name+'</label>').join('');
+ group.onchange=e=>{
+  const other=side==='A'?'B':'A',colour=e.target.value;
+  if(draft[other]===colour)draft[other]=draft[side];
+  draft[side]=colour;
+  preview();
+ };
+}
+function openColours(){
+ hideMenu();
+ draft={...selected};
+ dialog.showModal();
+ preview();
+ $('#tonesA input:checked').focus();
+}
+$('#openColours').onclick=openColours;
+$('#reset').onclick=()=>{draft={...defaults};preview()};
+$('#cancel').onclick=()=>dialog.close();
+dialog.onclose=()=>trigger.focus();
+$('#apply').onclick=()=>{
+ selected={...draft};
+ for(const side of ['A','B']){
+  ink[side]=tone(selected[side]);
+  $('#desk').style.setProperty('--'+side.toLowerCase(),ink[side]);
+ }
+ dialog.close();
+ resize();
+ info('Colores aplicados. A, '+palette[selected.A]+'. B, '+palette[selected.B]+'.');
+};
+window.addEventListener('resize',resize);
+state.A.syncLoop();state.B.syncLoop();
+changeView(location.hash.slice(1));
+if(location.hash==='#colores')openColours();
+</script>
+</body>
+</html>
