@@ -74,6 +74,8 @@ void LiveControls::touch(Deck id, bool down, std::optional<double> midiTime)
     auto &contact = midiTime ? d.midiContact : d.uiContact;
     if (contact == down)
         return;
+    if (down)
+        stopFollowing();
     contact = down;
     if ((d.uiContact || d.midiContact) == d.touch)
         return;
@@ -171,6 +173,8 @@ void LiveControls::jog(Deck id, float delta, std::optional<double> receivedMs)
     if (t.state == audio::State::empty)
         return;
     const auto now = receivedMs.value_or(wheelClock());
+    if (delta != 0.F)
+        stopFollowing();
     delta = std::clamp(delta, -64.F, 64.F);
     d.jogAngle = std::fmod(d.jogAngle + delta * 0.04, juce::MathConstants<double>::twoPi);
     if (d.vinylHeld && !validTouch(id))
@@ -215,6 +219,8 @@ void LiveControls::bendTempo(Deck id, bool faster, bool down)
     auto &held = d.bendButtons[faster ? 1U : 0U];
     if (std::exchange(held, down) == down)
         return;
+    if (down)
+        stopFollowing();
     if (!down)
     {
         if (!faster && d.reverseHeld)

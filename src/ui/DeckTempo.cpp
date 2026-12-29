@@ -16,18 +16,23 @@ void showTempo(juce::Label &value, juce::Label &unit, const juce::String &bpm,
                const app::DeckControls *sync, audio::Deck deck)
 {
     const auto phase = sync && sync->phaseSynced;
+    const auto following = sync && sync->following;
+    const auto correcting = following && sync->correcting;
     const auto ratio = sync ? sync->syncRatio : 1.0;
-    const auto full = !sync ? tr("BPM") : phase ? tr("BPM · Fase") : tr("Solo BPM");
-    auto caption = full;
+    const auto full = !sync        ? tr("BPM")
+                      : correcting ? tr("Ajustando")
+                      : phase      ? (following ? tr("Fase") : tr("BPM · Fase"))
+                                   : tr("Solo BPM");
+    const auto compact = correcting ? tr("Ajuste") : phase ? tr("Fase") : tr("BPM");
+    const auto multiplier = ratio < 1.0 ? tr(" ÷2") : ratio > 1.0 ? tr(" ×2") : juce::String{};
+    auto caption = full + multiplier;
+    const auto available = unit.getWidth() - unit.getBorderSize().getLeftAndRight();
+    const auto required = juce::GlyphArrangement::getStringWidthInt(unit.getFont(), caption);
+    if (required > available || (ratio != 1.0 && unit.getWidth() <= 63))
+        caption = compact + multiplier;
     auto description = bpm + " " + full;
     if (ratio != 1.0)
     {
-        const auto multiplier = ratio < 1.0 ? tr(" ÷2") : tr(" ×2");
-        caption += multiplier;
-        const auto available = unit.getWidth() - unit.getBorderSize().getLeftAndRight();
-        if (unit.getWidth() <= 63 ||
-            juce::GlyphArrangement::getStringWidthInt(unit.getFont(), caption) > available)
-            caption = (phase ? tr("Fase") : tr("BPM")) + multiplier;
         const auto reference = deck == audio::Deck::a ? audio::Deck::b : audio::Deck::a;
         description +=
             (ratio < 1.0 ? tr(" · Mitad del tempo del deck") : tr(" · Doble del tempo del deck")) +
@@ -83,7 +88,8 @@ void DeckView::updateTempo(bool connected)
         closeTempoEditor(false);
     tempo.setWantsKeyboardFocus(tempoEditable);
     const auto bpm = available ? juce::String(effective, 2) : tr("—");
-    showTempo(tempo, tempoUnit, bpm, hasTrack && performance.sync ? &performance : nullptr, deck);
+    const auto synced = hasTrack && (performance.sync || performance.following);
+    showTempo(tempo, tempoUnit, bpm, synced ? &performance : nullptr, deck);
     if (tempoEditable)
         tempo.setTooltip(tempo.getTooltip() + tr(" · F2 o doble clic para editar"));
 }

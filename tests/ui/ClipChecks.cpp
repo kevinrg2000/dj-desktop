@@ -1,7 +1,10 @@
+#include "BrowserMenuFixture.h"
 #include "SilentCabin.h"
+#include "app/ClipJobs.h"
 #include "app/ClipStudio.h"
 #include "app/LiveControls.h"
 #include "features/clips/ClipPanel.h"
+#include "infrastructure/ClipStore.h"
 #include "ui/Cabin.h"
 #include <cmath>
 namespace
@@ -1137,6 +1140,134 @@ void checkBankSelection(Setup &s, const juce::File &file)
           "bank operations preserve the hidden pattern");
 }
 
+auto seedPitchTest(const std::filesystem::path &path) -> std::filesystem::path
+{
+    clips::ClipStore store(path);
+    constexpr int kRate = 48000;
+    clips::Project project{"pitch-ui", "Tono", 12000, {}, {}};
+    project.clips = {{"manual", "Manual", 0, 1, kRate, 96000},
+                     {"grid", "Rejilla", 0, 1, kRate, 92160, 0, true},
+                     {"short", "Corta", 0, 1, kRate, 16000, 0, true}};
+    std::filesystem::path gridFile;
+    for (const auto &clip : project.clips)
+    {
+        auto file = store.write(
+            clip.id, {kRate, std::vector<float>(clip.frames), std::vector<float>(clip.frames)});
+        if (clip.id == "grid")
+            gridFile = std::move(file);
+    }
+    store.save(project);
+    return gridFile;
+}
+
+void checkPitchAvailability(Setup &s, ui::ClipPanel &panel, juce::ListBox &bank)
+{
+    auto &pitch = button(panel, "clips-preserve-pitch");
+    bank.deselectAllRows();
+    check(!pitch.isEnabled(), "pitch disabled for empty bank selection");
+    bank.selectRow(0);
+    check(!pitch.isEnabled(), "pitch disabled for manual takes");
+    bankPick(bank, 0, 1);
+    check(!pitch.isEnabled(), "pitch disabled for multiple takes");
+    bank.selectRow(2);
+    pitch.onClick();
+    panel.update(s.tick());
+    check(!pitch.getToggleState() && !s.studio.busy() &&
+              s.studio.notice().contains(juce::String::fromUTF8("esta duración")),
+          "unsupported stretch length reports its error without changing the take");
+}
+
+void checkPitchSave(Setup &s, ui::ClipPanel &panel, const std::filesystem::path &path)
+{
+    auto &pitch = button(panel, "clips-preserve-pitch");
+    check(pitch.isEnabled() && !pitch.getToggleState(), "eligible takes begin unchecked");
+    auto db = library::sql::open(path / "clips.sqlite3");
+    library::sql::execute(db.get(), "CREATE TRIGGER pitch_block BEFORE DELETE ON recordings "
+                                    "BEGIN SELECT RAISE(ABORT, 'fixture'); END");
+    pitch.onClick();
+    panel.update(s.settle());
+    check(!pitch.getToggleState() && !s.studio.project().clips[1].preservePitch,
+          "failed persistence keeps the previous value");
+    library::sql::execute(db.get(), "DROP TRIGGER pitch_block");
+
+#if JUCE_MAC
+    check(
+        static_cast<juce::Component &>(pitch).keyPressed(juce::KeyPress{juce::KeyPress::spaceKey}),
+        "Space activates the native pitch control");
+    flushMenuChoice();
+#else
+    pitch.onClick();
+#endif
+    check(s.studio.savingPitch() && !pitch.getToggleState() &&
+              s.studio.notice() == juce::String::fromUTF8("Guardando ajuste de tono…"),
+          "the requested pitch value is unpublished during the save");
+    const auto version = s.studio.version();
+    pitch.onClick();
+    check(s.studio.version() == version, "a second click cannot submit during the same save");
+    panel.update(s.settle());
+    check(pitch.getToggleState() && s.studio.project().clips[1].preservePitch,
+          "the verified commit marks the checkbox");
+}
+
+void checkPitchHistory(Setup &s, ui::ClipPanel &panel, juce::ListBox &bank)
+{
+    auto &studio = s.studio;
+    auto &pitch = button(panel, "clips-preserve-pitch");
+    studio.undo();
+    panel.update(s.settle());
+    check(studio.project().parts.empty() && bank.getSelectedRow() == 1 && pitch.getToggleState(),
+          "undoing placement keeps the tone preference and selected take");
+    studio.redo();
+    panel.update(s.settle());
+    studio.redo();
+    panel.update(s.settle());
+    check(studio.project().clips.size() == 2 && studio.project().parts.size() == 1 &&
+              studio.project().parts.front().clip == 0 && bank.getSelectedRow() == 0 &&
+              pitch.getToggleState(),
+          "redoing bank removal remaps selection without reverting the tone preference");
+}
+
+void checkPreservePitch(const std::filesystem::path &path)
+{
+    const auto gridFile = seedPitchTest(path);
+    {
+        Setup s(path);
+        ui::ClipPanel panel(s.studio, s.session);
+        panel.setSize(960, 430);
+        auto *bank = dynamic_cast<juce::ListBox *>(panel.findChildWithID("clips-bank"));
+        check(bank != nullptr, "Bank list with native pitch control");
+        checkPitchAvailability(s, panel, *bank);
+        bank->selectRow(1);
+        check(s.studio.place({1, 0, 0, 0, 16}), "place the eligible take on the grid");
+        panel.update(s.settle());
+        check(s.studio.removeClips(std::array{0}), "remove the manual take before the selection");
+        panel.update(s.settle());
+        check(bank->getSelectedRow() == 0, "selected take follows bank renumbering");
+        s.studio.undo();
+        panel.update(s.settle());
+        check(bank->getSelectedRow() == 1, "undo keeps the selected take by ID");
+        checkPitchSave(s, panel, path);
+        checkPitchHistory(s, panel, *bank);
+    }
+    Setup reopened(path);
+    auto &studio = reopened.studio;
+    check(studio.project().clips.front().preservePitch, "tone preference survives reopening");
+    app::ClipRequest request{app::ClipJob::audition, studio.project(), {}};
+    request.bankIndex = 0;
+    const auto audition = app::clipTask(path, std::move(request));
+    check(audition.error.isEmpty() && audition.rendered.track &&
+              audition.rendered.track->left.size() == 92160,
+          "Bank PFL uses the original duration after saving the preference");
+    check(std::filesystem::remove(gridFile), "remove only the synthetic grid fixture");
+    ui::ClipPanel panel(studio, reopened.session);
+    auto &pitch = button(panel, "clips-preserve-pitch");
+    pitch.onClick();
+    panel.update(reopened.settle());
+    check(!pitch.isEnabled() && pitch.getToggleState() &&
+              pitch.getDescription() == "Toma no disponible",
+          "a take lost before saving keeps its previous mark and becomes unavailable");
+}
+
 void panel(Setup &s, const std::filesystem::path &db)
 {
     const auto folder = screens();
@@ -1171,6 +1302,10 @@ void panel(Setup &s, const std::filesystem::path &db)
         cabin.setSize(width, height);
         check(timeline->getHeight() >= 137 && button(*timeline, "clips-lane-4").getHeight() >= 24,
               "four lanes visible at cabin size");
+        const auto &pitch = button(*editor, "clips-preserve-pitch");
+        check(pitch.getHeight() >= 26 && pitch.getY() >= bank->getBottom() &&
+                  pitch.getBottom() + 4 <= button(*editor, "clips-audition").getY(),
+              "Bank pitch checkbox fits above PFL at cabin size");
         capture(cabin, folder, "compases-" + juce::String(width));
     }
     toggle.onClick();
@@ -1186,6 +1321,7 @@ void checkClips()
     checkCaptureCompletion(base / "CaptureCompletion", silence.file);
     checkInterruptedCapture(base / "InterruptedCapture", silence.file);
     checkRecreatedStudio(base / "Recreated", silence.file);
+    checkPreservePitch(base / "PreservePitch");
     std::cout << "PASS: Compases capture completion, cancellation, names and teardown" << std::endl;
     {
         Setup s(path);

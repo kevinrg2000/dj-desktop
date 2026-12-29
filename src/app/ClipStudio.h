@@ -62,6 +62,9 @@ class ClipStudio final
     auto place(clips::Part, int replace = -1) -> bool;
     auto cut(int index, int from, int to) -> bool;
     auto removeClips(std::span<const int> bank, bool includeUsed = false) -> bool;
+    auto setPreservePitch(int bankIndex, bool enabled) -> bool;
+    [[nodiscard]] auto savingPitch() const -> bool;
+    [[nodiscard]] auto lastCaptureVersion() const -> std::uint64_t;
     void undo();
     void redo();
     auto edit(clips::Project) -> bool;

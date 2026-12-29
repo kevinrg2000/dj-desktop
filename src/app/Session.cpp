@@ -194,6 +194,16 @@ auto Session::rememberOutput(const audio::OutputSettings &choice) -> juce::Strin
     return impl->preferences.save(impl->output, choice);
 }
 
+auto Session::startFollow(Deck id, const std::optional<audio::PhaseGrid> &grid) -> std::uint64_t
+{
+    return impl->engine.startFollow(id, grid);
+}
+void Session::refreshFollow(std::uint64_t ticket, const std::optional<audio::PhaseGrid> &grid)
+{
+    impl->engine.refreshFollow(ticket, grid);
+}
+void Session::cancelFollow() { impl->engine.cancelFollow(); }
+
 void Session::cancelPhase() { impl->engine.cancelPhase(); }
 
 auto Session::syncPhase(Deck id, const audio::PhaseGrid &grid) -> std::uint64_t

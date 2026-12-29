@@ -161,6 +161,56 @@ void bandColumn(juce::Graphics &graphics, juce::Colour ink, int x, float top, fl
     }
 }
 
+namespace
+{
+auto softHeight(float amplitude, float reference, float limit) noexcept -> float
+{
+    constexpr double kReferenceHeight = .68;
+    const auto scaled = kReferenceHeight * (static_cast<double>(amplitude) / reference);
+    const auto excess = std::max(0., scaled - kReferenceHeight);
+    const auto headroom = limit - kReferenceHeight;
+    return static_cast<float>(std::min(scaled, kReferenceHeight) +
+                              headroom * (excess / (headroom + excess)));
+}
+
+struct Column
+{
+    int x{}, channel{};
+    float low{}, high{}, origin{}, halfHeight{};
+    std::size_t begin{}, end{};
+};
+
+void automaticColumn(juce::Graphics &graphics, const wave::Waveform &waveform, juce::Colour ink,
+                     const Column &column, bool coloured)
+{
+    const auto positive = std::max(0.F, column.high);
+    const auto negative = -std::min(0.F, column.low);
+    const auto amplitude = std::max(positive, negative);
+    if (!(amplitude > 0.F))
+        return;
+
+    const auto reference = waveform.displayReference();
+    constexpr float kPeakLimit = .94F, kBodyLimit = .84F;
+    const auto height = [&](float value, float limit)
+    { return column.halfHeight * softHeight(value, reference, limit); };
+    graphics.setColour(ink.withAlpha(.28F));
+    graphics.drawVerticalLine(column.x, column.origin - height(positive, kPeakLimit),
+                              column.origin + height(negative, kPeakLimit));
+
+    const auto rms = std::min(amplitude, waveform.rms(column.begin, column.end, column.channel));
+    const auto radius = height(rms, kBodyLimit);
+    const auto top = column.origin - radius, bottom = column.origin + radius;
+    if (coloured)
+    {
+        const auto fractions = waveform.bands(column.begin, column.end, column.channel);
+        if (std::ranges::any_of(fractions, [](float fraction) { return fraction > 0.F; }))
+            return bandColumn(graphics, ink, column.x, top, bottom, column.origin, fractions);
+    }
+    graphics.setColour(ink);
+    graphics.drawVerticalLine(column.x, top, bottom);
+}
+} // namespace
+
 void peaks(juce::Graphics &graphics, const wave::Waveform &waveform, juce::Rectangle<float> area,
            Window view, bool mono, std::optional<juce::Colour> detailInk)
 {
@@ -181,6 +231,10 @@ void peaks(juce::Graphics &graphics, const wave::Waveform &waveform, juce::Recta
                        view](int x, float low, float high, float origin, std::size_t begin,
                              std::size_t end, int channel)
     {
+        if (view.heightScale == 0.F && detailInk)
+            return automaticColumn(graphics, waveform, *detailInk,
+                                   {x, channel, low, high, origin, halfBand, begin, end},
+                                   view.bands);
         const auto bandTop = origin - halfBand;
         const auto bandBottom = origin + halfBand;
         const auto minStroke = std::min(1.F, 2.F * halfBand);

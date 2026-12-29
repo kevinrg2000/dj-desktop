@@ -2,6 +2,7 @@
 
 #include "infrastructure/ClipSchema.h"
 
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -26,18 +27,21 @@ auto integer(sql::Statement &statement, int column) -> int
 void readClips(sqlite3 *db, Project &project)
 {
     sql::Statement rows(
-        db, "SELECT ordinal,id,name,source,bars,rate,frames,steps,synced FROM recordings "
+        db, "SELECT ordinal,id,name,source,bars,rate,frames,steps,synced,preserve_pitch "
+            "FROM recordings "
             "WHERE project=? ORDER BY ordinal");
     rows.bind(1, project.id);
     while (rows.step())
     {
         const auto synced = integer(rows, 8);
+        const auto preservePitch = integer(rows, 9);
         if (project.clips.size() >= kMaxClips || (synced != 0 && synced != 1) ||
+            (preservePitch != 0 && preservePitch != 1) ||
             rows.integer(0) != static_cast<std::int64_t>(project.clips.size()))
             throw std::runtime_error("No se pudo reconstruir el banco de clips.");
         project.clips.push_back({rows.text(1), rows.text(2), integer(rows, 3), integer(rows, 4),
                                  integer(rows, 5), static_cast<std::uint64_t>(rows.integer(6)),
-                                 integer(rows, 7), synced == 1});
+                                 integer(rows, 7), synced == 1, preservePitch == 1});
     }
 }
 
@@ -161,8 +165,8 @@ void saveHeader(sqlite3 *db, const Project &project)
 void saveClips(sqlite3 *db, const Project &project)
 {
     sql::Statement add(
-        db, "INSERT INTO recordings(project,ordinal,id,name,source,bars,rate,frames,steps,synced)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?)");
+        db, "INSERT INTO recordings(project,ordinal,id,name,source,bars,rate,frames,steps,synced,"
+            "preserve_pitch) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
     std::int64_t ordinal{};
     for (const auto &clip : project.clips)
     {
@@ -176,6 +180,7 @@ void saveClips(sqlite3 *db, const Project &project)
         add.bind(8, static_cast<std::int64_t>(clip.frames));
         add.bind(9, static_cast<std::int64_t>(clip.steps));
         add.bind(10, static_cast<std::int64_t>(clip.synced));
+        add.bind(11, static_cast<std::int64_t>(clip.preservePitch));
         add.finish();
         add.reset();
     }
@@ -266,7 +271,18 @@ auto ClipStore::projects() -> std::vector<Project>
 void ClipStore::save(const Project &project)
 {
     if (!valid(project) || project.clips.size() > kMaxClips)
+    {
+        if (project.clips.size() <= kMaxClips &&
+            std::ranges::any_of(project.clips,
+                                [&](const Clip &clip)
+                                {
+                                    return clip.preservePitch && clip.synced &&
+                                           !canPreservePitch(clip, project.bpm100);
+                                }))
+            throw std::runtime_error("No se puede conservar el tono con esta duración. "
+                                     "Desmarca Conservar tono para ajustar por velocidad.");
         throw std::runtime_error("Revisa los clips, los tiempos y el nombre del proyecto.");
+    }
     sql::Transaction transaction(db.get());
     saveHeader(db.get(), project);
     removeRows(db.get(), project);

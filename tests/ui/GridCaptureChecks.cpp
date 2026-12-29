@@ -176,6 +176,14 @@ void applyDownbeat(Rig &s)
            "ready to capture against confirmed grid");
     check(find<juce::Label>(s.panel, "clips-capture-time").getText().contains("3,84 s"),
           "display deck duration to hundredths");
+    s.live.decks[0].followPending = true;
+    check(s.studio.gridTake(0, kTakeBars).reason.contains("seguir a B"),
+          "pending follow excludes a grid capture");
+    s.live.decks[0].followPending = false;
+    s.live.decks[0].following = true;
+    check(s.studio.gridTake(0, kTakeBars).reason.contains("seguir a B"),
+          "a follower cannot start a grid take");
+    s.live.decks[0].following = false;
     const auto offer = s.studio.gridTake(0, kTakeBars);
     check(std::abs(offer.seconds - 3.84) < 1.e-9 && std::abs(offer.bpm - 125.) < 1.e-9 &&
               s.studio.project().bpm100 == 12000,

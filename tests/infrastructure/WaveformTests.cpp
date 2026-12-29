@@ -111,6 +111,33 @@ TEST_CASE("Waveform RMS distinguishes density at equal peaks and keeps a short t
     CHECK(std::abs(wave->rms(768, 770) - std::sqrt(.125F)) < 1e-6F);
 }
 
+TEST_CASE("Waveform Auto ignores sparse peaks and uses a fixed per-track reference",
+          "[waveform-auto]")
+{
+    constexpr std::size_t kBlock = 256;
+    std::vector<float> left(120 * kBlock), right(left.size());
+    std::fill_n(left.begin() + 80 * kBlock, 39 * kBlock, .4F);
+    std::fill_n(right.begin() + 80 * kBlock, 39 * kBlock, -.2F);
+    std::fill_n(left.begin() + 119 * kBlock, kBlock, 1.F);
+    std::fill_n(right.begin() + 119 * kBlock, kBlock, -1.F);
+    const auto analysed = analyze(left, right, 48000., [] { return false; });
+    REQUIRE(analysed);
+    CHECK(std::abs(analysed->displayReference() - std::sqrt(.1F)) < 1e-6F);
+    CHECK(analysed->rms(0, kBlock, 0) == 0.F);
+    CHECK(analysed->rms(80 * kBlock, 81 * kBlock, 0) == .4F);
+    CHECK(analysed->rms(81 * kBlock, 82 * kBlock, 1) == .2F);
+    CHECK(analysed->rms(119 * kBlock, 120 * kBlock, 0) == 1.F);
+
+    std::ranges::fill(left, .001F);
+    std::ranges::fill(right, 0.F);
+    const auto quiet = analyze(left, right, 48000., [] { return false; });
+    REQUIRE(quiet);
+    CHECK(quiet->displayReference() == .08F);
+    CHECK(quiet->rms(0, kBlock, 1) == 0.F);
+    CHECK(quiet->rms(0, kBlock, 2) == 0.F);
+    CHECK(analysed->displayReference() > 3.F * quiet->displayReference());
+}
+
 TEST_CASE("Waveform bounds stored energy groups on long inputs", "[waveform-rms]")
 {
     constexpr std::size_t kFrames = 8192 * 256 + 3;
@@ -120,9 +147,12 @@ TEST_CASE("Waveform bounds stored energy groups on long inputs", "[waveform-rms]
     const auto wave = analyze(samples, samples, 48000., [] { return false; }, 0., &cached);
     REQUIRE(wave);
     CHECK(wave->rms(37, 1447) == .25F);
-    const auto tail = kFrames % 320; // Five 64-frame bins per group past the storage limit.
+    // Preserve the original aggregate across a partial block at the old 8192-group boundary.
+    const auto tail = kFrames % 320;
     const auto mean = .0625F + .1875F / static_cast<float>(tail);
     CHECK(std::abs(wave->rms(kFrames - tail, kFrames) - std::sqrt(mean)) < 1e-6F);
+    CHECK(std::abs(wave->rms(kFrames - 3, kFrames) - std::sqrt(.125F)) < 1e-6F);
+    CHECK(wave->rms(kFrames - 259, kFrames - 3) == .25F);
     int checks = 0;
     const auto cancelled = [&] { return ++checks == 4; };
     CHECK(!analyze(samples, samples, 48000., cancelled, 0., &cached));

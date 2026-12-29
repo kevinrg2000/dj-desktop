@@ -4,6 +4,7 @@
 #include "Latest.h"
 #include "PhaseSync.h"
 #include "PlayHistory.h"
+#include "TempoFollow.h"
 #include "TransportQueue.h"
 #include "domain/Vinyl.h"
 
@@ -63,6 +64,7 @@ struct Engine::Impl
 {
     detail::TransportQueue transport;
     detail::PhaseSync phase;
+    detail::TempoFollow follow;
     std::array<Control, kDeckCount> controls{};
     std::array<std::atomic<float>, kDeckCount> levels{1.0F, 1.0F};
     std::atomic<float> crossfader{0.5F};
@@ -105,7 +107,7 @@ struct Engine::Impl
             auto &deck = snapshot.decks[i];
             deck.commandPending = latest.progress.sequence < control.lastCommand;
             if (deck.commandPending || control.settings.loop ||
-                deck.stableSpeed != control.settings.speed ||
+                deck.stableSpeed != control.settings.speed || follow.targets(i) ||
                 phase.awaiting(i, snapshot.phaseTicket))
                 deck.stableSpeed = 0.;
             if (!snapshot.decks[i].commandPending)
@@ -162,6 +164,9 @@ struct Engine::Impl
 
         if (command.action == Action::replace)
             capture.replacing(index);
+        if (command.action != Action::sample && command.action != Action::installPad &&
+            command.action != Action::playPad)
+            follow.cancel();
         controls[index].lastCommand = transport.push(std::move(command));
         flushIfStopped();
         return true;
@@ -201,6 +206,7 @@ struct Engine::Impl
         auto &control = controls[index];
         control.playing = jogging && control.playing;
         // A coalesced pause can predate a pad release still awaiting the next block.
+        follow.cancel();
         const auto sequence = transport.stop(index, cue, control.playing);
         control.lastCommand = std::max(control.lastCommand, sequence);
         flushIfStopped();
@@ -224,12 +230,14 @@ struct Engine::Impl
         const auto &request = phase.pending();
         progress = transport.consume(voices);
         history.begin(clock, rate, {voices[0].generation(), voices[1].generation()});
+        std::array parameters{controls[0].parameters.read(), controls[1].parameters.read()};
+        follow.adjust(voices, parameters, connected, phase.needsAlignment(request));
         const bool adapt = adaptive.load(std::memory_order_relaxed);
 
         for (std::size_t i = 0; i < voices.size(); ++i)
         {
             voices[i].level.set(levels[i].load(std::memory_order_relaxed), fadeLength);
-            voices[i].set(controls[i].parameters.read(), adapt);
+            voices[i].set(parameters[i], adapt);
         }
         phase.consume(request, progress.sequence, voices, connected && !capture.busy());
         mix.set(master.load(std::memory_order_relaxed), monitor.read(), fadeLength);
@@ -281,6 +289,7 @@ struct Engine::Impl
         snapshot.crossfaderCurve = cross.curve;
         snapshot.historySession = history.session();
         phase.report(snapshot);
+        follow.report(snapshot);
         snapshots.publish({snapshot, progress});
     }
 
@@ -302,6 +311,7 @@ auto Engine::prepare(double sampleRateHz) noexcept -> bool
     impl->connected = validRate(sampleRateHz);
     const auto rate = impl->connected ? sampleRateHz : 48000.0;
     impl->rate = rate;
+    impl->follow.cancel();
     impl->scope.reset(rate);
     impl->preview.configure(rate);
     if (impl->connected)
@@ -412,7 +422,10 @@ auto Engine::setReverse(Deck deck, bool enabled) noexcept -> bool
     if (enabled && (!impl->connected || !impl->observe().decks[i].playRequested))
         return false;
     if (enabled)
+    {
         impl->phase.cancel();
+        impl->follow.cancel();
+    }
     impl->controls[i].lastCommand = impl->transport.setReverse(i, enabled);
     impl->flushIfStopped();
     return true;
@@ -539,6 +552,8 @@ auto Engine::setPerformance(Deck deck, const Performance &settings) noexcept -> 
          std::round(settings.loopStart * control.sourceRate) >=
              std::round(settings.loopEnd * control.sourceRate)))
         return false;
+    if (settings.loop)
+        impl->follow.cancel();
     control.settings = settings;
     control.parameters.publish(detail::prepareParameters(settings, impl->rate));
     impl->flushIfStopped();
@@ -632,6 +647,20 @@ auto Engine::syncPhase(Deck follower, const PhaseGrid &grid) noexcept -> std::ui
         return 0;
     return impl->phase.request(follower, grid, impl->transport.sequence(), snapshot());
 }
+
+auto Engine::startFollow(Deck id, const std::optional<PhaseGrid> &grid) noexcept -> std::uint64_t
+{
+    if (impl->capture.busy())
+        return 0;
+    return impl->follow.start(id, snapshot(), grid);
+}
+
+void Engine::refreshFollow(std::uint64_t ticket, const std::optional<PhaseGrid> &grid) noexcept
+{
+    impl->follow.refresh(ticket, grid);
+}
+
+void Engine::cancelFollow() noexcept { impl->follow.cancel(); }
 
 void Engine::cancelPhase() noexcept { impl->phase.cancel(); }
 

@@ -130,12 +130,15 @@ void ClipStudio::Impl::acceptCapture(ClipResult result)
             entry.waves.push_back(waves.back());
         }
     say(tr("Toma guardada. Añádela al montaje o arrástrala a un carril."));
+    captureVersion = revision;
 }
 
 void ClipStudio::Impl::accept(ClipResult result)
 {
     if (exporting)
         exporting.reset();
+    if (result.job == ClipJob::preservePitch)
+        return acceptPitch(std::move(result));
     if (result.job == ClipJob::sampler)
     {
         if (auto callback = std::exchange(samplerResult, {}))
@@ -242,6 +245,7 @@ auto ClipStudio::wave(int clip) const -> const wave::Waveform *
     return i < impl->waves.size() ? impl->waves[i].get() : nullptr;
 }
 auto ClipStudio::version() const -> std::uint64_t { return impl->revision; }
+auto ClipStudio::lastCaptureVersion() const -> std::uint64_t { return impl->captureVersion; }
 auto ClipStudio::notice() const -> juce::String { return impl->message; }
 auto ClipStudio::busy() const -> bool
 {

@@ -11,7 +11,6 @@ namespace dj::ui
 {
 namespace
 {
-
 auto captureActive(audio::CaptureState state) -> bool
 {
     return state == audio::CaptureState::waiting || state == audio::CaptureState::recording;
@@ -29,10 +28,11 @@ auto gridCaptureNotice(const app::GridTake &take, double projectBpm, const juce:
 {
     if (take.reason.isNotEmpty())
         return take.reason;
+    const auto pitchHelp = tr("Después puedes activar Conservar tono en el Banco");
     if (std::abs(take.bpm - projectBpm) < .005)
-        return {};
+        return pitchHelp;
     return deck + " " + tempoCaption(take.bpm) + tr(" · Proyecto ") + tempoCaption(projectBpm) +
-           tr(". El patrón cambia la velocidad y puede variar el tono.");
+           tr(". El patrón cambia la velocidad y puede variar el tono. ") + pitchHelp;
 }
 
 } // namespace

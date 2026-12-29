@@ -53,6 +53,11 @@ class PhaseSync
 
     auto pending() noexcept -> const Request & { return incoming.read(); }
 
+    auto needsAlignment(const Request &request) const noexcept -> bool
+    {
+        return request.ticket && request.ticket != processed;
+    }
+
     void consume(const Request &request, std::uint64_t sequence,
                  std::array<Voice, kDeckCount> &voices, bool allowed) noexcept
     {

@@ -41,9 +41,13 @@ En la cabina, elige **Sampler** en el deck de destino. Mantén el pad pulsado pa
 
 En Rejilla puedes fijar el pitch antes de grabar. No cambies de pista, posición, velocidad, rejilla o salida durante la espera y la grabación. Desactiva Loop y Roll. **Cancelar captura** descarta una toma en espera o en curso. Si el motor ya terminó, la toma pasa al Banco.
 
-El **Banco** conserva la duración grabada. Dos compases de un deck a 125 BPM duran 3,84 segundos. Al usarlos en un proyecto de 120 BPM, se ajustan a 4 segundos por cambio de velocidad, lo que también modifica el tono. El archivo original queda intacto. En rejillas variables se ajusta la duración total y se conservan las variaciones internas.
+El **Banco** conserva la duración grabada. Dos compases de un deck a 125 BPM duran 3,84 segundos. Al usarlos en un proyecto de 120 BPM, se ajustan a 4 segundos por cambio de velocidad, lo que de forma predeterminada también modifica el tono. El archivo original queda intacto. En rejillas variables se ajusta la duración total y se conservan las variaciones internas.
 
-Si aceleras una toma de **Rejilla**, Compases filtra las frecuencias demasiado altas para la salida antes de reducir el número de muestras. Esto evita que reaparezcan como sonidos más graves. Si la ralentizas, reconstruye las muestras intermedias para conservar mejor los agudos. Se aplica al preparar Play, el WAV y los envíos a decks y al Sampler. No hace falta volver a grabar la toma. Los archivos y pads exportados anteriormente se mantienen como estaban.
+Selecciona una sola toma de **Rejilla** en el **Banco** y activa **Conservar tono**. El proyecto guarda la elección para todas las apariciones de esa toma. La casilla empieza apagada, también al abrir proyectos anteriores. El siguiente Play, WAV o envío al deck o al Sampler ajusta la duración intentando mantener la altura original. PFL del Banco reproduce el archivo original. Los envíos anteriores se conservan.
+
+Conservar tono admite relaciones de duración de 0,25× a 4×. En fragmentos con golpes muy juntos, el procesamiento puede repetir o atenuar ataques, sobre todo al alejarse del tempo original. Para comparar, desmarca la casilla y vuelve a escuchar el montaje.
+
+Si aceleras una toma de **Rejilla** con la casilla desmarcada, Compases filtra las frecuencias demasiado altas para la salida antes de reducir el número de muestras. Esto evita que reaparezcan como sonidos más graves. Si la ralentizas, reconstruye las muestras intermedias para conservar mejor los agudos. Se aplica al preparar Play, el WAV y los envíos a decks y al Sampler. No hace falta volver a grabar la toma. Los archivos y pads exportados anteriormente se mantienen como estaban.
 
 Si una mezcla supera el nivel máximo, la app baja el nivel del tramo completo para evitar que se recorte el sonido. Por eso, un compás exportado por separado puede quedar a otro volumen que el mismo compás dentro de una mezcla más larga.
 

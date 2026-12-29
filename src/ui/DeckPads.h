@@ -56,7 +56,7 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     {
         void paint(juce::Graphics &) override;
     };
-    class ActionButton final : public juce::TextButton
+    class ActionButton : public juce::TextButton
     {
       public:
         void bind(std::function<void(bool)> callback, bool hold);
@@ -74,6 +74,21 @@ class DeckPads final : public juce::Component, private juce::KeyListener
         void setHeld(bool down);
         std::function<void(bool)> send;
         bool momentary{}, held{}, solidHighlight{};
+    };
+    class SyncButton final : public ActionButton
+    {
+      public:
+        explicit SyncButton(DeckPads &owner) : pads(owner) {}
+        void setOneShotAvailable(bool available) { oneShotAvailable = available; }
+        void triggerClick() override;
+        auto keyPressed(const juce::KeyPress &) -> bool override;
+        void mouseDown(const juce::MouseEvent &) override;
+        void mouseDrag(const juce::MouseEvent &) override;
+        void mouseUp(const juce::MouseEvent &) override;
+
+      private:
+        DeckPads &pads;
+        bool menuGesture{}, oneShotAvailable{};
     };
     class Jog final : public juce::Component
     {
@@ -109,7 +124,9 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     };
 
     void send(const juce::String &id, float value);
-    void showShortcuts();
+    void showActionMenu(bool shortcutsMenu);
+    void addFollowItem(juce::PopupMenu &) const;
+    void refreshSync(bool hasTrack, const app::DeckControls &);
     void showNamedLoops();
     void showBank(const app::DeckControls &, bool hasTrack, const audio::DeckSnapshot &);
     void showJumpPads(const app::DeckControls &, bool hasTrack);
@@ -131,8 +148,8 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     app::DeckLayout layout{app::DeckLayout::full};
     juce::TextButton &start, &play;
     Jog jog{*this};
-    ActionButton shift, scratch, sync, tap, cue, loop, half, twice, bendDown, bendUp, range,
-        keyLock;
+    ActionButton shift, scratch, tap, cue, loop, half, twice, bendDown, bendUp, range, keyLock;
+    SyncButton sync{*this};
     FocusedComboBox mode;
     CabinButton shortcuts;
     std::array<ActionButton, 8> pads;
@@ -143,6 +160,6 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     juce::Label fineValue;
     juce::String padsTitle;
     juce::Rectangle<int> tempoHeading, loopHeading, padsHeading, bankDivider;
-    bool pitchDragging{};
+    bool pitchDragging{}, announcedFollowing{};
 };
 } // namespace dj::ui

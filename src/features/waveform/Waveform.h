@@ -71,8 +71,10 @@ class Waveform final
     [[nodiscard]] auto sampleRate() const noexcept -> double { return rate; }
     // Aggregates all base bins intersecting the requested half-open frame range.
     [[nodiscard]] auto range(std::size_t begin, std::size_t end) const noexcept -> Peaks;
-    // Stereo RMS over a half-open frame range. Partial blocks use their mean energy.
-    [[nodiscard]] auto rms(std::size_t begin, std::size_t end) const noexcept -> float;
+    // RMS over a half-open frame range. -1 combines stereo; partial blocks use their mean.
+    [[nodiscard]] auto rms(std::size_t begin, std::size_t end, int channel = -1) const noexcept
+        -> float;
+    [[nodiscard]] auto displayReference() const noexcept -> float { return displayLevel; }
 
     // Normalized low, mid and high power. -1 combines both channels without phase cancellation.
     [[nodiscard]] auto bands(std::size_t begin, std::size_t end, int channel = -1) const noexcept
@@ -91,7 +93,8 @@ class Waveform final
                         const std::function<bool()> &, double, const library::Analysis *)
         -> std::shared_ptr<const Waveform>;
     std::vector<std::vector<Peaks>> levels;
-    std::vector<double> energyPrefix;
+    std::vector<std::array<double, 2>> energyPrefix;
+    float displayLevel{1.F};
     std::size_t energyBlockFrames{};
     std::size_t frames{};
     double rate{};

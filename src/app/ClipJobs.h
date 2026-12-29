@@ -13,6 +13,7 @@ enum class ClipJob
     create,
     select,
     capture,
+    preservePitch,
     edit,
     undo,
     redo,
@@ -28,6 +29,7 @@ struct ClipResult
     ClipWaves waves;
     RenderedMix rendered;
     juce::String error;
+    bool takeUnavailable{};
 };
 struct ClipRequest
 {
@@ -74,9 +76,10 @@ struct ClipStudio::Impl
     std::optional<Recording> recording;
     std::future<ClipResult> worker;
     juce::String message, renderName;
-    std::uint64_t revision{}, activity{}, generation{};
+    std::uint64_t revision{}, captureVersion{}, activity{}, generation{};
     audio::Deck destination{};
     bool cancelling{};
+    int pitchIndex{-1};
     std::optional<std::stop_source> exporting;
     SamplerResult samplerResult;
     struct Listen
@@ -99,6 +102,7 @@ struct ClipStudio::Impl
     void accept(ClipResult result);
     void applyEdit(ClipJob job, clips::Project next);
     void acceptCapture(ClipResult);
+    void acceptPitch(ClipResult);
     void restore(ClipJob job);
     static void remember(std::vector<EditSnapshot> &history, EditSnapshot entry);
     void deliver(RenderedMix mix);

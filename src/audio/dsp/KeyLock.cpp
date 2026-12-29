@@ -17,6 +17,9 @@ constexpr double kHopSeconds = 0.020;
 constexpr double kMaxSampleRate = 768000.0;
 constexpr double kSearchSeconds = 0.004;
 constexpr int kMaxRadius = 192;
+// Half a cycle at 30 Hz, with room for rounding at either take rate.
+constexpr double kTakeSearchSeconds = .017;
+constexpr int kMaxTakeRadius = 816;
 constexpr int kProbes = 16;
 
 } // namespace
@@ -195,11 +198,13 @@ auto attackStart(const KeySource &source, Grain grain) noexcept -> std::optional
 
 // One shared offset preserves the stereo image, including anti-phase channels.
 // Stagger sparse probes to avoid repeatedly comparing the same phase.
-// At most 385 candidates x 16 pairs per hop. Skip search across a boundary.
-auto align(const KeySource &source, double outgoing, double target, double span) noexcept -> double
+// At most 385 candidates per live hop or 1633 offline, each with 16 pairs.
+auto align(const KeySource &source, double outgoing, double target, double span,
+           bool offline) noexcept -> double
 {
-    const auto radius = std::min(static_cast<double>(kMaxRadius),
-                                 std::floor(source.track.sampleRateHz * kSearchSeconds));
+    const auto radius = std::min(
+        static_cast<double>(offline ? kMaxTakeRadius : kMaxRadius),
+        std::floor(source.track.sampleRateHz * (offline ? kTakeSearchSeconds : kSearchSeconds)));
     const auto step = std::max(1, static_cast<int>(span / (2 * kProbes)));
     const auto offset = std::floor(span * 0.25);
     const auto extent = offset + step * kProbes;
@@ -241,13 +246,28 @@ auto align(const KeySource &source, double outgoing, double target, double span)
 }
 } // namespace
 
-void KeyLock::reset() noexcept { *this = {}; }
+auto KeyLock::forOfflineTake() noexcept -> KeyLock
+{
+    KeyLock lock;
+    lock.offlineTake = true;
+    return lock;
+}
+
+void KeyLock::reset() noexcept
+{
+    const bool offline = offlineTake;
+    *this = {};
+    offlineTake = offline;
+}
 
 void KeyLock::beginGrain(const KeySource &source, double position, double ratio,
                          double speed) noexcept
 {
     const bool first = hop == 0;
     outgoing = first ? position : (source.loop ? source.constrain(incoming) : incoming);
+    // Align only the first offline reader. Attack prediction needs the exact cursor.
+    if (first && offlineTake)
+        outgoing = std::round(outgoing);
     phase = 0;
     const auto desired = std::min(
         source.track.sampleRateHz * kHopSeconds,
@@ -294,7 +314,7 @@ void KeyLock::beginGrain(const KeySource &source, double position, double ratio,
         lastPeak = -1.;
         const auto span = hop * ratio;
         const auto target = source.grainStart(position, speed, span);
-        incoming = unityIncoming ? position : align(source, outgoing, target, span);
+        incoming = unityIncoming ? position : align(source, outgoing, target, span, offlineTake);
     }
 }
 

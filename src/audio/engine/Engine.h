@@ -122,6 +122,12 @@ struct DeckSnapshot
     std::uint64_t transportRevision{};
 };
 
+struct FollowStatus
+{
+    std::uint64_t ticket{};
+    bool active{}, aligned{}, correcting{};
+};
+
 struct Snapshot
 {
     std::array<DeckSnapshot, kDeckCount> decks{};
@@ -133,6 +139,7 @@ struct Snapshot
     bool aligned{};
     CrossfaderCurve crossfaderCurve{CrossfaderCurve::linear};
     std::uint64_t historySession{};
+    FollowStatus follow{};
 };
 
 // One serialized control thread owns all methods except render. Never call control
@@ -197,6 +204,9 @@ class Engine final
     auto triggerPad(Deck deck, unsigned slot, bool down) noexcept -> bool;
     // Zero rejects a request. A nonzero ticket is confirmed in the next published block.
     auto syncPhase(Deck follower, const PhaseGrid &grid) noexcept -> std::uint64_t;
+    auto startFollow(Deck, const std::optional<PhaseGrid> &) noexcept -> std::uint64_t;
+    void refreshFollow(std::uint64_t, const std::optional<PhaseGrid> &) noexcept;
+    void cancelFollow() noexcept;
     void cancelPhase() noexcept;
     void setAdaptiveEq(bool enabled) noexcept;
     [[nodiscard]] auto adaptiveEq() const noexcept -> bool;

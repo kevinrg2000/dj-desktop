@@ -1,5 +1,6 @@
 #include "ArrangementRender.h"
 
+#include "TakePitch.h"
 #include "domain/Sequence.h"
 #include <algorithm>
 #include <cmath>
@@ -194,6 +195,24 @@ auto addSample(float current, double sample) -> float
     return static_cast<float>(std::clamp(sum, -kMax, kMax));
 }
 
+struct MixRange
+{
+    std::size_t begin, end, origin;
+    float gain;
+
+    void addTo(Track &output, const auto &read) const
+    {
+        for (auto frame = begin; frame < end; ++frame)
+        {
+            const auto value = read(frame);
+            auto &leftSample = output.left[frame - origin];
+            leftSample = addSample(leftSample, gain * value.left);
+            auto &rightSample = output.right[frame - origin];
+            rightSample = addSample(rightSample, gain * value.right);
+        }
+    }
+};
+
 void mix(Track &output, const Selection &selection, Part part, TakeSource &source)
 {
     const auto &clip = source.clip;
@@ -218,20 +237,23 @@ void mix(Track &output, const Selection &selection, Part part, TakeSource &sourc
                            : static_cast<double>(frame - start) * step;
     };
     const auto begin = std::max(origin, start);
+    const MixRange range{begin, end, origin, gain};
+    if (clip.preservePitch && step != input.sampleRateHz / output.sampleRateHz)
+    {
+        // Warm up from the original run boundary even for a partial export.
+        detail::TakePitch take(input, offset, limit - offset);
+        take.fit(output.sampleRateHz, partEnd - start);
+        range.addTo(output, [&](std::size_t frame) { return take.read(frame - start); });
+        return;
+    }
     // Sub-tick synthetic crops can contain too few samples for reflection.
     if (clip.synced && step != 1. && limit - offset > kLobes)
     {
         source.filter.prepare(step, limit - offset);
         const auto left = std::span{input.left}.subspan(offset, limit - offset);
         const auto right = std::span{input.right}.subspan(offset, limit - offset);
-        for (auto frame = begin; frame < end; ++frame)
-        {
-            const auto value = source.filter.read(left, right, positionAt(frame));
-            auto &leftSample = output.left[frame - origin];
-            leftSample = addSample(leftSample, gain * value.left);
-            auto &rightSample = output.right[frame - origin];
-            rightSample = addSample(rightSample, gain * value.right);
-        }
+        range.addTo(output, [&](std::size_t frame)
+                    { return source.filter.read(left, right, positionAt(frame)); });
         return;
     }
     for (auto frame = begin; frame < end; ++frame)
@@ -273,6 +295,11 @@ auto render(const Project &project, int firstBar, int lastBar, const Loader &loa
     -> std::unique_ptr<Track>
 try
 {
+    if (std::ranges::any_of(
+            project.clips, [&](const Clip &clip)
+            { return clip.preservePitch && !canPreservePitch(clip, project.bpm100); }))
+        throw std::runtime_error("No se puede conservar el tono con esta duración. Desmarca "
+                                 "Conservar tono para ajustar por velocidad.");
     if (!valid(project) || firstBar < 1 || firstBar > lastBar || !load)
         throw std::runtime_error("Revisa el proyecto y el tramo.");
     const auto scope = arrange(project, sequence);

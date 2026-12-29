@@ -7,7 +7,7 @@ El [estado de las 21 tareas](ESTADO_TRANSICIONES.md) incluye las mejoras de prep
 | Tarea | Estado en Mac | Siguiente comprobación o mejora |
 |---|---|---|
 | Ecualización | Clásico y Adaptativo con tres bandas y corrección por pista | Comparar percepción a igual nivel |
-| Sync y fase | Sync puntual con pulsos medidos y ajuste al tempo más cercano a mitad, igual o doble | [Medición de deriva](#sync-tras-mover-el-tempo) y seguimiento continuo pendiente |
+| Sync y fase | Sync puntual y [seguimiento voluntario](USO.md#seguir-el-tempo) a mitad, igual o doble | [Deriva](#sync-tras-mover-el-tempo) y verificación con hardware |
 | Hot Cues y loops | Ocho marcas, último loop y [cuatro loops con nombre](USO.md#mis-loops) por pista. Auto Loop respeta los pulsos medidos y el punto de entrada | Revisar la recuperación con el controlador físico |
 | Rejilla y primer golpe | Pulsos de tempo variable, rejilla manual y recuperación de mapas dañados | Correcciones por secciones y referencia musical anotada |
 | Próxima canción | [Tres opciones por tempo y tonalidad](BIBLIOTECA.md#sugerir-la-siguiente-pista) en el filtro actual con desempate por energía | Contrastar la actividad estimada con material autorizado |
@@ -15,7 +15,7 @@ El [estado de las 21 tareas](ESTADO_TRANSICIONES.md) incluye las mejoras de prep
 | Ondas | Selección de decks y canales, zoom, pulso, compás, cues, bandas, entrada, salida y loops activos o guardados | Revisar legibilidad durante una mezcla real |
 | Pads y saltos | Beat Jump de ±1, 2, 4 y 8 tiempos y [Roll momentáneo de 1/32 a 4](USO.md#hacer-un-roll-sin-perder-el-tiempo) | Comprobar pulsaciones simultáneas en la consola |
 | Mezcla armónica | Tonalidad, sugerencias y [bloqueo de tono con protección de golpes aislados](#medición-de-key-lock) | Comprobar la calidad percibida y evaluar la transposición |
-| Grabación por compases | [Toma de A/B entre dos primeros tiempos](COMPASES.md#grabar-una-toma), duración original en el Banco y [filtrado al acelerar](#calidad-de-la-toma-al-acelerar) | Conservar el tono al cambiar la duración |
+| Grabación por compases | [Toma de A/B entre dos primeros tiempos](COMPASES.md#grabar-una-toma), duración original en el Banco y [filtrado al acelerar](#calidad-de-la-toma-al-acelerar) y conservación de tono opcional por toma | Mejorar los ataques muy próximos al estirar |
 | Sampler | Ocho pads por deck. [Montajes de Compases persistentes](COMPASES.md#guardar-un-montaje-en-sampler) | Varios bancos y nivel por muestra |
 | Efectos | [Tres vistas](USO.md#cambiar-la-vista-de-los-decks) con selección compartida de efecto, duración y Wet/Dry. Activación por deck | Encadenamiento y memorias. Escucha de Echo y Reverb |
 | Crossfader | [Lineal, Potencia constante y Corte](USO.md#curva-del-crossfader), además de cortes por pads | Probar con la consola física |
@@ -38,7 +38,7 @@ Al **ralentizar** una toma de 150 a 100 BPM a 48 kHz, la componente técnica que
 
 ## Sync tras mover el tempo
 
-Se evaluó el ajuste puntual en 36 casos con silencio, dos sentidos de seguimiento, fuentes de 44,1 y 48 kHz, ambas tasas de salida, bloques de 128, 256 y 512 y parejas de 120/120, 80/158 y 80/160 BPM. Tras el ajuste, la deriva acumulada máxima del reloj fue de 0,113 muestras en 64 compases sin cambios de velocidad. Al acelerar un 2 % la referencia durante ocho pulsos sin repetir Sync, la otra pista quedó unos 0,157 pulsos comunes por detrás. El valor coincide con los dos tempos y la rampa de velocidad. La prueba usó anclas conocidas y no mide la detección de golpes de una canción. [Propuesta de seguimiento voluntario](design/seguir-tempo.md).
+Se evaluó el ajuste puntual en 36 casos con silencio, dos sentidos de seguimiento, fuentes de 44,1 y 48 kHz, ambas tasas de salida, bloques de 128, 256 y 512 y parejas de 120/120, 80/158 y 80/160 BPM. Tras el ajuste, la deriva acumulada máxima del reloj fue de 0,113 muestras en 64 compases sin cambios de velocidad. Al acelerar un 2 % la referencia durante ocho pulsos sin repetir Sync, la otra pista quedó unos 0,157 pulsos comunes por detrás. El valor coincide con los dos tempos y la rampa de velocidad. La prueba usó anclas conocidas y no mide la detección de golpes de una canción. [Diseño del seguimiento voluntario](design/seguir-tempo.md).
 
 ## Preparar una pista desde el navegador
 

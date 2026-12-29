@@ -147,6 +147,25 @@ void showRemovalDialog(juce::Component &owner, juce::Component &bank,
 }
 } // namespace
 
+auto ClipPanel::PitchToggle::keyPressed(const juce::KeyPress &key) -> bool
+{
+    if (key.isKeyCode(juce::KeyPress::spaceKey) && isEnabled())
+    {
+        triggerClick();
+        return true;
+    }
+    return ToggleButton::keyPressed(key);
+}
+
+void ClipPanel::PitchToggle::paintButton(juce::Graphics &g, bool hovered, bool pressed)
+{
+    if (hovered || pressed)
+        g.fillAll(pressed ? style::kWell : style::kPanel);
+    ToggleButton::paintButton(g, hovered, pressed);
+    if (hasKeyboardFocus(false))
+        style::drawFocus(g, getLocalBounds().toFloat());
+}
+
 void ClipPanel::configureBank()
 {
     wire(deleteBank, "clips-bank-delete", tr("Borrar…"), [this] { confirmBankRemoval(); });
@@ -157,6 +176,61 @@ void ClipPanel::configureBank()
     bank.setColour(juce::ListBox::backgroundColourId, style::kDeck);
     addAndMakeVisible(bank);
     bankEmpty.toFront(false);
+    preservePitch.setComponentID("clips-preserve-pitch");
+    preservePitch.setButtonText(tr("Conservar tono"));
+    preservePitch.setTitle(preservePitch.getButtonText());
+    preservePitch.setClickingTogglesState(false);
+    preservePitch.setToggleable(true);
+    preservePitch.setColour(juce::ToggleButton::textColourId, style::kText);
+    preservePitch.setColour(juce::ToggleButton::tickColourId, style::kText);
+    preservePitch.setColour(juce::ToggleButton::tickDisabledColourId, style::kScale);
+    preservePitch.onClick = [this]
+    {
+        const auto row = bank.getNumSelectedRows() == 1 ? bank.getSelectedRow(0) : -1;
+        if (juce::isPositiveAndBelow(row, getNumRows()) && !studio.busy())
+            studio.setPreservePitch(
+                row, !studio.project().clips[static_cast<std::size_t>(row)].preservePitch);
+        refreshPitch(row);
+    };
+    addAndMakeVisible(preservePitch);
+}
+
+void ClipPanel::refreshPitch(int row)
+{
+    const auto *clip = juce::isPositiveAndBelow(row, getNumRows())
+                           ? &studio.project().clips[static_cast<std::size_t>(row)]
+                           : nullptr;
+    const auto available = clip && studio.wave(row);
+    const auto eligible = available && clip->synced;
+    const auto help = clip && !available     ? tr("Toma no disponible")
+                      : !eligible            ? tr("Elige una toma de Rejilla del Banco")
+                      : studio.savingPitch() ? tr("Guardando ajuste de tono…")
+                      : studio.busy()
+                          ? tr("Espera a que termine la operación.")
+                          : tr("Afecta a todas las apariciones de esta toma en el proyecto. "
+                               "PFL del Banco reproduce el original");
+    preservePitch.setToggleState(clip && clip->preservePitch, juce::dontSendNotification);
+    // Keep keyboard focus on the checkbox during its own save. The handler ignores repeat clicks.
+    preservePitch.setEnabled(eligible && (!studio.busy() || studio.savingPitch()));
+    preservePitch.setTooltip(help);
+    preservePitch.setDescription(help);
+}
+
+void ClipPanel::layoutBank(juce::Rectangle<int> area, bool compact, int buttonHeight)
+{
+    auto header = area.removeFromTop(26);
+    deleteBank.setBounds(header.removeFromRight(72));
+    header.removeFromRight(4);
+    bankTitle.setBounds(header);
+    auto buttons = area.removeFromBottom(buttonHeight).reduced(0, 2);
+    hearSound.setBounds(buttons.removeFromRight(52));
+    buttons.removeFromRight(6);
+    makeSound.setBounds(buttons);
+    area.removeFromBottom(4);
+    preservePitch.setBounds(area.removeFromBottom(compact ? 26 : 30));
+    bank.setRowHeight(compact ? 32 : 40);
+    bank.setBounds(area);
+    bankEmpty.setBounds(area.removeFromTop(48));
 }
 
 auto ClipPanel::bankRows(const juce::SparseSet<int> &rows) const -> std::vector<int>
@@ -169,12 +243,33 @@ auto ClipPanel::bankRows(const juce::SparseSet<int> &rows) const -> std::vector<
     return result;
 }
 
+void ClipPanel::remapBankSelection(const juce::SparseSet<int> &selected)
+{
+    const auto &clips = studio.project().clips;
+    juce::SparseSet<int> remapped;
+    for (int i = 0; i < selected.size(); ++i)
+    {
+        const auto index = static_cast<std::size_t>(selected[i]);
+        if (index >= bankIds.size())
+            continue;
+        const auto current = std::ranges::find(clips, bankIds[index], &clips::Clip::id);
+        if (current != clips.end())
+            remapped.addRange(
+                juce::Range<int>::withStartAndLength(static_cast<int>(current - clips.begin()), 1));
+    }
+    bank.setSelectedRows(remapped);
+}
+
 void ClipPanel::refreshBank(bool switched)
 {
     const juce::ScopedValueSetter guard(refreshingBank, true);
+    const auto selected = bank.getSelectedRows();
     bank.updateContent();
     bank.repaint();
-    const auto size = getNumRows();
+    const auto &clips = studio.project().clips;
+    const auto size = static_cast<int>(clips.size());
+    const auto bankChanged =
+        !std::ranges::equal(bankIds, clips, {}, std::identity{}, &clips::Clip::id);
     if (switched)
     {
         bank.deselectAllRows();
@@ -192,11 +287,21 @@ void ClipPanel::refreshBank(bool switched)
         pendingBankRow = -1;
         pendingBankSize = -1;
     }
-    else if (size > bankSize)
+    else if (size && studio.lastCaptureVersion() != bankCaptureVersion)
         bank.selectRow(size - 1);
-    bankSize = size;
+    else if (bankChanged)
+        remapBankSelection(selected);
+    bankCaptureVersion = studio.lastCaptureVersion();
+    if (bankChanged)
+    {
+        bankIds.clear();
+        bankIds.reserve(clips.size());
+        for (const auto &clip : clips)
+            bankIds.push_back(clip.id);
+    }
     bankTitle.setText(tr("Banco · ") + juce::String(size), juce::dontSendNotification);
     timeline.setBankClips(bankRows(bank.getSelectedRows()));
+    refreshPitch(bank.getNumSelectedRows() == 1 ? bank.getSelectedRow(0) : -1);
 }
 
 void ClipPanel::confirmBankRemoval()
@@ -248,23 +353,6 @@ void ClipPanel::confirmBankRemoval()
 
 auto ClipPanel::getNumRows() -> int { return static_cast<int>(studio.project().clips.size()); }
 
-auto ClipPanel::getNameForRow(int row) -> juce::String
-{
-    if (!juce::isPositiveAndBelow(row, getNumRows()))
-        return {};
-    const auto &clip = studio.project().clips[static_cast<std::size_t>(row)];
-    const auto origin = clip.source == 3   ? tr("Percusión")
-                        : clip.source == 0 ? tr("Deck A")
-                        : clip.source == 1 ? tr("Deck B")
-                                           : tr("Máster");
-    return clipText(clip.name) + tr(" · ") + origin +
-           (studio.wave(row) ? tr(" · ") + (clip.steps ? juce::String(clip.steps) + tr(" pasos")
-                                                       : juce::String(clip.bars) + tr(" compases"))
-                             : tr(" · Toma no disponible"));
-}
-
-auto ClipPanel::getTooltipForRow(int row) -> juce::String { return getNameForRow(row); }
-
 auto ClipPanel::getDragSourceDescription(const juce::SparseSet<int> &rows) -> juce::var
 {
     const auto chosen = bankRows(rows);
@@ -274,36 +362,12 @@ auto ClipPanel::getDragSourceDescription(const juce::SparseSet<int> &rows) -> ju
     return clipBankDrag(studio.version(), chosen);
 }
 
-void ClipPanel::paintListBoxItem(int row, juce::Graphics &g, int width, int height, bool selected)
-{
-    if (!juce::isPositiveAndBelow(row, getNumRows()))
-        return;
-    const auto &clip = studio.project().clips[static_cast<std::size_t>(row)];
-    const auto available = studio.wave(row) != nullptr;
-    const auto accent = available ? clipColour(clip.source, deckColours) : style::kScale;
-    auto bounds = juce::Rectangle<float>{0.5F, 0.5F, static_cast<float>(width) - 2.F,
-                                         static_cast<float>(height) - 5.F};
-    g.setColour(clipFill(clip.source, available, deckColours));
-    g.fillRoundedRectangle(bounds, 3.F);
-    g.setColour(selected ? style::kFocus : accent);
-    g.drawRoundedRectangle(bounds, 3.F, selected ? 2.F : 1.F);
-    auto inner = bounds.getLargestIntegerWithin().reduced(8, 0);
-    const auto duration = available ? clipSource(clip.source) + tr(" · ") +
-                                          (clip.steps ? juce::String(clip.steps) + tr(" p.")
-                                                      : juce::String(clip.bars) + tr(" c."))
-                                    : tr("No disponible");
-    auto suffix = inner.removeFromRight(available ? 55 : 79);
-    g.setFont(style::font(13.F, true));
-    g.setColour(available ? clipInk(clip.source, deckColours) : style::kScale);
-    g.drawFittedText(clipText(clip.name), inner, juce::Justification::centredLeft, 1);
-    g.drawFittedText(duration, suffix, juce::Justification::centredRight, 1);
-}
-
 void ClipPanel::selectedRowsChanged(int)
 {
     if (refreshingBank)
         return;
     timeline.setBankClips(bankRows(bank.getSelectedRows()));
+    refreshPitch(bank.getNumSelectedRows() == 1 ? bank.getSelectedRow(0) : -1);
     refreshEditor();
     refreshOutput();
 }

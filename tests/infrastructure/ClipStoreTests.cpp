@@ -161,7 +161,8 @@ void removeSyncColumn(const fs::path &folder)
 {
     // Reproduce the preceding schema, where every recording was a manual take or sample.
     const auto db = sql::open(folder / "clips.sqlite3");
-    sql::execute(db.get(), "ALTER TABLE recordings DROP COLUMN synced; PRAGMA user_version=4");
+    sql::execute(db.get(), "ALTER TABLE recordings DROP COLUMN preserve_pitch; "
+                           "ALTER TABLE recordings DROP COLUMN synced; PRAGMA user_version=4");
 }
 } // namespace
 
@@ -255,12 +256,13 @@ TEST_CASE("Compases migrates projects and old takes without modifying WAV bytes"
     CHECK(saved.clips.front().ticks() == kBar);
     CHECK(saved.clips.front().source == 2);
     CHECK_FALSE(saved.clips.front().synced);
+    CHECK_FALSE(saved.clips.front().preservePitch);
     CHECK(store.read(saved.clips.front())->left.size() == take.frames);
     CHECK(bytes(migratedWave) == bytes(original));
     const auto db = sql::open(folder / "clips.sqlite3");
     sql::Statement version(db.get(), "PRAGMA user_version");
     REQUIRE(version.step());
-    CHECK(version.integer(0) == 5);
+    CHECK(version.integer(0) == 6);
     CHECK(saved.patternId == 0);
     CHECK(saved.title == "Base");
     CHECK(saved.bars == 8);
@@ -458,6 +460,7 @@ TEST_CASE("Compases upgrades v4 while saving deck-length takes at their original
         REQUIRE(restored.front().clips.size() == 3);
         const auto &clip = restored.front().clips.back();
         CHECK(clip.synced);
+        CHECK_FALSE(clip.preservePitch);
         CHECK(clip.ticks() == synced.ticks());
         CHECK(clip.frames == synced.frames);
         const auto pcm = store.read(clip);
@@ -471,6 +474,100 @@ TEST_CASE("Compases upgrades v4 while saving deck-length takes at their original
     REQUIRE(version.step());
     CHECK(version.integer(0) == 4);
     CHECK_FALSE(fs::exists(folder / "respaldo-v4-2"));
+}
+
+TEST_CASE("Compases migrates v5 and saves pitch settings per take without rewriting WAVs",
+          "[clips]")
+{
+    const Sandbox data;
+    const auto folder = data.userData();
+    auto mix = project();
+    auto &take = mix.clips.front();
+    take.synced = true;
+    fs::path wave;
+    {
+        ClipStore store(folder);
+        store.save(mix);
+        wave = store.write(take.id, silence(take));
+    }
+    const auto original = bytes(wave);
+    {
+        const auto db = sql::open(folder / "clips.sqlite3");
+        sql::execute(db.get(),
+                     "ALTER TABLE recordings DROP COLUMN preserve_pitch; PRAGMA user_version=5");
+    }
+    for (const auto enabled : {true, false})
+    {
+        ClipStore store(folder);
+        auto restored = store.projects().at(0);
+        REQUIRE(restored.clips.size() == 2);
+        const auto &previous = restored.clips.front();
+        CHECK(previous.synced);
+        CHECK(previous.preservePitch != enabled);
+        CHECK(previous.id == take.id);
+        CHECK(previous.frames == take.frames);
+        CHECK(restored.parts == mix.parts);
+        CHECK_FALSE(restored.clips.at(1).preservePitch);
+        restored.clips.front().preservePitch = enabled;
+        store.save(restored);
+        CHECK(bytes(wave) == original);
+    }
+    ClipStore store(folder);
+    CHECK(!store.projects().at(0).clips.at(0).preservePitch);
+    const auto backup = sql::open(folder / "respaldo-v5-1" / "clips.sqlite3");
+    sql::Statement version(backup.get(), "PRAGMA user_version");
+    REQUIRE(version.step());
+    CHECK(version.integer(0) == 5);
+    CHECK_FALSE(fs::exists(folder / "respaldo-v5-2"));
+}
+
+TEST_CASE("Compases rejects invalid pitch marks and rolls back a failed toggle", "[clips]")
+{
+    const Sandbox data;
+    const auto folder = data.userData();
+    auto mix = project();
+    mix.clips.front().synced = true;
+    ClipStore store(folder);
+    store.save(mix);
+    const auto db = sql::open(folder / "clips.sqlite3");
+    CHECK_THROWS_AS(sql::execute(db.get(), "UPDATE recordings SET preserve_pitch=2"),
+                    std::runtime_error);
+    CHECK_THROWS_AS(sql::execute(db.get(), "UPDATE recordings SET preserve_pitch=1 WHERE synced=0"),
+                    std::runtime_error);
+    mix.clips.back().preservePitch = true;
+    CHECK_THROWS_AS(store.save(mix), std::runtime_error);
+    mix.clips.back().preservePitch = false;
+    mix.clips.front().preservePitch = true;
+    mix.clips.front().frames = 16;
+    CHECK_THROWS_AS(store.save(mix), std::runtime_error);
+    mix.clips.front().frames = framesAt(kBar, mix.clips.front().rate, mix.bpm100);
+    REQUIRE(valid(mix));
+    sql::execute(db.get(), "CREATE TRIGGER refuse_pitch BEFORE INSERT ON recordings "
+                           "WHEN NEW.preserve_pitch=1 BEGIN SELECT Raise(ABORT,'fixture'); END");
+    CHECK_THROWS_AS(store.save(mix), std::runtime_error);
+    const auto restored = store.projects().at(0);
+    REQUIRE(restored.clips.size() == 2);
+    CHECK_FALSE(restored.clips.front().preservePitch);
+    CHECK_FALSE(restored.clips.back().preservePitch);
+    CHECK(restored.parts == mix.parts);
+}
+
+TEST_CASE("Compases preserves the saved tempo when a marked take exceeds the new speed limit",
+          "[clips]")
+{
+    const Sandbox data;
+    ClipStore store(data.userData());
+    Clip clip{"limit", "Límite", 0, 1, 48000, 384000, 0, true, true};
+    Project mix{"limit", "Proyecto", 12000, {clip}, {}};
+    store.save(mix);
+    ++mix.bpm100;
+    CHECK_THROWS_AS(store.save(mix), std::runtime_error);
+    const auto previous = store.projects().at(0);
+    CHECK(previous.bpm100 == 12000);
+    CHECK(previous.clips.at(0).preservePitch);
+    mix.clips.at(0).preservePitch = false;
+    store.save(mix);
+    CHECK(store.projects().at(0).bpm100 == mix.bpm100);
 }
 
 TEST_CASE("Compases rejects an invalid sync designation without changing saved takes", "[clips]")
@@ -713,7 +810,7 @@ TEST_CASE("Compases preserves unsupported and damaged databases", "[clips]")
             store.save(project());
         }
         auto connection = sql::open(database);
-        sql::execute(connection.get(), "PRAGMA user_version=6");
+        sql::execute(connection.get(), "PRAGMA user_version=7");
     }
     SECTION("corruption")
     {

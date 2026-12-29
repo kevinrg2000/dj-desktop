@@ -20,3 +20,13 @@ Una toma grabada a mayor tempo que el proyecto necesitaba interpolación ascende
 - Medir con 44,1 y 48 kHz, incluidas tasas mixtas, en 125→120, 150→100, 180→90 y 200→60 BPM. Probar 0,1, 0,5 y 0,75 de la frecuencia de Nyquist de origen. Objetivos de ±0,5 dB en la fundamental y un residuo interior de −40 dB o menos frente a la señal ideal. Medir aparte los extremos, sin desplazar ni cruzar recortes.
 - Mantener iguales las tomas manuales y las que usan una muestra por frame. Tratar como caso límite los recortes más cortos que el radio del filtro. Revisar silencio, fallos, pico, rendimientos, preescucha, exportación y envío. El nivel puede variar entre rangos si el pico global requiere otra normalización.
 - No editar la interfaz ni aplicar cambios persistentes a una toma. Repetir la auditoría y las pruebas del primer corte sobre el nuevo manifiesto.
+
+## Seguimiento y conservación de tono aprobados
+
+Activación explícita por menú de SYNC. Mantener la relación musical más próxima al iniciar, una alineación puntual y luego solo una corrección de velocidad acotada a ±1 % en cada bloque. Dejar la velocidad nominal si no hay referencias válidas. Rechazar capturas de rejilla del seguidor y cancelar ante interrupción del transporte. Verificar ambos sentidos, deriva, ausencia de rejilla, cambio de referencia, toma de control manual, parada y reconexión.
+
+Guardar por toma de Rejilla la opción de conservar altura al ajustarse al proyecto. Probar migración con el valor desactivado, reapertura, frecuencia, ataques, duración, límites, estéreo, original intacto y envío. Comprobar las dos interfaces con salida simulada, repetir pruebas instrumentadas y auditar el mismo código antes del envío a la rama.
+
+## Altura de las ondas superiores
+
+Propuesta de Designer aprobada por Kevin. Iniciar en 8 s · Auto. Calcular una referencia estable con bloques activos de cada pista, dibujar intensidad sólida y picos tenues, con una escala común a los dos canales del mismo deck. Evitar elevar el ruido o mostrar actividad en el silencio. Mantener el zoom temporal, los cinco porcentajes, los colores y la cuadrícula sin modificar el PCM ni la miniatura. Comparar igual pico y distinta energía, ambos canales, temas de distinta intensidad, silencios, desplazamiento y retorno desde el modo manual.

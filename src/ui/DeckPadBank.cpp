@@ -97,13 +97,12 @@ void DeckPads::show(bool hasTrack, const audio::DeckSnapshot &snapshot, const ju
     range.setTitle(tr("Rango de pitch") + " · " + range.getButtonText());
     shift.showSelected(state.shift, *this);
     scratch.showSelected(state.scratch, *this);
-    sync.showSelected(state.sync, *this);
+    refreshSync(hasTrack, state);
     keyLock.showSelected(state.sound.keyLock, *this);
     cue.showSelected(state.audition, *this);
     loop.setToggleState(hasTrack && state.sound.loop, juce::dontSendNotification);
     showBank(state, hasTrack, snapshot);
-    for (auto *control :
-         std::array<juce::Component *, 7>{&jog, &cue, &loop, &half, &twice, &sync, &tap})
+    for (auto *control : std::array<juce::Component *, 6>{&jog, &cue, &loop, &half, &twice, &tap})
         control->setEnabled(hasTrack);
     jog.show(snapshot, state, state.vinylHeld ? tr("Retenido") : caption);
 }

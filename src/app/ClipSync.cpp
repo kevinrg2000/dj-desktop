@@ -87,6 +87,10 @@ auto ClipStudio::gridTake(int source, int bars) const -> GridTake
     const auto id = static_cast<audio::Deck>(source);
     const auto &edit = impl->grid->edit(id);
     const auto &deck = snapshot.decks[index];
+    const auto &controls = impl->controls->decks[index];
+    if (controls.following || controls.followPending)
+        return blocked(source == 0 ? "Deja de seguir a B para grabar por rejilla"
+                                   : "Deja de seguir a A para grabar por rejilla");
     if (const auto *error = checkDeck(edit, impl->controls->decks[index], deck))
         return blocked(error);
     if (impl->session.loadGeneration(id) != edit.generation)

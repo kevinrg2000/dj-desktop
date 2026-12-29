@@ -221,8 +221,9 @@ void checkWaveGeneration(Rig &rig, juce::Slider &wave, const juce::File &replace
 void checkWaveScale(Rig &rig)
 {
     auto &zoom = control<juce::ComboBox>(rig.cabin, "wave-zoom");
-    check(zoom.getSelectedId() == 8 && zoom.getText().contains("100 %"),
-          "wave scale defaults to eight seconds and unity height");
+    check(zoom.getSelectedId() == 8 && zoom.getText().endsWith("Auto") &&
+              zoom.getDescription().contains(juce::String::fromUTF8("automática por pista")),
+          "wave scale defaults to eight seconds and automatic height");
     rig.position(20.0);
     for (int percent : {50, 75, 100, 150, 200})
     {
@@ -259,7 +260,11 @@ void checkWaveScale(Rig &rig)
     check(zoom.getSelectedId() == 1, "keyboard moves to the one-second window");
     zoom.onChange();
     check(zoom.getText().contains("200 %"), "keyboard retains height");
+    zoom.setSelectedId(209, juce::sendNotificationSync);
+    check(zoom.getSelectedId() == 1 && zoom.getText().endsWith("Auto"),
+          "restoring automatic height preserves the selected timescale");
     zoom.setSelectedId(100, juce::sendNotificationSync);
+    check(zoom.getText().endsWith("100 %"), "manual unity scale is still available");
 }
 
 void checkWaveZoom(Rig &rig)
@@ -579,7 +584,7 @@ void checkWavePresentations(const juce::File &screenshots)
     const GestureWorkspace workspace;
     Rig rig(workspace.path);
     auto &zoom = control<juce::ComboBox>(rig.cabin, "wave-zoom");
-    check(zoom.getNumItems() == 19 && zoom.getSelectedId() == 8 && zoom.getText().endsWith("100 %"),
+    check(zoom.getNumItems() == 20 && zoom.getSelectedId() == 8 && zoom.getText().endsWith("Auto"),
           "all waveform settings share the existing zoom selector");
     check(rig.session.loadMix(Deck::a, waveformData(), "Forma de prueba A") != 0 &&
               rig.session.loadMix(Deck::b, waveformData(), "Forma de prueba B") != 0,
@@ -612,7 +617,11 @@ void checkWavePresentations(const juce::File &screenshots)
               zoom.getDescription().contains("Solo B"),
           "channel changes preserve both zoom settings and deck choice");
     zoom.setSelectedId(8, juce::sendNotificationSync);
+    zoom.setSelectedId(209, juce::sendNotificationSync);
+    check(zoom.getSelectedId() == 8 && zoom.getText().endsWith("Auto"),
+          "restoring automatic height preserves the selected timescale");
     zoom.setSelectedId(100, juce::sendNotificationSync);
+    check(zoom.getText().endsWith("100 %"), "manual unity scale is still available");
     captureWaveViews(rig, zoom, screenshots);
 }
 } // namespace

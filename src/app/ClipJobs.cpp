@@ -121,6 +121,20 @@ auto perform(const std::filesystem::path &path, ClipRequest request) -> ClipResu
         loadWaves(result, store, request.project);
     else if (request.job == ClipJob::render)
         result.rendered = prepareMix(store, request);
+    else if (request.job == ClipJob::preservePitch)
+    {
+        try
+        {
+            (void)store.read(request.project.clips.at(static_cast<std::size_t>(request.bankIndex)));
+        }
+        catch (const std::runtime_error &)
+        {
+            result.takeUnavailable = true;
+            result.error = tr("Toma no disponible");
+            return result;
+        }
+        store.save(request.project);
+    }
     else
     {
         if (request.job == ClipJob::capture)

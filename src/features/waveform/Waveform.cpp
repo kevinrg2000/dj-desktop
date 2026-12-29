@@ -276,23 +276,6 @@ auto Waveform::range(std::size_t begin, std::size_t end) const noexcept -> Peaks
     return result;
 }
 
-auto Waveform::rms(std::size_t begin, std::size_t end) const noexcept -> float
-{
-    end = std::min(end, frames);
-    if (begin >= end || energyPrefix.empty())
-        return 0.F;
-    const auto prefixAt = [this](std::size_t frame)
-    {
-        const auto block = std::min(frame / energyBlockFrames, energyPrefix.size() - 2);
-        const auto start = block * energyBlockFrames;
-        const auto width = std::min(frames - start, energyBlockFrames);
-        const auto fraction = static_cast<double>(frame - start) / static_cast<double>(width);
-        return std::lerp(energyPrefix[block], energyPrefix[block + 1], fraction);
-    };
-    const auto mean = (prefixAt(end) - prefixAt(begin)) / static_cast<double>(end - begin);
-    return static_cast<float>(std::sqrt(std::max(0., mean)));
-}
-
 auto analyze(std::span<const float> left, std::span<const float> right, double sampleRateHz,
              const std::function<bool()> &cancelled, double knownBpm,
              const library::Analysis *cached) -> std::shared_ptr<const Waveform>
@@ -305,11 +288,12 @@ auto analyze(std::span<const float> left, std::span<const float> right, double s
     output->rate = sampleRateHz;
     auto &base = output->levels.emplace_back();
     const auto bins = (left.size() + Waveform::kFramesPerBin - 1) / Waveform::kFramesPerBin;
-    constexpr std::size_t kMaxEnergyBlocks = 8192, kMinBinsPerEnergyBlock = 4;
-    const auto energyBins = std::max(kMinBinsPerEnergyBlock, (bins - 1) / kMaxEnergyBlocks + 1);
-    output->energyBlockFrames = energyBins * Waveform::kFramesPerBin;
-    output->energyPrefix.resize((bins - 1) / energyBins + 2);
-    double energy{};
+    // Auto needs the same time resolution on a long track as on a short crop.
+    // Up to 1.44 MiB per stereo track at the engine limit of 24 million frames.
+    constexpr std::size_t kEnergyBins = 4;
+    output->energyBlockFrames = kEnergyBins * Waveform::kFramesPerBin;
+    output->energyPrefix.resize((bins - 1) / kEnergyBins + 2);
+    std::array<double, 2> energy{};
     base.reserve(bins);
     for (std::size_t bin = 0; bin < bins; ++bin)
     {
@@ -324,11 +308,12 @@ auto analyze(std::span<const float> left, std::span<const float> right, double s
                 return {};
             peak = merge(peak, {left[i], left[i], right[i], right[i]});
             const double l = left[i], r = right[i];
-            energy += (l * l + r * r) * .5;
+            energy[0] += l * l;
+            energy[1] += r * r;
         }
         base.push_back(peak);
-        if ((bin + 1) % energyBins == 0 || bin + 1 == bins)
-            output->energyPrefix[bin / energyBins + 1] = energy;
+        if ((bin + 1) % kEnergyBins == 0 || bin + 1 == bins)
+            output->energyPrefix[bin / kEnergyBins + 1] = energy;
     }
     while (output->levels.back().size() > 1)
     {

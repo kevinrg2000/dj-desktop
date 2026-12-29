@@ -33,6 +33,7 @@ template <typename Mode> struct WaveChoice
 using VisibleDecks = WaveDisplay::VisibleDecks;
 using Channels = waveDrawing::Channels;
 constexpr int kSavedLoops = 208;
+constexpr int kAutoHeight = 209;
 constexpr std::array kColours{WaveChoice{206, false, "Por deck"},
                               WaveChoice{207, true, "Por bandas"}};
 constexpr std::array kDeckViews{WaveChoice{201, VisibleDecks::both, "A y B"},
@@ -139,6 +140,7 @@ void Cabin::configureZoom()
         zoom.addItem(juce::String(seconds) + tr(" s"), seconds);
     zoom.addSeparator();
     zoom.addSectionHeading(tr("Altura de la onda"));
+    zoom.addItem(tr("Auto por canción"), kAutoHeight);
     for (int percent : kHeights)
         zoom.addItem(juce::String(percent) + " %", percent);
     addWaveViews(zoom, "Ondas visibles", kDeckViews);
@@ -155,13 +157,18 @@ void Cabin::setWaveZoom(int choice)
 {
     if (std::ranges::find(kWindows, choice) != kWindows.end())
         waveSeconds = choice;
+    else if (choice == kAutoHeight)
+        wavePercent = 0;
     else if (std::ranges::find(kHeights, choice) != kHeights.end())
         wavePercent = choice;
+    const auto heightLabel = wavePercent == 0 ? tr("Auto") : juce::String(wavePercent) + " %";
+    zoom.changeItemText(kAutoHeight, wavePercent == 0 ? tr("Auto por canción (actual)")
+                                                      : tr("Auto por canción"));
     for (int seconds : kWindows)
     {
         auto label = juce::String(seconds) + tr(" s");
         if (seconds == waveSeconds)
-            label += tr(" · ") + juce::String(wavePercent) + " %";
+            label += tr(" · ") + heightLabel;
         zoom.changeItemText(seconds, label);
     }
     for (int percent : kHeights)
@@ -182,6 +189,7 @@ void Cabin::setWaveZoom(int choice)
     zoom.setDescription(
         tr("Ondas visibles · ") + decks + tr(". Canales por pista · ") + channels +
         tr(". Color · ") + colour +
+        (wavePercent == 0 ? tr(". Altura automática por pista") : tr(". Altura · ") + heightLabel) +
         (options.savedLoops ? tr(". Loops guardados visibles") : tr(". Loops guardados ocultos")));
     session.setWaveOptions(options);
     describeWaveMode(preparingBands, unavailableBands);

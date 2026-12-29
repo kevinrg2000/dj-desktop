@@ -86,6 +86,7 @@ struct DeckControls
     std::shared_ptr<const library::Track> markSource;
     double markDuration{};
     bool unconfirmedLoop{}, phaseSynced{};
+    bool following{}, correcting{}, followPending{};
     std::uint64_t markRequest{};
     unsigned dirtyMarks{};
     bool marksReady{};
@@ -142,6 +143,8 @@ class LiveControls final
     void setCrossfaderCurve(audio::CrossfaderCurve curve) { session.setCrossfaderCurve(curve); }
     auto adaptiveEq() const -> bool { return session.adaptiveEq(); }
     void setAdaptiveEq(bool enabled) { session.setAdaptiveEq(enabled); }
+    auto followBlocker(audio::Deck) const -> juce::String;
+    void toggleFollow(audio::Deck);
     void update(const ViewState &view);
     void updatePlatters();
     void dispatch(const juce::String &id, float value);
@@ -212,6 +215,11 @@ class LiveControls final
     void loop(Deck id, const String &name, std::optional<double> padBeats = {});
     void tap(Deck id);
     void match(Deck id);
+    std::optional<Deck> follower;
+    std::uint64_t followTicket{};
+    void stopFollowing();
+    void followPitch(Deck);
+    void updateFollow(const audio::Snapshot &);
     void invalidatePhase();
     void updatePhase(const audio::Snapshot &snapshot);
     auto tempoDeckReady(Deck id, const audio::Snapshot &) const -> bool;

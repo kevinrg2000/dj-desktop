@@ -45,20 +45,7 @@ void noteManualTrackControl(Session &session, audio::Deck id, DeckControls &deck
         resetTrackControls(session, id, deck, generation);
 }
 
-auto speedAdjustment(const DeckControls &deck) -> double
-{
-    const auto extent = LiveControls::kRanges[static_cast<std::size_t>(deck.range)];
-    return std::clamp((deck.pitch * 2 - 1) * extent + static_cast<double>(deck.bend) +
-                          static_cast<double>(deck.jogBend),
-                      -.6, .6);
-}
 } // namespace
-
-auto DeckControls::speed() const -> float { return static_cast<float>(1 + speedAdjustment(*this)); }
-auto DeckControls::effectiveTempo() const -> double
-{
-    return std::fma(tempo, speedAdjustment(*this), tempo);
-}
 
 void LiveControls::inform(const String &message)
 {
@@ -67,6 +54,7 @@ void LiveControls::inform(const String &message)
 }
 void LiveControls::apply(Deck id)
 {
+    followPitch(id);
     auto &d = state(id);
     for (std::size_t i = 0; i < decks.size(); ++i)
     {
@@ -129,6 +117,7 @@ void LiveControls::update(const ViewState &view)
         const auto id = static_cast<Deck>(i);
         if (d.generation != t.generation)
         {
+            stopFollowing();
             rearm(i == 0 ? "a.pitch" : "b.pitch");
             decks[0].sync = decks[1].sync = false;
             resetTrackControls(session, id, d, t.generation);
@@ -175,6 +164,7 @@ void LiveControls::update(const ViewState &view)
         releaseInterruptedPads(id, deck, view.engine.connected);
     }
     updatePhase(view.engine);
+    updateFollow(view.engine);
     updatePlatters();
 }
 void LiveControls::dispatch(const String &id, float value)
@@ -261,6 +251,8 @@ void LiveControls::channel(Deck id, const String &name, float value)
 void LiveControls::manualPitch(Deck id, double position)
 {
     auto &d = state(id);
+    if (follower == id)
+        stopFollowing();
     if (position != d.pitch || d.sync)
     {
         noteManualTrackControl(session, id, d);
@@ -357,6 +349,8 @@ void LiveControls::press(Deck id, const String &name)
     }
     if (name == "range")
     {
+        if (follower == id)
+            stopFollowing();
         rearm(id == Deck::a ? "a.pitch" : "b.pitch");
         session.cancelPhase();
         d.sync = false;

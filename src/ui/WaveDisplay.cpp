@@ -264,7 +264,8 @@ void WaveDisplay::Lane::setGrid(const grid::BeatGrid &next, bool editing, bool c
 void WaveDisplay::Lane::setZoom(int seconds, int percent)
 {
     const auto next = std::clamp(seconds, kMinWindowSeconds, kMaxWindowSeconds);
-    const auto scale = static_cast<float>(std::clamp(percent, 50, 200)) / 100.F;
+    const auto scale =
+        percent == 0 ? 0.F : static_cast<float>(std::clamp(percent, 50, 200)) / 100.F;
     if (next != zoom)
         cancelDrag();
     else if (scale != heightScale)

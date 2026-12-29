@@ -364,7 +364,8 @@ class WaveZoomSample final : public juce::Component
         const auto area = getLocalBounds().toFloat().reduced(3.F);
         waveDrawing::peaks(graphics, waveform, area.withTrimmedBottom(waveDrawing::kTimeTickHeight),
                            view, false, style::kDeckA);
-        waveDrawing::timeTicks(graphics, area, view, 32.);
+        const auto duration = static_cast<double>(waveform.frameCount()) / waveform.sampleRate();
+        waveDrawing::timeTicks(graphics, area, view, duration);
         waveDrawing::playhead(graphics, area.withTrimmedBottom(waveDrawing::kTimeTickHeight),
                               area.getCentreX(), true);
     }
@@ -444,6 +445,64 @@ void waveformZoomPixels()
                            static_cast<float>(percent) / 100.F};
             capture(sample, folder, "onda-" + juce::String(seconds) + "s-" + juce::String(percent));
         }
+}
+
+auto autoHeightFixture() -> std::shared_ptr<const wave::Waveform>
+{
+    constexpr std::size_t kRate = 48000;
+    std::vector<float> left(kRate * 8), right(left.size());
+    for (std::size_t frame = 0; frame < left.size(); ++frame)
+    {
+        const auto second = frame / kRate;
+        const bool dense = second < 2 || (second >= 4 && second < 7);
+        const auto sample = frame % 2 == 0 ? .7F : -.7F;
+        left[frame] = dense || frame % 256 < 2 ? sample : 0.F;
+        right[frame] = second >= 4 ? left[frame] * .5F : 0.F;
+    }
+    return wave::analyze(left, right, kRate, [] { return false; });
+}
+
+void waveformAutoHeightPixels()
+{
+    using namespace ui;
+    const auto wave = autoHeightFixture();
+    check(wave != nullptr, "non-musical Auto height fixture");
+    const auto render = [&](double start, float height)
+    {
+        juce::Image image(juce::Image::RGB, 640, 70, true);
+        juce::Graphics graphics(image);
+        graphics.fillAll(style::kWell);
+        waveDrawing::peaks(graphics, *wave, {0.F, 5.F, 640.F, 60.F}, {start, 8., height}, false,
+                           style::kDeckA);
+        return image;
+    };
+
+    const auto manual = render(0., 1.F);
+    const auto automatic = render(0., 0.F);
+    const auto shifted = render(1., 0.F);
+    for (int y = 5; y < 65; ++y)
+    {
+        check(manual.getPixelAt(100, y) == manual.getPixelAt(260, y),
+              "manual height retains the original peak display");
+        check(automatic.getPixelAt(100, y) == shifted.getPixelAt(20, y),
+              "Auto height at the same source frame is stable when scrolling");
+    }
+    const auto sparsePeak = automatic.getPixelAt(260, 10);
+    check(automatic.getPixelAt(100, 10) == style::kDeckA && sparsePeak != style::kWell &&
+              sparsePeak != style::kDeckA,
+          "Auto shows distinct RMS bodies where the peak height is the same");
+    check(automatic.getPixelAt(100, 50) == style::kWell &&
+              automatic.getPixelAt(400, 50) == style::kDeckA &&
+              automatic.getPixelAt(100, 5) == style::kWell,
+          "Auto preserves the silent right channel and leaves top margin");
+
+    const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile("grid-screens");
+    check(folder.createDirectory().wasOk(), "Auto height screenshots");
+    WaveZoomSample sample(*wave);
+    sample.view = {0., 8., 1.F};
+    capture(sample, folder, "altura-manual-100", 2);
+    sample.view.heightScale = 0.F;
+    capture(sample, folder, "altura-auto", 2);
 }
 
 auto find(juce::Component &parent, const juce::String &id) -> juce::Component *
@@ -1176,6 +1235,7 @@ void checkGrid()
     measuredGrid();
     upperPulseStrip();
     waveformZoomPixels();
+    waveformAutoHeightPixels();
     overviewDynamics();
     loopMarkerPixels();
     barLineRendering();

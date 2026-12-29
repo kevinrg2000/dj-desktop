@@ -98,6 +98,9 @@ class Session final
     [[nodiscard]] auto replacementReceipt(audio::Deck) const -> ReplacementReceipt;
     auto trackMemory() -> io::MarkQueue &;
     auto pendingMarks() noexcept -> io::MarkQueue * { return memory.get(); }
+    auto startFollow(audio::Deck, const std::optional<audio::PhaseGrid> &) -> std::uint64_t;
+    void refreshFollow(std::uint64_t, const std::optional<audio::PhaseGrid> &);
+    void cancelFollow();
     void cancelPhase();
     auto syncPhase(audio::Deck, const audio::PhaseGrid &) -> std::uint64_t;
     [[nodiscard]] auto waveOptions() const -> WaveOptions;

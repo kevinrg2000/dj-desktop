@@ -42,10 +42,11 @@ auto measuredWindow(const DeckControls &side, double seconds, int divisor)
 }
 
 auto phaseReferences(const std::array<DeckControls, 2> &decks, std::size_t follower,
-                     const audio::Snapshot &snapshot) -> std::optional<audio::PhaseGrid>
+                     const audio::Snapshot &snapshot, double ratio)
+    -> std::optional<audio::PhaseGrid>
 {
     audio::PhaseGrid grid{};
-    const auto ratio = decks[follower].syncRatio;
+
     for (std::size_t i = 0; i < decks.size(); ++i)
     {
         const auto &d = decks[i];
@@ -70,10 +71,156 @@ auto phaseReferences(const std::array<DeckControls, 2> &decks, std::size_t follo
     }
     return grid;
 }
+auto speedAdjustment(const DeckControls &deck) -> double
+{
+    const auto extent = LiveControls::kRanges[static_cast<std::size_t>(deck.range)];
+    return std::clamp((deck.pitch * 2 - 1) * extent + static_cast<double>(deck.bend) +
+                          static_cast<double>(deck.jogBend),
+                      -.6, .6);
+}
 } // namespace
+
+auto DeckControls::speed() const -> float { return static_cast<float>(1 + speedAdjustment(*this)); }
+auto DeckControls::effectiveTempo() const -> double
+{
+    return std::fma(tempo, speedAdjustment(*this), tempo);
+}
+
+auto LiveControls::followBlocker(Deck id) const -> juce::String
+{
+    if (id != Deck::a && id != Deck::b)
+        return tr("Elige el deck A o B.");
+    if (follower)
+        return tr("Desactiva primero el seguimiento actual.");
+    const auto view = session.snapshot();
+    if (!view.connected)
+        return tr("Conecta una salida de audio.");
+    const auto capture = session.captureStatus().state;
+    if (capture == audio::CaptureState::waiting || capture == audio::CaptureState::recording)
+        return tr("Espera a que termine la captura de Compases.");
+    for (std::size_t i = 0; i < decks.size(); ++i)
+    {
+        const auto &d = decks[i];
+        const auto &voice = view.decks[i];
+        if (!tempoDeckReady(static_cast<Deck>(i), view))
+            return tr("Carga una pista en ambos decks.");
+        if (!std::isfinite(d.tempo) || d.tempo <= 0.)
+            return tr("Faltan BPM. Usa Rejilla o Tap.");
+        if (voice.state != audio::State::playing || !voice.playRequested)
+            return tr("Reproduce ambos decks.");
+        if (voice.confirmedLoop || d.sound.loop || d.heldRolls || voice.rollSlot)
+            return tr("Desactiva Loop o Roll.");
+        if (voice.commandPending || voice.spinning || voice.reversing || d.touch || d.reverseHeld ||
+            d.audition || d.bend != 0.F || d.jogBend != 0.F)
+            return tr("Espera a que ambos decks estén estables.");
+    }
+    const auto i = static_cast<std::size_t>(id);
+    const auto &d = decks[i];
+    if (!tempo::nearest({d.tempo, d.effectiveTempo(), 0., d.range}, decks[1U - i].effectiveTempo()))
+        return tr("El tempo de referencia supera el rango de pitch disponible.");
+    return {};
+}
+
+void LiveControls::toggleFollow(Deck id)
+{
+    if (follower == id)
+        return stopFollowing();
+    const auto reject = [this](const juce::String &reason)
+    {
+        inform(reason);
+        juce::AccessibilityHandler::postAnnouncement(
+            reason, juce::AccessibilityHandler::AnnouncementPriority::medium);
+    };
+    if (const auto blocker = followBlocker(id); blocker.isNotEmpty())
+        return reject(blocker);
+    const auto i = static_cast<std::size_t>(id);
+    auto &d = decks[i];
+    auto &other = decks[1U - i];
+    const auto choice =
+        tempo::nearest({d.tempo, d.effectiveTempo(), 0., d.range}, other.effectiveTempo());
+    if (!choice)
+        return;
+    const auto view = session.snapshot();
+    const auto grid = phaseReferences(decks, i, view, choice->ratio);
+    followTicket = session.startFollow(id, grid);
+    if (!followTicket)
+        return reject(tr("No se pudo iniciar el seguimiento. Revisa ambos decks."));
+    session.cancelPhase();
+    follower = id;
+    other.sync = false;
+    d.followPending = d.sync = true;
+    d.phaseSynced = false;
+    d.phaseTicket = 0;
+    d.pitch = choice->pitch;
+    d.range = choice->range;
+    d.syncRatio = choice->ratio;
+    rearm(id == Deck::a ? "a.pitch" : "b.pitch");
+    apply(id);
+    if (grid)
+        d.phaseTicket = session.syncPhase(id, *grid);
+}
+
+void LiveControls::stopFollowing()
+{
+    if (!follower)
+        return;
+    auto &d = state(*follower);
+    rearm(*follower == Deck::a ? "a.pitch" : "b.pitch");
+    session.cancelFollow();
+    session.cancelPhase();
+    d.sync = d.phaseSynced = d.followPending = d.following = d.correcting = false;
+    d.syncRatio = 1.;
+    d.phaseTicket = 0;
+    follower.reset();
+}
+
+void LiveControls::followPitch(Deck changed)
+{
+    if (!follower)
+        return;
+    auto &d = state(*follower);
+    const auto &other = state(changed);
+    if (other.sound.loop || other.heldRolls || other.reverseHeld)
+        return stopFollowing();
+    if (changed == *follower)
+        return;
+    const auto match = tempo::position({d.tempo, d.effectiveTempo(), 0., d.range},
+                                       other.effectiveTempo() * d.syncRatio);
+    if (!match)
+    {
+        stopFollowing();
+        return inform(tr("Seguimiento detenido. Tempo fuera de rango."));
+    }
+    if (d.pitch == match->pitch && d.range == match->range)
+        return;
+    d.pitch = match->pitch;
+    d.range = match->range;
+    rearm(*follower == Deck::a ? "a.pitch" : "b.pitch");
+    apply(*follower);
+}
+
+void LiveControls::updateFollow(const audio::Snapshot &view)
+{
+    if (!follower)
+        return;
+    const auto i = static_cast<std::size_t>(*follower);
+    auto &d = decks[i];
+    if (!view.connected || !d.sync || !decks[0].trackReady || !decks[1].trackReady)
+        return stopFollowing();
+    if (view.follow.ticket != followTicket)
+        return;
+    if (!view.follow.active)
+        return stopFollowing();
+    d.followPending = false;
+    d.following = true;
+    d.phaseSynced = view.follow.aligned;
+    d.correcting = view.follow.correcting;
+    session.refreshFollow(followTicket, phaseReferences(decks, i, view, d.syncRatio));
+}
 
 void LiveControls::invalidatePhase()
 {
+    stopFollowing();
     session.cancelPhase();
     for (auto &side : decks)
     {
@@ -89,7 +236,9 @@ void LiveControls::match(Deck id)
     const auto snapshot = session.snapshot();
     if (!tempoDeckReady(id, snapshot))
         return inform(tr("Carga una pista en el deck para ajustar Sync."));
-    if (d.sync || d.shift)
+    const bool wasSynced = d.sync;
+    stopFollowing();
+    if (wasSynced || d.shift)
     {
         rearm(id == Deck::a ? "a.pitch" : "b.pitch");
         session.cancelPhase();
@@ -119,7 +268,7 @@ void LiveControls::match(Deck id)
     for (std::size_t i = 0; i < decks.size(); ++i)
         if (decks[i].reverseHeld || snapshot.decks[i].reversing)
             return inform(tr("Solo BPM · Suelta la reversa antes de alinear."));
-    const auto grid = phaseReferences(decks, static_cast<std::size_t>(id), snapshot);
+    const auto grid = phaseReferences(decks, static_cast<std::size_t>(id), snapshot, d.syncRatio);
     if (!grid)
         return inform(tr("Solo BPM · Para alinear, revisa las rejillas y desactiva los loops."));
     if (d.sync)
@@ -133,10 +282,12 @@ void LiveControls::updatePhase(const audio::Snapshot &snapshot)
     for (std::size_t i = 0; i < decks.size(); ++i)
     {
         auto &d = decks[i];
+        if (d.following || d.followPending)
+            continue;
         d.phaseSynced = false;
         if (!d.sync || !d.phaseTicket || d.phaseTicket != snapshot.phaseTicket || !snapshot.aligned)
             continue;
-        const auto grid = phaseReferences(decks, i, snapshot);
+        const auto grid = phaseReferences(decks, i, snapshot, d.syncRatio);
         if (!grid)
             continue;
         const auto error =

@@ -83,7 +83,7 @@ class Cabin final : public juce::Component, public juce::DragAndDropContainer, p
         auto keyPressed(const juce::KeyPress &) -> bool override;
     };
     WaveZoom zoom;
-    int waveSeconds{8}, wavePercent{100};
+    int waveSeconds{8}, wavePercent{};
     WaveDisplay::VisibleDecks waveDecks{WaveDisplay::VisibleDecks::both};
     waveDrawing::Channels waveChannels{waveDrawing::Channels::automatic};
     juce::Label midiMessage;

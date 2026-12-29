@@ -192,6 +192,42 @@ TEST_CASE("Synced takes require a deck, a whole supported bar count and bounded 
     }
 }
 
+TEST_CASE("Conserving pitch requires a synced take within the inclusive speed bounds", "[clips]")
+{
+    for (const auto rate : {44100, 48000})
+    {
+        auto project = example(rate);
+        auto &clip = project.clips.front();
+        CHECK_FALSE(clip.preservePitch);
+        CHECK_FALSE(canPreservePitch(clip, project.bpm100));
+        clip.preservePitch = true;
+        CHECK_FALSE(valid(project));
+
+        clip.synced = true;
+        CHECK(canPreservePitch(clip, project.bpm100));
+        CHECK(valid(project));
+        CHECK_FALSE(canPreservePitch(clip, 5999));
+        CHECK_FALSE(canPreservePitch(clip, 20001));
+        const auto nominal = framesAt(clip.ticks(), rate, project.bpm100);
+        for (const auto frames : {nominal / 4, nominal * 4})
+        {
+            clip.frames = frames;
+            CHECK(canPreservePitch(clip, project.bpm100));
+            CHECK(valid(project));
+        }
+        for (const auto frames : {nominal / 4 - 1, nominal * 4 + 1})
+        {
+            clip.frames = frames;
+            CHECK_FALSE(canPreservePitch(clip, project.bpm100));
+            CHECK_FALSE(valid(project));
+        }
+        clip.preservePitch = false;
+        CHECK(valid(project));
+        clip.source = 2;
+        CHECK_FALSE(canPreservePitch(clip, project.bpm100));
+    }
+}
+
 TEST_CASE("Short samples use their exact step count and frame count")
 {
     for (const auto rate : {44100, 48000})

@@ -44,6 +44,8 @@ auto validClip(const Clip &clip, int bpm100) -> bool
 {
     if (!validId(clip.id) || !validName(clip.name) || clip.source < 0 || clip.source > 3)
         return false;
+    if (clip.preservePitch)
+        return canPreservePitch(clip, bpm100);
     if (clip.synced)
         return validSyncedTake(clip);
     if (clip.steps)
@@ -165,6 +167,16 @@ auto clipFrame(const Clip &clip, int tick, int bpm100) -> std::uint64_t
         return 0;
     const auto ticks = static_cast<unsigned>(clip.ticks());
     return (static_cast<unsigned>(tick) * clip.frames + ticks / 2) / ticks;
+}
+
+auto canPreservePitch(const Clip &clip, int bpm100) -> bool
+{
+    if (!clip.synced || !validSyncedTake(clip) || !validTempo(bpm100))
+        return false;
+    constexpr auto kMaxSpeedRatio = 4U;
+    const auto projectFrames = framesAt(clip.ticks(), clip.rate, bpm100);
+    return clip.frames * kMaxSpeedRatio >= projectFrames &&
+           clip.frames <= projectFrames * kMaxSpeedRatio;
 }
 
 auto valid(const Project &project) -> bool

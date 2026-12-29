@@ -1,6 +1,7 @@
 #include "ClipJobs.h"
 #include "Text.h"
 #include <algorithm>
+#include <utility>
 
 namespace dj::app
 {
@@ -15,6 +16,62 @@ auto running(const audio::DeckSnapshot &deck) -> bool
 }
 } // namespace
 auto ClipStudio::status() const -> audio::CaptureStatus { return impl->session.captureStatus(); }
+auto ClipStudio::savingPitch() const -> bool { return impl->pitchIndex >= 0; }
+
+auto ClipStudio::setPreservePitch(int bankIndex, bool enabled) -> bool
+{
+    if (!ready() || busy())
+        return false;
+    if (!juce::isPositiveAndBelow(bankIndex, static_cast<int>(project().clips.size())))
+        return impl->say(tr("Elige una toma de Rejilla del Banco"));
+    const auto index = static_cast<std::size_t>(bankIndex);
+    const auto &clip = project().clips[index];
+    if (!wave(bankIndex))
+        return impl->say(tr("Toma no disponible"));
+    if (!clip.synced)
+        return impl->say(tr("Elige una toma de Rejilla del Banco"));
+    if (clip.preservePitch == enabled)
+        return false;
+    if (enabled && !clips::canPreservePitch(clip, project().bpm100))
+        return impl->say(tr("No se puede conservar el tono con esta duración. "
+                            "Desmarca Conservar tono para ajustar por velocidad"));
+    ClipRequest request{ClipJob::preservePitch, project(), {}};
+    request.bankIndex = bankIndex;
+    request.project.clips[index].preservePitch = enabled;
+    if (!impl->start(std::move(request), "Guardando ajuste de tono…"))
+        return false;
+    impl->pitchIndex = bankIndex;
+    return true;
+}
+
+void ClipStudio::Impl::acceptPitch(ClipResult result)
+{
+    const auto index = static_cast<std::size_t>(std::exchange(pitchIndex, -1));
+    if (result.error.isNotEmpty() && !result.takeUnavailable)
+    {
+        say(result.error);
+        return;
+    }
+    auto &clip = current().clips[index];
+    if (result.takeUnavailable)
+        waves[index].reset();
+    else
+        clip.preservePitch = result.projects.front().clips[index].preservePitch;
+    // Bank preferences outlive the arrangement edit that produced each snapshot.
+    for (auto *history : {&past, &future})
+        for (auto &entry : *history)
+        {
+            auto &bank = entry.project.clips;
+            const auto found = std::ranges::find(bank, clip.id, &clips::Clip::id);
+            if (found == bank.end())
+                continue;
+            if (result.takeUnavailable)
+                entry.waves[static_cast<std::size_t>(found - bank.begin())].reset();
+            else
+                found->preservePitch = clip.preservePitch;
+        }
+    say(result.takeUnavailable ? result.error : tr("Ajuste de tono guardado."));
+}
 auto ClipStudio::Impl::sourceAvailable(int source) const -> bool
 {
     const auto state = session.snapshot();

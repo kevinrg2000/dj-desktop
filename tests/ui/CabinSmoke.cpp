@@ -14,6 +14,7 @@ void checkBrowser();
 void checkQueue();
 void checkSuggestionCycle();
 void checkRoll();
+void checkFollowTempo();
 void checkLibrary();
 void checkClips();
 void checkGridCapture();
@@ -308,6 +309,7 @@ auto main(int argc, char **argv) -> int
             checkBrowser();
             checkQueue();
             checkRoll();
+            checkFollowTempo();
             checkSuggestionCycle();
             checkLibrary();
             checkClips();

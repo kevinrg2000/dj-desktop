@@ -26,6 +26,8 @@ struct KeyRegion
 class KeyLock
 {
   public:
+    // Only a take rendered off the audio thread can afford the wider search.
+    [[nodiscard]] static auto forOfflineTake() noexcept -> KeyLock;
     auto next(const Track &track, double sourcePositionFrames, double sourceRateOverOutputRate,
               double speed, double loopStart, double loopEnd, bool reverse = false,
               const KeyRegion *region = nullptr) noexcept -> Stereo;
@@ -40,6 +42,6 @@ class KeyLock
     double outgoing{}, incoming{};
     double lastPeak{-1.}, untilPeak{};
     int phase{}, hop{};
-    bool unityIncoming{};
+    bool unityIncoming{}, offlineTake{};
 };
 } // namespace dj::audio::detail

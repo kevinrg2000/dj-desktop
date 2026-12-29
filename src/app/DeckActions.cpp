@@ -126,7 +126,8 @@ auto LiveControls::setTargetBpm(Deck id, std::uint64_t generation, int bpm100) -
     }
     session.cancelPhase();
     for (auto &side : decks)
-        side.sync = false;
+        if (!side.following && !side.followPending)
+            side.sync = false;
     d.range = match->range;
     movePitch(id, match->pitch);
     return true;

@@ -121,6 +121,9 @@ void LiveControls::dispatchMidi(const midi::Action &action, float value,
     const auto target = targetFor(action.id);
     if (!target || value < 0 || value > 1)
         return;
+    if ((action.id == "a.pitch" && follower == Deck::a) ||
+        (action.id == "b.pitch" && follower == Deck::b))
+        stopFollowing();
     auto &pickup = pickups[action.id];
     if (pickup.taken)
     {

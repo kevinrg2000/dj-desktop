@@ -9,7 +9,7 @@ namespace
 namespace fs = std::filesystem;
 namespace sql = library::sql;
 constexpr std::int64_t kApplicationId = 0x444a434c;
-constexpr std::int64_t kVersion = 5;
+constexpr std::int64_t kVersion = 6;
 constexpr auto kDatabase = "clips.sqlite3";
 constexpr auto kProjects = R"SQL(
     PRAGMA application_id=1145717580;
@@ -205,15 +205,23 @@ void migrate(sqlite3 *db, std::int64_t version)
     sql::execute(db, "DROP TABLE parts_legacy; DROP TABLE recordings_legacy");
 }
 
-void finishSchema(sqlite3 *db)
+void addSyncedColumn(sqlite3 *db)
 {
-    sql::execute(db, "CREATE INDEX IF NOT EXISTS parts_recording ON parts(project,clip); "
-                     "PRAGMA user_version=5");
     sql::execute(db, R"SQL(
         ALTER TABLE recordings ADD COLUMN synced INTEGER NOT NULL DEFAULT 0
             CHECK(synced=0 OR
                   (synced=1 AND source IN(0,1) AND steps=0
                    AND frames BETWEEN bars*16 AND rate*32));
+    )SQL");
+}
+
+void finishSchema(sqlite3 *db)
+{
+    sql::execute(db, R"SQL(
+        ALTER TABLE recordings ADD COLUMN preserve_pitch INTEGER NOT NULL DEFAULT 0
+            CHECK(preserve_pitch=0 OR (preserve_pitch=1 AND synced=1));
+        CREATE INDEX IF NOT EXISTS parts_recording ON parts(project,clip);
+        PRAGMA user_version=6;
     )SQL");
 }
 
@@ -223,6 +231,7 @@ void createSchema(sqlite3 *db)
     sql::execute(db, kRecordings);
     sql::execute(db, kPatterns);
     sql::execute(db, kParts);
+    addSyncedColumn(db);
     finishSchema(db);
 }
 
@@ -255,6 +264,8 @@ try
         backup.copy(path);
         if (version < 4)
             migrate(db.get(), version);
+        if (version < 5)
+            addSyncedColumn(db.get());
         finishSchema(db.get());
         verifyStore(db.get());
         // SQL constraints alone cannot detect overlapping clips or invalid source offsets.

@@ -1,6 +1,6 @@
 # Seguir el tempo y conservar el tono en Compases
 
-Propuesta conjunta para revisión visual de Kevin antes de editar JUCE. Las dos opciones del [benchmark de Mac](../BENCHMARK.md) empiezan desactivadas y funcionan por separado.
+Diseño conjunto aprobado por Kevin. Las dos opciones del [benchmark de Mac](../BENCHMARK.md) empiezan desactivadas y funcionan por separado.
 
 ## Seguir el tempo de otro deck
 

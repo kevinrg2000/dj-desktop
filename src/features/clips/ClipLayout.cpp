@@ -55,37 +55,22 @@ void ClipPanel::configureControls()
     configureEditor();
     configureStudio();
     int order = 1;
-    const auto tabOrder = std::to_array<juce::Component *>({&projects,
-                                                            &newProject,
-                                                            &helpButton,
-                                                            &play[0],
-                                                            &play[1],
-                                                            &send[0],
-                                                            &send[1],
-                                                            &collapse,
-                                                            &source,
-                                                            &lengths,
-                                                            &startMode,
-                                                            &mark,
-                                                            &capture,
-                                                            &empty[0],
-                                                            &empty[1],
-                                                            &snap,
-                                                            &deleteBank,
-                                                            &bank,
-                                                            &timeline,
-                                                            &split,
-                                                            &duplicate,
-                                                            &trim,
-                                                            &remove,
-                                                            &undo,
-                                                            &redo,
-                                                            &add,
-                                                            &back,
-                                                            &scope,
-                                                            &previewDestination,
-                                                            &listen,
-                                                            &previewRangeButton,
+    const auto tabOrder = std::to_array<juce::Component *>({&projects,      &newProject,
+                                                            &helpButton,    &play[0],
+                                                            &play[1],       &send[0],
+                                                            &send[1],       &collapse,
+                                                            &source,        &lengths,
+                                                            &startMode,     &mark,
+                                                            &capture,       &empty[0],
+                                                            &empty[1],      &snap,
+                                                            &deleteBank,    &bank,
+                                                            &preservePitch, &timeline,
+                                                            &split,         &duplicate,
+                                                            &trim,          &remove,
+                                                            &undo,          &redo,
+                                                            &add,           &back,
+                                                            &scope,         &previewDestination,
+                                                            &listen,        &previewRangeButton,
                                                             &samplerSend});
     for (auto *component : tabOrder)
         component->setExplicitFocusOrder(order++);
@@ -345,15 +330,7 @@ void ClipPanel::layoutStudio(juce::Rectangle<int> area, bool compact)
     layoutTools(toolsRow);
     auto bankArea = area.removeFromLeft(std::clamp(getWidth() / 5, 175, 325));
     area.removeFromLeft(10);
-    auto bankHeader = bankArea.removeFromTop(26);
-    putRight(deleteBank, bankHeader, 72, 4);
-    bankTitle.setBounds(bankHeader);
-    auto buttons = bankArea.removeFromBottom(h).reduced(0, 2);
-    putRight(hearSound, buttons, 52);
-    makeSound.setBounds(buttons);
-    bank.setRowHeight(compact ? 32 : 40);
-    bank.setBounds(bankArea);
-    bankEmpty.setBounds(bankArea.removeFromTop(48));
+    layoutBank(bankArea, compact, h);
     auto modes = area.removeFromTop(h).reduced(0, 2);
     put(visibleBar, modes, compact ? 148 : 187);
     put(summary, modes, compact ? 122 : 180, 4);

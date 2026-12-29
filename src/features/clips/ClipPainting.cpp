@@ -1,4 +1,4 @@
-#include "features/clips/ClipTimeline.h"
+#include "features/clips/ClipPanel.h"
 
 #include "app/ClipStudio.h"
 #include "app/Text.h"
@@ -196,4 +196,46 @@ void ClipTimeline::editLevel(int lane, int part)
     };
     openForm(*this, title, std::move(form));
 }
+auto ClipPanel::getNameForRow(int row) -> juce::String
+{
+    if (!juce::isPositiveAndBelow(row, getNumRows()))
+        return {};
+    const auto &clip = studio.project().clips[static_cast<std::size_t>(row)];
+    const auto origin = clip.source == 3   ? tr("Percusión")
+                        : clip.source == 0 ? tr("Deck A")
+                        : clip.source == 1 ? tr("Deck B")
+                                           : tr("Máster");
+    return clipText(clip.name) + tr(" · ") + origin +
+           (studio.wave(row) ? tr(" · ") + (clip.steps ? juce::String(clip.steps) + tr(" pasos")
+                                                       : juce::String(clip.bars) + tr(" compases"))
+                             : tr(" · Toma no disponible"));
+}
+
+auto ClipPanel::getTooltipForRow(int row) -> juce::String { return getNameForRow(row); }
+
+void ClipPanel::paintListBoxItem(int row, juce::Graphics &g, int width, int height, bool selected)
+{
+    if (!juce::isPositiveAndBelow(row, getNumRows()))
+        return;
+    const auto &clip = studio.project().clips[static_cast<std::size_t>(row)];
+    const auto available = studio.wave(row) != nullptr;
+    const auto accent = available ? clipColour(clip.source, deckColours) : style::kScale;
+    auto bounds = juce::Rectangle<float>{0.5F, 0.5F, static_cast<float>(width) - 2.F,
+                                         static_cast<float>(height) - 5.F};
+    g.setColour(clipFill(clip.source, available, deckColours));
+    g.fillRoundedRectangle(bounds, 3.F);
+    g.setColour(selected ? style::kFocus : accent);
+    g.drawRoundedRectangle(bounds, 3.F, selected ? 2.F : 1.F);
+    auto inner = bounds.getLargestIntegerWithin().reduced(8, 0);
+    const auto duration = available ? clipSource(clip.source) + tr(" · ") +
+                                          (clip.steps ? juce::String(clip.steps) + tr(" p.")
+                                                      : juce::String(clip.bars) + tr(" c."))
+                                    : tr("No disponible");
+    auto suffix = inner.removeFromRight(available ? 55 : 79);
+    g.setFont(style::font(13.F, true));
+    g.setColour(available ? clipInk(clip.source, deckColours) : style::kScale);
+    g.drawFittedText(clipText(clip.name), inner, juce::Justification::centredLeft, 1);
+    g.drawFittedText(duration, suffix, juce::Justification::centredRight, 1);
+}
+
 } // namespace dj::ui

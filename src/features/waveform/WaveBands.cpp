@@ -87,6 +87,20 @@ auto activity(std::span<const double> levels, double secondsPerBlock) -> std::op
         return {};
     return 1. - std::exp(-strength / (span * 3.));
 }
+
+auto activePercentile(std::vector<double> &levels) -> float
+{
+    constexpr double kMinReference = .08; // Limit how much Auto can enlarge quiet material.
+    const auto peak = *std::ranges::max_element(levels);
+    if (peak < kMinReference)
+        return static_cast<float>(kMinReference);
+    const auto floor = std::max(.001, peak * .005);
+    std::erase_if(levels, [floor](double rms) { return rms < floor; });
+    const auto index = static_cast<std::ptrdiff_t>((levels.size() * 95 - 1) / 100);
+    const auto percentile = levels.begin() + index;
+    std::ranges::nth_element(levels, percentile);
+    return static_cast<float>(std::max(kMinReference, *percentile));
+}
 } // namespace
 
 auto Waveform::measureBands(std::span<const float> left, std::span<const float> right,
@@ -119,7 +133,30 @@ auto Waveform::measureBands(std::span<const float> left, std::span<const float> 
     if (activityWindows.samples || activityWindows.levels.empty())
         activityWindows.flush();
     activityScore = activity(activityWindows.levels, kBlock / rate);
+    displayLevel = activePercentile(activityWindows.levels);
     return !cancelled();
+}
+
+auto Waveform::rms(std::size_t begin, std::size_t end, int channel) const noexcept -> float
+{
+    end = std::min(end, frames);
+    if (begin >= end || energyPrefix.empty() || channel < -1 || channel > 1)
+        return 0.F;
+    const auto prefixAt = [this, channel](std::size_t frame)
+    {
+        const auto block = std::min(frame / energyBlockFrames, energyPrefix.size() - 2);
+        const auto start = block * energyBlockFrames;
+        const auto width = std::min(frames - start, energyBlockFrames);
+        const auto fraction = static_cast<double>(frame - start) / static_cast<double>(width);
+        const auto power = [channel](const auto &pair)
+        {
+            return channel == -1 ? .5 * (pair[0] + pair[1])
+                                 : pair[static_cast<std::size_t>(channel)];
+        };
+        return std::lerp(power(energyPrefix[block]), power(energyPrefix[block + 1]), fraction);
+    };
+    const auto mean = (prefixAt(end) - prefixAt(begin)) / static_cast<double>(end - begin);
+    return static_cast<float>(std::sqrt(std::max(0., mean)));
 }
 
 auto Waveform::bands(std::size_t begin, std::size_t end, int channel) const noexcept

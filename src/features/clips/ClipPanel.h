@@ -61,6 +61,9 @@ class ClipPanel final : public juce::Component,
     void deleteKeyPressed(int row) override;
     void configureBank();
     void refreshBank(bool switched);
+    void layoutBank(juce::Rectangle<int>, bool compact, int buttonHeight);
+    void remapBankSelection(const juce::SparseSet<int> &);
+    void refreshPitch(int row);
     void confirmBankRemoval();
     auto bankRows(const juce::SparseSet<int> &) const -> std::vector<int>;
 
@@ -132,6 +135,11 @@ class ClipPanel final : public juce::Component,
         prevBlock, nextBlock, unlink;
     std::array<CabinButton, 2> take;
     CabinButton deleteBank;
+    class PitchToggle final : public juce::ToggleButton
+    {
+        auto keyPressed(const juce::KeyPress &) -> bool override;
+        void paintButton(juce::Graphics &, bool hovered, bool pressed) override;
+    } preservePitch;
     struct PatternBlock final : juce::TextButton
     {
         clips::Pattern pattern;
@@ -140,9 +148,11 @@ class ClipPanel final : public juce::Component,
     };
     std::array<PatternBlock, 4> blocks;
     juce::Label duration, route;
-    int blockIndex{}, bankSize{}, pendingBlock{-1};
+    int blockIndex{}, pendingBlock{-1};
     int pendingBankRow{-1}, pendingBankSize{-1};
     bool refreshingBank{}, hasAudio{};
+    std::vector<std::string> bankIds;
+    std::uint64_t bankCaptureVersion{};
     // Keep JUCE accessibility, but paint the sample position without timer interpolation.
     class CaptureProgress final : public juce::ProgressBar
     {

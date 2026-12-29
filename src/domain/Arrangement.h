@@ -23,6 +23,7 @@ struct Clip
     std::uint64_t frames{};
     int steps{};
     bool synced{}; // Source frames follow the deck's grid.
+    bool preservePitch{};
 
     [[nodiscard]] auto ticks() const -> int { return steps ? steps : bars * kBar; }
 };
@@ -73,6 +74,7 @@ auto framesAt(int tick, int rate, int bpm100) -> std::uint64_t;
 // For a synced take, distribute its recorded frames over its logical ticks.
 // An invalid synced take or tick outside that interval yields zero.
 auto clipFrame(const Clip &, int tick, int bpm100) -> std::uint64_t;
+[[nodiscard]] auto canPreservePitch(const Clip &, int bpm100) -> bool;
 auto fits(const Project &, Part, int replace = -1) -> bool;
 auto place(Project &, Part, int replace = -1) -> bool;
 // Remove absolute ticks [from, to). Equal interior endpoints split the occurrence.

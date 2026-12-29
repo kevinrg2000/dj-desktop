@@ -3,6 +3,7 @@
 #include "app/LiveControls.h"
 #include "app/Text.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace dj::ui
@@ -11,7 +12,19 @@ namespace
 {
 constexpr std::array kModeIds{"hot", "auto", "cuts", "sampler", "jump", "roll"};
 constexpr std::array kShortcutIds{"stutter", "previous", "back5", "forward5"};
+constexpr int kNamedLoops = static_cast<int>(kShortcutIds.size()) + 1;
+constexpr int kFollowTempo = kNamedLoops + 1;
 
+auto referenceLetter(audio::Deck deck) -> juce::String
+{
+    return style::deckLetter(deck == audio::Deck::a ? audio::Deck::b : audio::Deck::a);
+}
+
+void announce(const juce::String &message)
+{
+    juce::AccessibilityHandler::postAnnouncement(
+        message, juce::AccessibilityHandler::AnnouncementPriority::medium);
+}
 } // namespace
 
 void DeckPads::ActionButton::bind(std::function<void(bool)> callback, bool hold)
@@ -92,6 +105,43 @@ void DeckPads::ActionButton::setHeld(bool down)
     }
 }
 
+void DeckPads::SyncButton::triggerClick()
+{
+    if (oneShotAvailable)
+        ActionButton::triggerClick();
+}
+
+auto DeckPads::SyncButton::keyPressed(const juce::KeyPress &key) -> bool
+{
+    if (isVisible() && key.getModifiers().isShiftDown() && key.isKeyCode(juce::KeyPress::F10Key))
+    {
+        pads.showActionMenu(false);
+        return true;
+    }
+    return ActionButton::keyPressed(key);
+}
+
+void DeckPads::SyncButton::mouseDown(const juce::MouseEvent &event)
+{
+    menuGesture = event.mods.isPopupMenu();
+    if (menuGesture)
+        pads.showActionMenu(false);
+    else if (oneShotAvailable)
+        ActionButton::mouseDown(event);
+}
+
+void DeckPads::SyncButton::mouseDrag(const juce::MouseEvent &event)
+{
+    if (!menuGesture && oneShotAvailable)
+        ActionButton::mouseDrag(event);
+}
+
+void DeckPads::SyncButton::mouseUp(const juce::MouseEvent &event)
+{
+    if (!menuGesture)
+        ActionButton::mouseUp(event);
+}
+
 DeckPads::DeckPads(app::LiveControls &sessionControls, audio::Deck deckId,
                    juce::TextButton &startButton, juce::TextButton &playButton,
                    DeckSurfaceLookAndFeel &surfaceStyle)
@@ -118,6 +168,10 @@ DeckPads::DeckPads(app::LiveControls &sessionControls, audio::Deck deckId,
     shift.setTooltip(tr("Mantén Mayús en el teclado mientras pulsas otro control del deck."));
     setup(scratch, tr("Scratch"), "scratch");
     setup(sync, tr("SYNC"), "sync");
+    const auto syncHelp =
+        tr("Pulsa para sincronizar una vez. Clic secundario o Mayús + F10 para seguir");
+    sync.setTooltip(syncHelp);
+    sync.setDescription(syncHelp);
     setup(tap, tr("Tap"), "tap");
     setup(cue, tr("CUE"), "cue", true);
     setup(loop, tr("Loop"), "loop");
@@ -153,7 +207,7 @@ DeckPads::DeckPads(app::LiveControls &sessionControls, audio::Deck deckId,
     shortcuts.setButtonText(tr("Atajos"));
     shortcuts.setComponentID("pad-shortcuts");
     style::describeButton(shortcuts, tr("Atajos de transporte") + suffix, style::kPanel);
-    shortcuts.onClick = [this] { showShortcuts(); };
+    shortcuts.onClick = [this] { showActionMenu(true); };
     for (std::size_t i = 0; i < pads.size(); ++i)
     {
         const auto number = juce::String{static_cast<int>(i + 1)};
@@ -196,7 +250,7 @@ void DeckPads::setAccent(juce::Colour colour, juce::Colour text)
     mode.setColour(juce::ComboBox::arrowColourId, accentText);
     pitchValue.setColour(juce::TextButton::textColourOffId, accentText);
     fineValue.setColour(juce::Label::textColourId, accentText);
-    for (auto *button : {&shift, &scratch, &sync, &keyLock, &cue})
+    for (auto *button : std::array<ActionButton *, 5>{&shift, &scratch, &sync, &keyLock, &cue})
         button->updateHighlight(*this);
     for (auto &pad : pads)
         pad.updateHighlight(*this);
@@ -215,25 +269,104 @@ void DeckPads::send(const juce::String &id, float value)
         controls.dispatchFromUi(prefix + "shift", 0);
 }
 
-void DeckPads::showShortcuts()
+void DeckPads::refreshSync(bool hasTrack, const app::DeckControls &state)
+{
+    const auto reference = referenceLetter(deck);
+    const auto letter = style::deckLetter(deck);
+    if (std::exchange(announcedFollowing, state.following) != state.following && isShowing())
+        announce(tr("Deck") + " " + letter +
+                 (state.following ? tr(" sigue el tempo de") : tr(" dejó de seguir a")) + " " +
+                 reference);
+
+    const auto following = hasTrack && state.following;
+    sync.setOneShotAvailable(hasTrack);
+    sync.showSelected(hasTrack && (state.sync || following), *this);
+    auto title = tr("SYNC del deck") + " " + letter;
+    if (!following)
+    {
+        sync.setButtonText(tr("SYNC"));
+        sync.setTitle(title);
+        return;
+    }
+
+    const auto caption = tr("Sigue") + " " + reference;
+    const auto height = std::clamp(static_cast<float>(sync.getHeight()) * 0.45F, 12.F, 16.F);
+    sync.setButtonText(juce::GlyphArrangement::getStringWidthInt(style::font(height, true),
+                                                                 caption) > sync.getWidth() - 4
+                           ? tr("de") + " " + reference
+                           : caption);
+    title += tr(". Sigue a") + " " + reference;
+    title += state.syncRatio < 1.0   ? tr(" a la mitad del tempo")
+             : state.syncRatio > 1.0 ? tr(" al doble del tempo")
+                                     : tr(" al mismo tempo");
+    title += state.correcting    ? tr(". Ajustando fase")
+             : state.phaseSynced ? tr(". Fase")
+                                 : tr(". Solo BPM");
+    sync.setTitle(title);
+}
+
+void DeckPads::addFollowItem(juce::PopupMenu &menu) const
+{
+    const auto &state = controls.decks[static_cast<std::size_t>(deck)];
+    if (state.followPending)
+        return menu.addSectionHeader(tr("Iniciando…"));
+    const auto reference = referenceLetter(deck);
+    const auto blocker = state.following ? juce::String{} : controls.followBlocker(deck);
+    menu.addItem(kFollowTempo,
+                 (state.following ? tr("Dejar de seguir a") : tr("Seguir tempo de")) + " " +
+                     reference,
+                 blocker.isEmpty());
+    if (blocker.isNotEmpty())
+        menu.addSectionHeader(blocker);
+}
+
+void DeckPads::showActionMenu(bool shortcutsMenu)
 {
     juce::PopupMenu menu;
-    const std::array labels{tr("Stutter"), tr("Anterior"), tr("−5 s"), tr("+5 s")};
-    for (std::size_t i = 0; i < labels.size(); ++i)
-        menu.addItem(static_cast<int>(i + 1), labels[i], i == 1 || jog.isEnabled());
-    constexpr auto kNamedLoops = 5;
-    menu.addSeparator();
-    menu.addItem(kNamedLoops, tr("Mis loops…"));
-    menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(shortcuts),
-                       [safe = SafePointer<DeckPads>{this}](int choice)
-                       {
-                           if (!safe || !safe->shortcuts.isVisible())
-                               return;
-                           if (choice == kNamedLoops)
-                               safe->showNamedLoops();
-                           else if (choice > 0 && choice <= static_cast<int>(kShortcutIds.size()))
-                               safe->send(kShortcutIds[static_cast<std::size_t>(choice - 1)], 1.F);
-                       });
+    menu.setLookAndFeel(&getLookAndFeel());
+    auto &anchor = shortcutsMenu ? static_cast<juce::Component &>(shortcuts) : sync;
+    if (shortcutsMenu)
+    {
+        const std::array labels{tr("Stutter"), tr("Anterior"), tr("−5 s"), tr("+5 s")};
+        for (std::size_t i = 0; i < labels.size(); ++i)
+            menu.addItem(static_cast<int>(i + 1), labels[i], i == 1 || jog.isEnabled());
+        menu.addSeparator();
+        menu.addItem(kNamedLoops, tr("Mis loops…"));
+        menu.addSeparator();
+    }
+    addFollowItem(menu);
+    const std::array generations{controls.decks[0].generation, controls.decks[1].generation};
+    const auto following = controls.decks[static_cast<std::size_t>(deck)].following;
+    menu.showMenuAsync(
+        juce::PopupMenu::Options{}.withTargetComponent(anchor),
+        [safe = SafePointer<DeckPads>{this}, target = SafePointer<juce::Component>{&anchor},
+         generations, following](int choice)
+        {
+            if (!safe || !target || !target->isVisible())
+                return;
+            if (choice == kNamedLoops)
+                return safe->showNamedLoops();
+            if (choice == kFollowTempo)
+            {
+                if (const auto *parent = safe->getParentComponent(); parent && !parent->isVisible())
+                    return;
+                const auto &decks = safe->controls.decks;
+                const auto current = decks[static_cast<std::size_t>(safe->deck)].following;
+                if (current == following &&
+                    std::array{decks[0].generation, decks[1].generation} == generations)
+                    safe->controls.toggleFollow(safe->deck);
+                else
+                {
+                    const auto message = tr("Cambió el estado del deck. Abre SYNC de nuevo.");
+                    safe->controls.inform(message);
+                    announce(message);
+                }
+            }
+            else if (choice > 0 && choice <= static_cast<int>(kShortcutIds.size()))
+                safe->send(kShortcutIds[static_cast<std::size_t>(choice - 1)], 1.F);
+            if (target && target->isShowing())
+                target->grabKeyboardFocus();
+        });
 }
 
 } // namespace dj::ui
