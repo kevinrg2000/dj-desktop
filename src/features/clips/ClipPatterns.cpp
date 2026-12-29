@@ -24,6 +24,18 @@ void highlight(juce::TextButton &button, bool active)
     button.setColour(juce::TextButton::textColourOffId, active ? style::kWell : style::kText);
 }
 } // namespace
+auto ClipPanel::PatternBlock::keyPressed(const juce::KeyPress &key) -> bool
+{
+    if (!key.getModifiers().isAnyModifierKeyDown() &&
+        (key.isKeyCode(juce::KeyPress::backspaceKey) || key.isKeyCode(juce::KeyPress::deleteKey)))
+    {
+        if (isEnabled() && current && onRemove)
+            onRemove();
+        return true;
+    }
+    return juce::TextButton::keyPressed(key);
+}
+
 void ClipPanel::PatternBlock::paintButton(juce::Graphics &g, bool hovered, bool down)
 {
     if (getHeight() < 43 || pattern.id < 0)
@@ -146,8 +158,17 @@ void ClipPanel::configurePatterns()
             studio.choosePattern(others[static_cast<size_t>(index)].id);
     };
     for (int i = 0; i < 4; ++i)
-        wire(blocks[static_cast<size_t>(i)], "clips-block-" + juce::String(i + 1), {},
-             [this, i] { chooseBlock(i); });
+    {
+        auto &block = blocks[static_cast<size_t>(i)];
+        wire(block, "clips-block-" + juce::String(i + 1), {}, [this, i] { chooseBlock(i); });
+        block.setWantsKeyboardFocus(true);
+        block.setMouseClickGrabsKeyboardFocus(true);
+        block.onRemove = [this, i]
+        {
+            if (blockIndex == i && !studio.busy() && unlink.isEnabled())
+                changeBlock(0);
+        };
+    }
     wire(shorten, "clips-pattern-length", tr("Duración…"), [this] { patternForm(0); });
     wire(variation, "clips-variation", tr("Duplicar patrón…"), [this] { patternForm(1); });
     wire(newPattern, "clips-new-pattern", tr("Nuevo patrón…"), [this] { patternForm(2); });
@@ -253,6 +274,7 @@ void ClipPanel::refreshPatterns()
         button.setEnabled(enabled);
         if (i >= size)
         {
+            button.current = false;
             button.pattern.id = -1;
             button.setTooltip(tr("Insertar una repetición del patrón seleccionado"));
             describe(button, tr("+ Añadir patrón"));

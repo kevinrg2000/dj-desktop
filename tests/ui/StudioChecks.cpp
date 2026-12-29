@@ -303,7 +303,7 @@ void testTakeLengths()
     check(reopened.studio.project().clips.size() == 8, "restore both decks' custom takes");
 }
 
-void internalPlay(StudioFixture &f, ui::ClipPanel &panel)
+void internalPlay(StudioFixture &f, ui::ClipPanel &panel, const std::filesystem::path &root)
 {
     auto &selector = control<juce::ComboBox>(panel, "clips-preview-destination");
     check(!control<juce::Button>(panel, "clips-pfl").isEnabled(), "no playback on a muted pattern");
@@ -321,6 +321,21 @@ void internalPlay(StudioFixture &f, ui::ClipPanel &panel)
     click(panel, "clips-pfl");
     panel.update(f.settle());
     check(f.studio.previewingMontage(), "explicit master Play");
+    const auto take = root / "files" / ("clip-" + f.studio.project().clips[0].id + ".wav");
+    const auto held = root / "unavailable.wav";
+    std::filesystem::rename(take, held);
+    check(f.studio.renameClip(0, "Banco"), "rename cached take during master playback");
+    panel.update(f.settle());
+    check(f.studio.previewingMontage(), "keep master on rename");
+    f.studio.undo();
+    panel.update(f.settle());
+    check(f.studio.previewingMontage() && f.studio.project().clips[0].name == "Golpe",
+          "undo rename keeps master");
+    f.studio.redo();
+    panel.update(f.settle());
+    std::filesystem::rename(held, take);
+    check(f.studio.previewingMontage() && f.studio.project().clips[0].name == "Banco",
+          "a metadata edit keeps the cached montage playing even with an offline source");
     for (const int width : {960, 1280, 1920})
     {
         panel.setSize(width, width == 960 ? 430 : 510);
@@ -439,6 +454,19 @@ void sendToSampler(StudioFixture &f, ui::ClipPanel &panel)
           "reject obsolete pad assignment");
 }
 
+void renameSound(const juce::String &text)
+{
+    auto &dialog = form();
+    auto &editor = control<juce::TextEditor>(dialog, "sound-rename-name");
+    editor.setText("   ", false);
+    click(dialog, "sound-rename-save");
+    check(&dialog == &form() &&
+              control<juce::Label>(dialog, "sound-rename-error").getText().isNotEmpty(),
+          "reject a blank sound name without closing");
+    editor.setText(text, false);
+    click(dialog, "sound-rename-save");
+}
+
 void sampleLevelEditor(app::LiveControls &live, const auto &tick)
 {
     constexpr auto deck = audio::Deck::b;
@@ -486,6 +514,14 @@ void sampleLevelEditor(app::LiveControls &live, const auto &tick)
     check(level.isHorizontal() && &level.getLookAndFeel() == &cabinStyle,
           "horizontal gain uses the cabin slider, independent of the platter pitch fader");
     capture(cabin, juce::File::getCurrentWorkingDirectory(), "sampler-level-cabin", 2);
+    const auto old = shelf.state(deck, 7).revision;
+    click(panel, "sampler-rename");
+    renameSound(juce::String::fromUTF8("Muestra única"));
+    const auto changed = tick();
+    check(shelf.state(deck, 7).name == juce::String::fromUTF8("Muestra única") &&
+              shelf.state(deck, 7).level == 50 && changed.engine.decks[1].sampleActive[7] &&
+              !shelf.rename(deck, 7, 2, old, "stale"),
+          "rename an active pad without touching its level or accepting a stale edit");
     live.dispatch("b.pad8", 0.F);
     tick();
     tick();
@@ -618,9 +654,62 @@ void restoreSampler(Workspace &workspace)
           "pad remains removed after restart");
     check(empty.session.pads().selected(audio::Deck::b) == 2 &&
               empty.session.pads().state(audio::Deck::b, 7).level == 50 &&
+              empty.session.pads().state(audio::Deck::b, 7).name ==
+                  juce::String::fromUTF8("Muestra única") &&
               empty.session.pads().state(audio::Deck::b, 7, 2).used() &&
               !empty.session.snapshot().decks[1].sampleActive[7],
           "the same pad in bank three survives the bank-one removal without autoplay");
+}
+
+void editSequence(StudioFixture &f, ui::ClipPanel &panel)
+{
+    auto &studio = f.studio;
+    const auto original = studio.project().sequence;
+    const auto patterns = studio.project().others.size();
+    auto &first = control<juce::Component>(panel, "clips-block-1");
+    const juce::KeyPress back{juce::KeyPress::backspaceKey};
+    const juce::KeyPress forward{juce::KeyPress::deleteKey};
+    auto &second = control<juce::Component>(panel, "clips-block-2");
+    check(second.keyPressed(back) && !studio.busy(), "unselected block ignores delete");
+    for (int i = 0; i < 3; ++i)
+    {
+        click(panel, "clips-block-1");
+        check(first.keyPressed(i == 0 ? back : forward), "remove selected sequence block");
+        panel.update(f.settle());
+        const auto &remaining = studio.project().sequence;
+        check(remaining.size() == original.size() - static_cast<std::size_t>(i) - 1 &&
+                  std::equal(remaining.begin(), remaining.end(), original.begin() + i + 1) &&
+                  studio.project().others.size() == patterns,
+              "keep remaining blocks and patterns");
+    }
+    check(first.keyPressed(back) && !studio.busy() && studio.project().sequence.size() == 1,
+          "protect the final sequence block");
+    for (int i = 0; i < 3; ++i)
+    {
+        studio.undo();
+        panel.update(f.settle());
+    }
+    check(studio.project().sequence == original, "undo sequence removal");
+}
+
+void editBank(StudioFixture &f, ui::ClipPanel &panel)
+{
+    auto &studio = f.studio;
+    auto &bank = control<juce::ListBox>(panel, "clips-bank");
+    const auto original = studio.project().clips[1];
+    bank.selectRow(1);
+    check(bank.keyPressed(juce::KeyPress{juce::KeyPress::F2Key}), "rename selected take");
+    renameSound(juce::String::fromUTF8("Toma única"));
+    panel.update(f.settle());
+    check(studio.project().clips[1].name == "Toma única" &&
+              studio.project().clips[1].id == original.id && studio.wave(1),
+          "rename keeps source");
+    studio.undo();
+    panel.update(f.settle());
+    check(studio.project().clips[1].name == original.name, "undo rename");
+    studio.redo();
+    panel.update(f.settle());
+    check(studio.project().clips[1].name == "Toma única", "redo rename");
 }
 
 void sendSequence(StudioFixture &fixture, ui::ClipPanel &panel)
@@ -658,7 +747,7 @@ void checkStudio()
         addSound(fixture, panel);
         addSilentSlice(fixture, panel, input.file);
         arrange(fixture, panel);
-        internalPlay(fixture, panel);
+        internalPlay(fixture, panel, workspace.path());
         previewAndCancel(fixture, panel);
         sendToSampler(fixture, panel);
         sendSequence(fixture, panel);
@@ -672,6 +761,8 @@ void checkStudio()
         control<juce::ComboBox>(panel, "clips-bar").setSelectedId(2, juce::sendNotificationSync);
         panel.update(fixture.settle());
         capture(panel, juce::File::getCurrentWorkingDirectory(), "studio-sequence");
+        editSequence(fixture, panel);
+        editBank(fixture, panel);
         std::cout << "PASS: create, capture paused deck, select, repeat, edit PFL, cancel, 16 s "
                      "paused deck and WAV"
                   << std::endl;
@@ -680,8 +771,9 @@ void checkStudio()
     samplerRecovery();
     StudioFixture reopened(workspace.path());
     const auto &project = reopened.studio.project();
-    check(project.clips.size() == 2 && project.sequence.size() == 4 && reopened.studio.wave(0) &&
-              reopened.studio.wave(1) && clips::pattern(project, project.sequence[0]).bars == 2 &&
+    check(project.clips.size() == 2 && project.clips[1].name == "Toma única" &&
+              project.sequence.size() == 4 && reopened.studio.wave(0) && reopened.studio.wave(1) &&
+              clips::pattern(project, project.sequence[0]).bars == 2 &&
               !clips::pattern(project, project.sequence[0]).muted[0] &&
               clips::pattern(project, project.sequence[3]).muted[0],
           "reopen restores linked blocks, the independent variation and the sound bank");

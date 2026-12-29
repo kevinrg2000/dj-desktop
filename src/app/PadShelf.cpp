@@ -157,7 +157,10 @@ auto PadShelf::blocked(Deck deck) const -> bool
 {
     return restoring || loadingBank(deck).has_value();
 }
-auto PadShelf::busy() const -> bool { return restoring || switching || writing || editing; }
+auto PadShelf::busy() const -> bool
+{
+    return restoring || switching || writing || editing || renaming;
+}
 
 auto PadShelf::select(Deck deck, unsigned bank) -> bool
 {
@@ -268,6 +271,8 @@ void PadShelf::fail()
         engine.setPadLevel(key.deck, key.slot, state(key.deck, key.slot).level);
         problem = tr("No se guardó el nivel. Inténtalo de nuevo.");
     }
+    else if (renaming)
+        problem = tr("No se guardó el nombre de la muestra. Inténtalo de nuevo.");
     else if (switching)
         problem = tr("No se pudo abrir el banco") + " " + juce::String(switching->second + 1) +
                   tr(". Se mantiene el anterior.");
@@ -302,5 +307,6 @@ void PadShelf::poll()
     switching.reset();
     writing.reset();
     editing.reset();
+    renaming = false;
 }
 } // namespace dj::app

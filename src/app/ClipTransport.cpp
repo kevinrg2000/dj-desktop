@@ -18,6 +18,22 @@ auto running(const audio::DeckSnapshot &deck) -> bool
 auto ClipStudio::status() const -> audio::CaptureStatus { return impl->session.captureStatus(); }
 auto ClipStudio::savingPitch() const -> bool { return impl->pitchIndex >= 0; }
 
+auto ClipStudio::renameClip(int bankIndex, juce::String name) -> bool
+{
+    if (!ready() || busy() ||
+        !juce::isPositiveAndBelow(bankIndex, static_cast<int>(project().clips.size())))
+        return false;
+    const auto value = name.trim().toStdString();
+    if (!clips::validSoundName(value))
+        return false;
+    const auto index = static_cast<std::size_t>(bankIndex);
+    if (project().clips[index].name == value)
+        return true;
+    auto next = project();
+    next.clips[index].name = value;
+    return impl->start({ClipJob::rename, std::move(next), {}}, "Guardando nombre…");
+}
+
 auto ClipStudio::setPreservePitch(int bankIndex, bool enabled) -> bool
 {
     if (!ready() || busy())

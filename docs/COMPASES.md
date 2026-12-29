@@ -2,6 +2,12 @@
 
 En **Compases** puedes combinar tus propios sonidos y fragmentos autorizados de A, B o Máster. Cada proyecto tiene un banco de hasta 256 tomas, cuatro carriles por patrón y una secuencia de hasta cuatro bloques. La cabina conserva las ondas y la biblioteca a la vista.
 
+## Editar clips y nombres
+
+- Para recortar una toma en la rejilla, selecciona un solo clip. Arrastra el borde izquierdo o derecho cuando aparezca el cursor horizontal. El borde se ajusta a la rejilla y se detiene al llegar al clip vecino, al límite del patrón o al final del audio disponible. Para recuperar un tramo, arrastra hacia fuera. **Esc** cancela el gesto y **Deshacer** revierte el último recorte. El Banco conserva el original.
+- Arrastra desde el centro para mover. Si seleccionaste varios clips, el arrastre mueve el grupo.
+- En **Banco**, selecciona una toma y pulsa **F2** o haz clic derecho y elige **Renombrar…**. En **Sampler**, abre el nivel de un pad guardado con clic derecho y pulsa **Renombrar…**. Usa **Intro** para guardar o **Esc** para cancelar. El nombre de la toma y el de la muestra guardada son independientes.
+
 ## Crear el primer patrón
 
 1. Pulsa **Nuevo proyecto…**, dale un nombre y elige el BPM. En **Duración…** puedes nombrar el primer patrón y fijar entre uno y ocho compases. Para empezar, prueba con dos.
@@ -16,7 +22,7 @@ En **Compases** puedes combinar tus propios sonidos y fragmentos autorizados de 
 
 **Repetir** crea otro bloque vinculado al mismo patrón. Los bloques marcados con ↔ se actualizan juntos. **Duplicar patrón…** crea una copia independiente y permite elegir solo algunos compases. **Nuevo patrón…** empieza en blanco. Se pueden conservar hasta 16 patrones por proyecto.
 
-Pulsa un bloque para seleccionarlo. Las flechas junto a la secuencia lo mueven. **Quitar** retira el bloque y conserva el patrón en la lista. Si ya hay cuatro bloques, el nuevo patrón queda en esa lista. Libera un espacio, elígelo y pulsa **Añadir**. El último bloque se conserva. Un patrón no se puede acortar si se perderían piezas.
+Pulsa un bloque para seleccionarlo. Las flechas junto a la secuencia lo mueven. Con el bloque seleccionado, pulsa **Borrar**, **Suprimir** o **Quitar**. Se retira esa aparición. Se conservan el patrón, las repeticiones restantes y un mínimo de un bloque. Puedes usar **Deshacer**. Si ya hay cuatro bloques, el nuevo patrón queda en esa lista. Libera un espacio, elígelo y pulsa **Añadir**. El último bloque se conserva. Un patrón no se puede acortar si se perderían piezas.
 
 ## Escuchar sin cargar un deck
 

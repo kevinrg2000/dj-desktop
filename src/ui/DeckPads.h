@@ -141,6 +141,7 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     {
         unsigned slot{}, bank{};
         std::uint64_t revision{};
+        auto operator==(const SampleTarget &) const -> bool = default;
     };
     class SampleLevelPanel final : public juce::Component
     {
@@ -171,17 +172,18 @@ class DeckPads final : public juce::Component, private juce::KeyListener
         void change();
         void save();
         void resetToFull();
+        void renameSample();
         void setPercent(unsigned);
         [[nodiscard]] auto value() const -> unsigned;
         [[nodiscard]] auto valid() const -> bool;
 
         DeckPads &owner;
         LevelSlider level{*this};
-        CabinButton reset;
+        CabinButton reset, rename;
         juce::Label heading, name, percent;
         std::optional<SampleTarget> target;
         unsigned confirmed{100}, previewed{100};
-        bool dragging{}, saving{}, resetPending{};
+        bool dragging{}, saving{}, resetPending{}, renameOpen{};
     };
 
     void send(const juce::String &id, float value);

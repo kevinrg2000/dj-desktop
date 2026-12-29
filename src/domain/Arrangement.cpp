@@ -117,6 +117,19 @@ auto validPattern(const std::vector<Clip> &clips, int id, std::string_view title
 }
 } // namespace
 
+auto validSoundName(std::string_view name) -> bool
+{
+    if (!validName(name) || name.find_first_not_of(' ') == std::string_view::npos)
+        return false;
+    // UTF-8 C1 controls and the Unicode line and paragraph separators.
+    for (std::size_t i = 1; i < name.size(); ++i)
+        if (static_cast<unsigned char>(name[i - 1]) == 0xc2 &&
+            static_cast<unsigned char>(name[i]) <= 0x9f)
+            return false;
+    return name.find("\xe2\x80\xa8") == std::string_view::npos &&
+           name.find("\xe2\x80\xa9") == std::string_view::npos;
+}
+
 auto validName(std::string_view name) -> bool
 {
     if (name.empty() || name.size() > 120)

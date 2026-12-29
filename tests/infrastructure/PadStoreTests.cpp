@@ -330,4 +330,47 @@ TEST_CASE("Sampler validates selection and writes gains independently of PCM", "
     CHECK_THROWS_AS(store.load(Deck::b, 7, 3, false), std::runtime_error);
     CHECK_FALSE(store.load(Deck::b, 7, 0).track);
 }
+TEST_CASE("Sampler renames one stored destination without altering its audio or gain",
+          "[pad-store]")
+{
+    const Sandbox data;
+    {
+        PadStore store(data.directory);
+        store.save(Deck::b, 7, "Original", kProbe, 3);
+        store.save(Deck::b, 7, "Otro banco", kProbe, 0);
+        store.level(Deck::b, 7, 3, 31);
+        store.rename(Deck::b, 7, 3, "Toma ñ 音 🌊");
+    }
+    PadStore store(data.directory);
+    const auto saved = store.load(Deck::b, 7, 3);
+    REQUIRE(saved.track);
+    CHECK(saved.name == "Toma ñ 音 🌊");
+    CHECK(saved.level == 31);
+    CHECK(saved.track->sampleRateHz == kProbe.sampleRateHz);
+    CHECK(saved.track->left == kProbe.left);
+    CHECK(saved.track->right == kProbe.right);
+    CHECK(store.load(Deck::b, 7).name == "Otro banco");
+}
+
+TEST_CASE("Sampler rejects an invalid rename and preserves a failed metadata write", "[pad-store]")
+{
+    const Sandbox data;
+    PadStore store(data.directory);
+    store.save(Deck::a, 0, "Original", kProbe);
+    CHECK_THROWS_AS(store.rename(Deck::a, 1, 0, "Sin muestra"), std::runtime_error);
+    for (const auto *name :
+         {"", " ", "Control\n", "\xc2\x85", "\xe2\x80\xa8", "\xc0\xaf", "\xe0\x80\x80",
+          "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xc3", "\xe2\x28\xa1"})
+        CHECK_THROWS_AS(store.rename(Deck::a, 0, 0, name), std::runtime_error);
+    CHECK_THROWS_AS(store.rename(Deck::a, 0, 0, std::string(119, 'a') + "ñ"), std::runtime_error);
+    const auto maximum = std::string(118, 'a') + "ñ";
+    store.rename(Deck::a, 0, 0, maximum);
+    const auto db = sql::open(data.database());
+    sql::execute(db.get(), R"SQL(
+        CREATE TRIGGER refuse_name BEFORE UPDATE OF name ON pads
+        BEGIN SELECT RAISE(ABORT,'fixture'); END;
+    )SQL");
+    CHECK_THROWS_AS(store.rename(Deck::a, 0, 0, "Falla"), std::runtime_error);
+    CHECK(store.load(Deck::a, 0).name == maximum);
+}
 } // namespace dj::io

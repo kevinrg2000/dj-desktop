@@ -3,6 +3,7 @@
 #include "app/LiveControls.h"
 #include "app/PadShelf.h"
 #include "app/Text.h"
+#include "ui/SoundNameDialog.h"
 
 #include <algorithm>
 
@@ -11,7 +12,7 @@ namespace dj::ui
 namespace
 {
 constexpr int kPanelWidth = 264;
-constexpr int kPanelHeight = 140;
+constexpr int kPanelHeight = 144;
 constexpr int kAnchorGap = 6;
 constexpr unsigned kFullLevel = 100;
 
@@ -89,10 +90,15 @@ DeckPads::SampleLevelPanel::SampleLevelPanel(DeckPads &deckOwner) : owner(deckOw
     reset.setButtonText(tr("Restablecer al 100 %"));
     style::describeButton(reset, reset.getButtonText());
     reset.onClick = [this] { resetToFull(); };
+    rename.setComponentID("sampler-rename");
+    rename.setButtonText(tr("Renombrar…"));
+    style::describeButton(rename, tr("Renombrar muestra"));
+    rename.onClick = [this] { renameSample(); };
     level.setExplicitFocusOrder(1);
     reset.setExplicitFocusOrder(2);
+    rename.setExplicitFocusOrder(3);
     for (auto *control :
-         std::array<juce::Component *, 5>{&heading, &name, &level, &percent, &reset})
+         std::array<juce::Component *, 6>{&heading, &name, &level, &percent, &reset, &rename})
         addAndMakeVisible(*control);
 }
 
@@ -186,6 +192,7 @@ void DeckPads::SampleLevelPanel::close(bool returnFocus)
     saving = false;
     dragging = false;
     resetPending = false;
+    renameOpen = false;
     setVisible(false);
     if (auto *parent = getParentComponent())
         parent->removeChildComponent(this);
@@ -240,6 +247,36 @@ void DeckPads::SampleLevelPanel::resetToFull()
     }
 }
 
+void DeckPads::SampleLevelPanel::renameSample()
+{
+    if (!valid() || renameOpen)
+        return;
+
+    renameOpen = true;
+    save();
+    const auto selected = *target;
+    const auto &info = owner.controls.sampler().state(owner.deck, selected.slot);
+    SoundNameDialog::launch(
+        rename, tr("Renombrar muestra"), info.name,
+        [safe = SafePointer<SampleLevelPanel>{this}, selected](juce::String value)
+        {
+            if (!safe || safe->target != selected || !safe->valid())
+                return tr("La muestra cambió. Vuelve a elegir el pad.");
+            auto &shelf = safe->owner.controls.sampler();
+            if (shelf.busy())
+                return tr("Espera a que termine el guardado.");
+            if (!shelf.rename(safe->owner.deck, selected.slot, selected.bank, selected.revision,
+                              std::move(value)))
+                return tr("No se pudo guardar el nombre. Reintenta.");
+            return juce::String{};
+        },
+        [safe = SafePointer<SampleLevelPanel>{this}, selected]
+        {
+            if (safe && safe->target == selected)
+                safe->renameOpen = false;
+        });
+}
+
 auto DeckPads::SampleLevelPanel::keyPressed(const juce::KeyPress &key) -> bool
 {
     if (!key.isKeyCode(juce::KeyPress::escapeKey))
@@ -250,7 +287,7 @@ auto DeckPads::SampleLevelPanel::keyPressed(const juce::KeyPress &key) -> bool
 
 void DeckPads::SampleLevelPanel::focusOfChildComponentChanged(FocusChangeType)
 {
-    if (target && !hasKeyboardFocus(true) && !dragging)
+    if (target && !hasKeyboardFocus(true) && !dragging && !renameOpen)
         close();
 }
 
@@ -267,7 +304,9 @@ void DeckPads::SampleLevelPanel::resized()
 {
     auto area = getLocalBounds().reduced(12, 10);
     heading.setBounds(area.removeFromTop(21));
-    name.setBounds(area.removeFromTop(19));
+    auto sampleRow = area.removeFromTop(23);
+    rename.setBounds(sampleRow.removeFromRight(98));
+    name.setBounds(sampleRow.withTrimmedRight(6));
     area.removeFromTop(6);
     auto row = area.removeFromTop(34);
     percent.setBounds(row.removeFromRight(54));

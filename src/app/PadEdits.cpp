@@ -59,6 +59,47 @@ auto PadShelf::clear(Deck deck, unsigned slot) -> bool
     return write({{deck, slot, selected(deck)}, {{}, 0, info.revision + 1}, {}});
 }
 
+auto PadShelf::rename(Deck deck, unsigned slot, unsigned bank, std::uint64_t revision,
+                      juce::String name) -> bool
+{
+    const auto &previous = state(deck, slot, bank);
+    if (!valid(deck, slot, bank) || bank != selected(deck) || busy() || folder.empty() ||
+        previous.unavailable || previous.name.isEmpty() || revision != previous.revision)
+        return false;
+    name = name.trimCharactersAtStart(" ").trimCharactersAtEnd(" ");
+    if (!io::PadStore::validRename(name.toStdString()))
+    {
+        problem = tr("Usa un nombre de 1 a 120 bytes, sin caracteres de control.");
+        return false;
+    }
+    if (name == previous.name)
+        return true;
+    auto next = previous;
+    next.name = std::move(name);
+    ++next.revision;
+    renaming = true;
+    try
+    {
+        worker = std::async(std::launch::async,
+                            [path = folder, key = Key{deck, slot, bank}, next]
+                            {
+                                Batch result;
+                                result.item.emplace(Item{key, next, {}});
+                                io::PadStore(path).rename(key.deck, key.slot, key.bank,
+                                                          next.name.toStdString());
+                                return result;
+                            });
+        problem.clear();
+        return true;
+    }
+    catch (const std::system_error &)
+    {
+        fail();
+        renaming = false;
+        return false;
+    }
+}
+
 auto PadShelf::save(Deck deck, unsigned slot, std::uint64_t revision, juce::String name,
                     std::unique_ptr<audio::Track> track) -> bool
 {
@@ -124,7 +165,7 @@ auto PadShelf::write(Item item) -> bool
 auto PadShelf::install(Item &edit) -> bool
 {
     const auto [deck, slot, bank] = edit.key;
-    if (bank == selected(deck) && !editing)
+    if (bank == selected(deck) && !editing && !renaming)
     {
         if (!edit.submitted)
             edit.submitted = engine.installPad(deck, slot, edit.pcm);

@@ -1,3 +1,12 @@
+# Memorias FX · macOS · 29 de diciembre de 2026
+
+**[Código f746966](https://github.com/kevinrg2000/dj-desktop/commit/f746966b0b803f61f8b67ed7b8747f45a298f409)**. Árbol revisado `0e08b261bf95934277f3f1dd8ae43aecbe01d87c` contra `3372684`. [App para Mac](build/package/MemoriasFX/DJ%20Desktop.app) con firma local. BancosSampler conservado.
+
+- Las cuatro memorias compartidas guardan el efecto, el tiempo y Wet/Dry. Preparar una memoria mantiene los efectos apagados y las colas de Echo y Reverb. Guardado local independiente de la copia de ajustes.
+- Mac arm64 27.2.1, Apple Clang 21. CTest [Release](build/benchmark/fx/release.log) y [Debug](build/benchmark/fx/debug.log) con 507 casos de núcleo, 20 casos de dispositivo simulado y 43 grupos del panel. [Lint](build/benchmark/fx/lint.log) de 11 unidades y formato correctos. [Pruebas aisladas del almacén](build/benchmark/fx/store) con sanitizadores.
+- [QA independiente](build/benchmark/fx/qa/report.md) con ratón, teclado, confirmaciones y reapertura. [Auditoría de audio](build/benchmark/fx/audio/report.md) con 2.344.960 valores de máster y PFL coincidentes y seis configuraciones de salida simuladas.
+- [Paquetes](build/benchmark/fx/artifacts.sha256) y [reproducibilidad](build/benchmark/fx/repro.log) de 477 fuentes y 3.830 hashes. Siguiente paso en Mac, editar clips, bloques y nombres. Pendientes CI, VoiceOver, Windows y consola física.
+
 # Bancos del Sampler · macOS · 29 de diciembre de 2026
 
 **[Código 3372684](https://github.com/kevinrg2000/dj-desktop/commit/33726846e52599a42b77523d02b354165fd837df)**. Árbol revisado `ef4a18643e79179bbfd4b3ecef29367dc1fe6daa` contra `8f2b278`. [App para Mac](build/package/BancosSampler/DJ%20Desktop.app) firmada localmente, SyncTono conservada. La sesión abierta permanece intacta.

@@ -1,6 +1,6 @@
 # Primera mezcla con DJ Desktop
 
-Abre [DJ Desktop para Mac](../build/package/MemoriasFX/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás los canales del máster en la cabecera. Si falta espacio, deja el puntero sobre la ruta para consultar el dispositivo, la frecuencia y el tamaño del búfer.
+Abre [DJ Desktop para Mac](../build/package/Recortes/DJ%20Desktop.app). Si ya tienes abierta una versión anterior, termina la sesión y ciérrala antes de abrir la nueva. La aplicación inicia con los decks vacíos. En el primer inicio, si hay una salida predeterminada compatible, verás los canales del máster en la cabecera. Si falta espacio, deja el puntero sobre la ruta para consultar el dispositivo, la frecuencia y el tamaño del búfer.
 
 Al abrir, la cabina muestra las dos ondas encima de los decks, el mezclador y los efectos en el centro y la biblioteca debajo. Usa **Cabina** para volver a los decks o el botón de ampliación de la biblioteca para ver más filas. Arrastra una fila a un deck en pausa para cargarla. **Compases** abre el montaje y conserva la biblioteca debajo.
 
@@ -10,6 +10,12 @@ Al abrir, la cabina muestra las dos ondas encima de los decks, el mezclador y lo
 2. Busca los corchetes de los loops guardados en la miniatura y en la onda grande. Pasa el puntero por una marca para consultar su posición. El verde menta identifica el loop activo. **Marcas → Mostrar loops guardados** oculta o muestra los demás. Ambas preferencias se recuerdan al abrir la app.
 3. Haz clic derecho o Control + clic en la **miniatura** del deck que está sonando y elige **Marcar salida aquí**. Haz lo mismo en el otro deck para **Marcar entrada aquí**. También puedes enfocar la miniatura y pulsar **Mayús + F10** para usar la posición del cursor de reproducción. El menú conserva el instante en que lo abriste. Para cambiar una marca, colócala de nuevo o quítala en el mismo menú. La entrada debe preceder a la salida.
 4. En **Biblioteca → Acciones… → Sugerir siguiente con A** o **con B**, consulta la [energía estimada](BIBLIOTECA.md#sugerir-la-siguiente-pista). Las marcas te sirven como referencia para mezclar a mano. Tú eliges cuándo cargar, reproducir y mover el crossfader.
+
+### Por qué dos loops de cuatro pulsos ocupan anchos distintos
+
+La onda superior representa segundos del archivo. **Auto** ajusta la altura. A tempo constante, los segundos que tarda un loop en sonar se calculan multiplicando sus pulsos por 60 y dividiendo por los BPM de reproducción. Cuatro pulsos a 145 BPM duran 1,66 s. A 80 BPM duran 3 s. Si cambias la velocidad, el dibujo mantiene la escala del archivo original. La miniatura abarca toda la canción.
+
+Para igualar la duración a medio tempo, combina cuatro pulsos a 145 BPM con dos a 72,50 BPM. Alinea también el golpe de entrada.
 
 ## Cambiar la vista de los decks
 

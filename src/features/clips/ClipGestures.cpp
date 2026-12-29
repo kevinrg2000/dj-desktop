@@ -89,9 +89,17 @@ void ClipTimeline::setHint(bool over)
 
 void ClipTimeline::mouseMove(const juce::MouseEvent &event)
 {
-    setHint(partAt(event.position.toInt()) >= 0);
+    const auto point = event.position.toInt();
+    const auto index = partAt(point);
+    setTrimHover(index, trimEdgeAt(index, point, event.mods));
+    setHint(index >= 0);
 }
-void ClipTimeline::mouseExit(const juce::MouseEvent &) { setHint(!chosen.empty()); }
+void ClipTimeline::mouseExit(const juce::MouseEvent &)
+{
+    if (!trim)
+        setTrimHover(-1, {});
+    setHint(!chosen.empty());
+}
 
 void ClipTimeline::mouseDown(const juce::MouseEvent &event)
 {
@@ -115,6 +123,9 @@ void ClipTimeline::mouseDown(const juce::MouseEvent &event)
 void ClipTimeline::cancelGesture()
 {
     press.reset();
+    if (std::exchange(trim, std::nullopt) && onPreview)
+        onPreview({}, false);
+    setTrimHover(-1, {});
     framing = false;
     selectionFrame = {};
     cancelStroke();
@@ -132,6 +143,8 @@ void ClipTimeline::beginGesture()
         beginStroke(false);
     else if (start.part < 0)
         framing = true;
+    else if (const auto edge = trimEdgeAt(start.part, start.origin, start.modifiers))
+        beginTrim(*edge);
     else if (studio.ready() && !studio.busy())
     {
         auto indices = selectedIndices();
@@ -175,6 +188,8 @@ void ClipTimeline::mouseDrag(const juce::MouseEvent &event)
     const auto point = event.position.toInt();
     if (stroke)
         extendStroke(point);
+    else if (trim)
+        previewTrim(point.x);
     else if (drag)
         preview(point);
     else if (framing)
@@ -199,12 +214,14 @@ void ClipTimeline::mouseUp(const juce::MouseEvent &event)
         selectAt(point, press->modifiers);
     else if (stroke)
         finishStroke();
+    else if (trim)
+        finishTrim();
     else if (drag)
         finishDrag();
     else if (framing)
         selectArea(point);
     cancelGesture();
-    setHint(partAt(point) >= 0);
+    mouseMove(event);
 }
 
 auto ClipTimeline::collision(const Drag &proposal) const -> std::optional<clips::Part>

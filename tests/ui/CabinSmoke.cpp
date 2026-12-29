@@ -20,6 +20,7 @@ void checkClips();
 void checkGridCapture();
 void checkBankHistory();
 void checkStudio();
+void checkTrim();
 void checkEffectMemories();
 void checkEffectPanel();
 void checkGrid();
@@ -318,6 +319,7 @@ auto main(int argc, char **argv) -> int
             checkGridCapture();
             checkBankHistory();
             checkStudio();
+            checkTrim();
             checkEffectMemories();
             checkEffectPanel();
             checkGrid();

@@ -56,6 +56,7 @@ class ClipPanel final : public juce::Component,
     auto getDragSourceDescription(const juce::SparseSet<int> &rows) -> juce::var override;
     void paintListBoxItem(int row, juce::Graphics &, int width, int height, bool selected) override;
     void selectedRowsChanged(int row) override;
+    auto refreshComponentForRow(int, bool, juce::Component *) -> juce::Component * override;
     void listBoxItemDoubleClicked(int row, const juce::MouseEvent &) override;
     void returnKeyPressed(int row) override;
     void deleteKeyPressed(int row) override;
@@ -65,6 +66,8 @@ class ClipPanel final : public juce::Component,
     void remapBankSelection(const juce::SparseSet<int> &);
     void refreshPitch(int row);
     void confirmBankRemoval();
+    void showBankNameMenu(int row, const juce::MouseEvent &);
+    void renameBankClip(int row);
     auto bankRows(const juce::SparseSet<int> &) const -> std::vector<int>;
 
     void configureControls();
@@ -107,8 +110,10 @@ class ClipPanel final : public juce::Component,
     {
       public:
         using juce::ListBox::ListBox;
+        std::function<void(int)> onRename;
 
       private:
+        auto keyPressed(const juce::KeyPress &) -> bool override;
         void paintOverChildren(juce::Graphics &graphics) override
         {
             if (hasKeyboardFocus(true))
@@ -142,6 +147,8 @@ class ClipPanel final : public juce::Component,
     } preservePitch;
     struct PatternBlock final : juce::TextButton
     {
+        std::function<void()> onRemove;
+        auto keyPressed(const juce::KeyPress &) -> bool override;
         clips::Pattern pattern;
         bool current{};
         void paintButton(juce::Graphics &, bool, bool) override;

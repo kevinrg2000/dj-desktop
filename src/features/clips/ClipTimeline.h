@@ -85,6 +85,26 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
         int part{-1};
         bool started{};
     };
+    enum class TrimEdge
+    {
+        left,
+        right
+    };
+    struct Trim
+    {
+        clips::Part original, target;
+        TrimEdge edge;
+        int index{}, minimum{}, maximum{};
+    };
+    [[nodiscard]] auto trimZone(const clips::Part &, TrimEdge) const -> juce::Rectangle<float>;
+    [[nodiscard]] auto trimEdgeAt(int index, juce::Point<int>, juce::ModifierKeys) const
+        -> std::optional<TrimEdge>;
+    void beginTrim(TrimEdge);
+    void previewTrim(int x);
+    void finishTrim();
+    void setTrimHover(int index, std::optional<TrimEdge>);
+    void paintTrimHandles(juce::Graphics &, const clips::Part &, bool active);
+
     struct BrushCell
     {
         int tick{}, lane{};
@@ -183,5 +203,7 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
     bool framing{}, overPart{};
     std::optional<Drag> drag;
     std::optional<Stroke> stroke;
+    std::optional<Trim> trim;
+    int trimHover{-1};
 };
 } // namespace dj::ui

@@ -48,6 +48,8 @@ class PadShelf final
     auto save(Deck, unsigned slot, std::uint64_t expectedRevision, juce::String name,
               std::unique_ptr<audio::Track>, unsigned bank) -> bool;
     auto clear(Deck, unsigned slot) -> bool;
+    auto rename(Deck, unsigned slot, unsigned bank, std::uint64_t revision, juce::String name)
+        -> bool;
     auto play(Deck, unsigned slot, bool down) -> bool;
     auto mark(Deck, unsigned slot, std::optional<double> position) -> bool;
     void forgetTrack(Deck);
@@ -104,6 +106,6 @@ class PadShelf final
     std::future<Batch> worker;
     Batch pending;
     juce::String problem;
-    bool restoring{}, offline{};
+    bool restoring{}, offline{}, renaming{};
 };
 } // namespace dj::app

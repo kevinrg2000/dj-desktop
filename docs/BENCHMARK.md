@@ -2,7 +2,7 @@
 
 [Comparación original de 21 tareas](benchmark-mezcla.html) · [Seguimiento de la mezcla](SEGUIMIENTO_MEZCLA.md) · [Propuesta de saltos y cola](design/saltos-cola.md)
 
-El [estado de las 21 tareas](ESTADO_TRANSICIONES.md) incluye las mejoras de preparación manual. Esta actualización del 28 de diciembre de 2026 contrasta el código y las pruebas locales con las tareas de la comparación original. La tabla histórica de abajo corresponde a versiones anteriores. Las referencias externas no se han vuelto a evaluar.
+El [estado de las 21 tareas](ESTADO_TRANSICIONES.md) incluye las mejoras de preparación manual. Esta actualización del 29 de diciembre de 2026 contrasta el código y las pruebas locales con las tareas de la comparación original. La tabla histórica de abajo corresponde a versiones anteriores. Las referencias externas no se han vuelto a evaluar.
 
 | Tarea | Estado en Mac | Siguiente comprobación o mejora |
 |---|---|---|
@@ -16,7 +16,7 @@ El [estado de las 21 tareas](ESTADO_TRANSICIONES.md) incluye las mejoras de prep
 | Pads y saltos | Beat Jump de ±1, 2, 4 y 8 tiempos y [Roll momentáneo de 1/32 a 4](USO.md#hacer-un-roll-sin-perder-el-tiempo) | Comprobar pulsaciones simultáneas en la consola |
 | Mezcla armónica | Tonalidad, sugerencias y [bloqueo de tono con protección de golpes aislados](#medición-de-key-lock) | Comprobar la calidad percibida y evaluar la transposición |
 | Grabación por compases | [Toma de A/B entre dos primeros tiempos](COMPASES.md#grabar-una-toma), duración original en el Banco y [filtrado al acelerar](#calidad-de-la-toma-al-acelerar) y conservación de tono opcional por toma | Mejorar los ataques muy próximos al estirar |
-| Sampler | [Cuatro bancos de ocho pads por deck y nivel individual](USO.md#bancos-del-sampler). [Envío desde Compases](COMPASES.md#guardar-un-montaje-en-sampler) | Escucha y uso simultáneo con el controlador físico |
+| Sampler | [Cuatro bancos de ocho pads por deck y nivel individual](USO.md#bancos-del-sampler). [Envío desde Compases](COMPASES.md#guardar-un-montaje-en-sampler) [Renombrado y recorte en Compases](COMPASES.md#editar-clips-y-nombres). | Escucha y uso simultáneo con el controlador físico |
 | Efectos | [Tres vistas](USO.md#cambiar-la-vista-de-los-decks) con selección compartida de efecto, duración y Wet/Dry. Activación por deck y [cuatro memorias FX compartidas](USO.md#memorias-fx) | Encadenamiento y escucha de Echo y Reverb |
 | Crossfader | [Lineal, Potencia constante y Corte](USO.md#curva-del-crossfader), además de cortes por pads | Probar con la consola física |
 | Cola e historial | [A continuación](BIBLIOTECA.md#la-cola-a-continuación) y [registro opcional tras diez segundos en máster](BIBLIOTECA.md#historial-de-sesión) | Verificar con dos salidas físicas |

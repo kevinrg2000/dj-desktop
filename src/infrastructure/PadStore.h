@@ -23,6 +23,8 @@ class PadStore final
     void save(audio::Deck deck, unsigned pad, const std::string &name, const audio::Track &track,
               unsigned bank = 0);
     void remove(audio::Deck deck, unsigned pad, unsigned bank = 0);
+    void rename(audio::Deck deck, unsigned pad, unsigned bank, std::string_view name);
+    [[nodiscard]] static auto validRename(std::string_view name) -> bool;
     void level(audio::Deck deck, unsigned pad, unsigned bank, unsigned percent);
     [[nodiscard]] auto selected(audio::Deck deck) -> unsigned;
     void select(audio::Deck deck, unsigned bank);

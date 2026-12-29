@@ -97,8 +97,9 @@ void ClipStudio::Impl::remember(std::vector<EditSnapshot> &history, EditSnapshot
 
 void ClipStudio::Impl::applyEdit(ClipJob job, clips::Project next)
 {
+    bool nameOnly = job == ClipJob::rename;
     ClipWaves nextWaves;
-    if (job == ClipJob::edit)
+    if (job == ClipJob::rename || job == ClipJob::edit)
     {
         nextWaves = remapWaves(current(), waves, next);
         future.clear();
@@ -106,16 +107,19 @@ void ClipStudio::Impl::applyEdit(ClipJob job, clips::Project next)
     else
     {
         auto &history = job == ClipJob::undo ? past : future;
+        nameOnly = history.back().nameOnly;
         nextWaves = std::move(history.back().waves);
         history.pop_back();
     }
     if (current().patternId != next.patternId)
         stopListening();
-    remember(job == ClipJob::undo ? future : past, {std::move(current()), std::move(waves)});
+    remember(job == ClipJob::undo ? future : past,
+             {std::move(current()), std::move(waves), nameOnly});
     current() = std::move(next);
     waves = std::move(nextWaves);
     say(tr("Montaje guardado en este equipo."));
-    refreshLoop();
+    if (!nameOnly)
+        refreshLoop();
 }
 
 void ClipStudio::Impl::acceptCapture(ClipResult result)
@@ -181,7 +185,8 @@ void ClipStudio::Impl::accept(ClipResult result)
         return deliver(std::move(result.rendered));
     if (job == ClipJob::capture)
         return acceptCapture(std::move(result));
-    if (job == ClipJob::edit || job == ClipJob::undo || job == ClipJob::redo)
+    if (job == ClipJob::rename || job == ClipJob::edit || job == ClipJob::undo ||
+        job == ClipJob::redo)
         return applyEdit(job, std::move(result.projects.front()));
     if (job == ClipJob::open)
         all = std::move(result.projects);
@@ -342,13 +347,15 @@ auto ClipStudio::removeClips(std::span<const int> bank, bool includeUsed) -> boo
 void ClipStudio::Impl::restore(ClipJob job)
 {
     const auto undoing = job == ClipJob::undo;
-    const auto &next = (undoing ? past : future).back().project;
+    const auto &entry = (undoing ? past : future).back();
+    const auto &next = entry.project;
     if (!clips::valid(next))
     {
         say(tr("El banco recuperado no cabe junto a las tomas nuevas."));
         return;
     }
-    stopListening();
+    if (!entry.nameOnly || current().patternId != next.patternId)
+        stopListening();
     start({job, next, {}}, undoing ? "Deshaciendo…" : "Rehaciendo…");
 }
 void ClipStudio::undo()

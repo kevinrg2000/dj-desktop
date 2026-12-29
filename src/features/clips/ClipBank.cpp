@@ -2,6 +2,7 @@
 
 #include "app/ClipStudio.h"
 #include "app/Text.h"
+#include "ui/SoundNameDialog.h"
 
 #include <algorithm>
 
@@ -166,12 +167,23 @@ void ClipPanel::PitchToggle::paintButton(juce::Graphics &g, bool hovered, bool p
         style::drawFocus(g, getLocalBounds().toFloat());
 }
 
+auto ClipPanel::BankList::keyPressed(const juce::KeyPress &key) -> bool
+{
+    if (!key.isKeyCode(juce::KeyPress::F2Key))
+        return juce::ListBox::keyPressed(key);
+    if (getNumSelectedRows() == 1 && onRename)
+        onRename(getSelectedRow(0));
+    return true;
+}
+
 void ClipPanel::configureBank()
 {
     wire(deleteBank, "clips-bank-delete", tr("Borrar…"), [this] { confirmBankRemoval(); });
     deleteBank.setTitle(tr("Borrar tomas seleccionadas del Banco"));
     bank.setComponentID("clips-bank");
-    bank.setTitle(tr("Banco. Intro añade las tomas. Eliminar abre la confirmación."));
+    bank.setTitle(
+        tr("Banco. F2 renombra una toma. Intro añade las tomas. Eliminar abre la confirmación."));
+    bank.onRename = [this](int row) { renameBankClip(row); };
     bank.setMultipleSelectionEnabled(true);
     bank.setColour(juce::ListBox::backgroundColourId, style::kDeck);
     addAndMakeVisible(bank);

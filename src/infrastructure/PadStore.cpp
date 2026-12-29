@@ -1,4 +1,5 @@
 #include "infrastructure/PadStore.h"
+#include "domain/Arrangement.h"
 #include "infrastructure/PrivateDirectory.h"
 
 #include <algorithm>
@@ -310,6 +311,20 @@ void PadStore::remove(audio::Deck deck, unsigned pad, unsigned bank)
     sql::Statement row(db.get(), "DELETE FROM pads WHERE deck=?1 AND pad=?2 AND bank=?3");
     bindLocation(row, deck, pad, bank);
     row.finish();
+}
+
+auto PadStore::validRename(std::string_view name) -> bool { return clips::validSoundName(name); }
+
+void PadStore::rename(audio::Deck deck, unsigned pad, unsigned bank, std::string_view name)
+{
+    if (!validRename(name))
+        throw std::runtime_error("Revisa el nombre de la muestra.");
+    sql::Statement row(db.get(), "UPDATE pads SET name=?4 WHERE deck=?1 AND pad=?2 AND bank=?3");
+    bindLocation(row, deck, pad, bank);
+    row.bind(4, name);
+    row.finish();
+    if (sqlite3_changes(db.get()) != 1)
+        throw std::runtime_error("La muestra guardada ya no existe.");
 }
 
 void PadStore::level(audio::Deck deck, unsigned pad, unsigned bank, unsigned percent)

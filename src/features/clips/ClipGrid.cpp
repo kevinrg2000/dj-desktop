@@ -207,7 +207,14 @@ void ClipTimeline::paint(juce::Graphics &g)
         const auto framed = framing && partBounds(part).intersects(selectionFrame.toFloat());
         const auto keep = !framing || (press && press->modifiers.isShiftDown());
         const auto selected = framed || (keep && std::ranges::find(chosen, part) != chosen.end());
-        paintClip(g, part, selected);
+        const bool trimming = trim && press && press->version == studio.version() &&
+                              trim->index == static_cast<int>(index);
+        const auto &painted = trimming ? trim->target : part;
+        paintClip(g, painted, selected || trimming);
+        if (trimming ||
+            (!press && !drag && chosen.size() <= 1 && studio.wave(part.clip) && studio.ready() &&
+             !studio.busy() && (selected || trimHover == static_cast<int>(index))))
+            paintTrimHandles(g, painted, trimming);
         if (drag && !drag->copy &&
             std::ranges::find(drag->indices, static_cast<int>(index)) != drag->indices.end())
         {
