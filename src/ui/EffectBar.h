@@ -15,9 +15,8 @@ class EffectBar final : public juce::Component
     void visibilityChanged() override;
     void paint(juce::Graphics &) override;
     void show();
-    void setLayout(app::DeckLayout);
+    void setDeckColours(app::DeckColours);
     void setMixerWidth(int);
-    std::function<void(app::DeckLayout)> onLayout;
 
   private:
     class HoldButton final : public juce::TextButton
@@ -45,20 +44,16 @@ class EffectBar final : public juce::Component
         bool holding{};
     };
     void configureEq();
-    void configureViews();
     void configureDeck(std::size_t);
     void configureParameters(std::size_t, const juce::String &, const juce::String &);
     void configureSwitches(std::size_t, const juce::String &, const juce::String &);
     void showDeck(std::size_t);
     static void layoutDeck(DeckEffects &, juce::Rectangle<int>);
-    void layoutCentre(juce::Rectangle<int>);
     auto centreWidth() const -> int;
 
     app::LiveControls &live;
     std::array<DeckEffects, 2> decks;
-    std::array<CabinButton, 3> layouts;
     FocusedComboBox eq;
-    app::DeckLayout selected{app::DeckLayout::full};
     bool shownAdaptive{};
     int mixerWidth{};
 };

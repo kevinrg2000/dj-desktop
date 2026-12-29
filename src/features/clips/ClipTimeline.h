@@ -13,8 +13,9 @@ class ClipStudio;
 namespace dj::ui
 {
 auto clipPosition(int tick) -> juce::String;
-auto clipColour(int source) -> juce::Colour;
-auto clipFill(int source, bool available) -> juce::Colour;
+auto clipInk(int source, app::DeckColours colours) -> juce::Colour;
+auto clipColour(int source, app::DeckColours colours) -> juce::Colour;
+auto clipFill(int source, bool available, app::DeckColours colours) -> juce::Colour;
 auto clipBankDrag(std::uint64_t version, int clip) -> juce::String;
 auto clipBankDrag(std::uint64_t version, std::span<const int> clips) -> juce::String;
 auto clipSource(int source) -> juce::String;
@@ -23,6 +24,11 @@ auto clipText(const std::string &) -> juce::String;
 class ClipTimeline final : public juce::Component, public juce::DragAndDropTarget
 {
   public:
+    void setDeckColours(app::DeckColours pair)
+    {
+        deckColours = pair;
+        repaint();
+    }
     explicit ClipTimeline(app::ClipStudio &);
     void updateProject(bool changedProject);
     void setSnap(int tickStep);
@@ -157,6 +163,7 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
 
     static constexpr int kGutter{111}, kRuler{25}, kLanes{clips::kLanes};
 
+    app::DeckColours deckColours;
     app::ClipStudio &studio;
     std::array<CabinButton, kLanes> lanes{CabinButton{"1"}, CabinButton{"2"}, CabinButton{"3"},
                                           CabinButton{"4"}};

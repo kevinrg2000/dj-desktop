@@ -18,6 +18,13 @@ class GridPanel final : public juce::Component
     explicit GridPanel(app::GridStudio &model);
     ~GridPanel() override;
 
+    void setDeckColours(app::DeckColours pair)
+    {
+        colours = pair;
+        detail.setDeckColours(pair);
+        update();
+        repaint();
+    }
     void update();
     void paint(juce::Graphics &) override;
     void resized() override;
@@ -29,6 +36,11 @@ class GridPanel final : public juce::Component
     class Detail final : public juce::Slider
     {
       public:
+        void setDeckColours(app::DeckColours pair)
+        {
+            colours = pair;
+            repaint();
+        }
         explicit Detail(app::GridStudio &model);
 
         void update();
@@ -48,6 +60,7 @@ class GridPanel final : public juce::Component
         void paintWave(juce::Graphics &, const app::GridEdit &) const;
         void paintScale(juce::Graphics &, juce::Rectangle<float>, double start, double limit) const;
 
+        app::DeckColours colours;
         app::GridStudio &studio;
         std::uint64_t generation{};
         std::int64_t dragPosition{};
@@ -73,6 +86,7 @@ class GridPanel final : public juce::Component
     static void show(juce::Label &, const juce::String &);
     static auto clock(double seconds) -> juce::String;
 
+    app::DeckColours colours;
     app::GridStudio &studio;
     CabinLookAndFeel look;
     Detail detail;

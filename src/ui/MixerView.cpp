@@ -49,6 +49,13 @@ MixerView::Channel::Channel(app::LiveControls &controls, audio::Deck deck)
     fader.onDragEnd = [this] { dragging = false; };
 }
 
+void MixerView::Channel::setAccent(juce::Colour colour, juce::Colour text)
+{
+    label.setColour(juce::Label::textColourId, text);
+    level.setColour(juce::Label::textColourId, text);
+    fader.setColour(juce::Slider::trackColourId, colour);
+}
+
 void MixerView::Channel::layout(juce::Rectangle<int> area)
 {
     label.setBounds(area.removeFromTop(16));
@@ -111,8 +118,6 @@ MixerView::MixerView(app::LiveControls &controls)
         button.setButtonText(i == 0 ? "PFL A" : "PFL B");
         button.setTitle(tr("Preescucha del deck ") + (i == 0 ? "A" : "B"));
         button.onClick = [this, prefix] { live.dispatch(prefix + "pfl", 1); };
-        button.setColour(juce::TextButton::buttonOnColourId, colour);
-        button.setColour(juce::TextButton::textColourOnId, style::kWell);
         button.setColour(juce::TextButton::buttonColourId, style::kPanel);
         button.setExplicitFocusOrder(10 + static_cast<int>(i * 7));
         addAndMakeVisible(button);
@@ -137,6 +142,27 @@ MixerView::MixerView(app::LiveControls &controls)
     {
         addAndMakeVisible(*component);
     }
+    setDeckColours({});
+}
+
+void MixerView::setDeckColours(app::DeckColours colours)
+{
+    deckColours = colours;
+    for (std::size_t i = 0; i < eq.size(); ++i)
+    {
+        const auto deck = static_cast<audio::Deck>(i);
+        const auto accent = style::deckColour(deck, colours);
+        const auto text = style::deckText(deck, colours);
+        auto &channel = i == 0 ? channelA : channelB;
+        channel.setAccent(accent, text);
+        auto &endpoint = i == 0 ? endpointA : endpointB;
+        endpoint.setColour(juce::Label::textColourId, text);
+        for (auto &knob : eq[i])
+            knob.setAccent(accent);
+        pfl[i].setColour(juce::TextButton::buttonOnColourId, accent);
+        pfl[i].setColour(juce::TextButton::textColourOnId, style::textOnDeckColour(accent));
+    }
+    repaint(meterArea);
 }
 
 void MixerView::show(const audio::Snapshot &snapshot)
@@ -234,7 +260,9 @@ void MixerView::drawMeters(juce::Graphics &g) const
     {
         const auto level = 20.F * std::log10(std::max(.003981F, peaks[i]));
         const auto lit = juce::roundToInt((level + 48) * static_cast<float>(n) / 48.F);
-        const auto colour = i == 0 ? style::kDeckA : i == 3 ? style::kDeckB : style::kText;
+        const auto colour = i == 0   ? style::deckColour(audio::Deck::a, deckColours)
+                            : i == 3 ? style::deckColour(audio::Deck::b, deckColours)
+                                     : style::kText;
         for (int j = 0; j < n; ++j)
         {
             const auto segment = j == n - 1       ? style::kDanger

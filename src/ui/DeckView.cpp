@@ -58,11 +58,10 @@ DeckView::DeckView(app::Session &activeSession, audio::Deck id, app::LiveControl
     deckLetterLabel.setAccessible(false);
     deckLetterLabel.setText(letter, juce::dontSendNotification);
     configureTempo();
-    style::describeButton(load, tr("Cargar en el deck") + " " + letter, style::kPanel, accent);
+    style::describeButton(load, tr("Cargar en el deck") + " " + letter);
     style::describeButton(start, tr("Volver al inicio del deck") + " " + letter);
     start.setComponentID("start");
-    style::describeButton(play, tr("Reproducir deck") + " " + letter,
-                          style::kWell.interpolatedWith(accent, 0.22F), accent);
+    style::describeButton(play, tr("Reproducir deck") + " " + letter);
     const std::array<juce::Component *, 8> components{
         &deckLetterLabel, &trackTitle, &trackDetail, &tempo, &tempoUnit, &load, &seek, &controls};
     for (auto *component : components)
@@ -110,6 +109,23 @@ DeckView::DeckView(app::Session &activeSession, audio::Deck id, app::LiveControl
             session.seek(deck, seek.getValue());
     };
     seek.textFromValueFunction = formatDeckTime;
+    setDeckColours({});
+}
+
+void DeckView::setDeckColours(app::DeckColours colours)
+{
+    accent = style::deckColour(deck, colours);
+    const auto text = style::deckText(deck, colours);
+    surfaceStyle.setAccent(accent);
+    deckLetterLabel.setColour(juce::Label::textColourId, style::textOnDeckColour(accent));
+    tempo.setColour(juce::Label::textColourId, text);
+    tempoEditor.setColour(juce::TextEditor::focusedOutlineColourId, accent);
+    load.setColour(juce::TextButton::textColourOffId, text);
+    play.setColour(juce::TextButton::buttonColourId, style::kWell.interpolatedWith(accent, 0.22F));
+    play.setColour(juce::TextButton::textColourOffId, text);
+    seek.setAccent(accent);
+    controls.setAccent(accent, text);
+    repaint();
 }
 
 void DeckView::show(const audio::DeckSnapshot &snapshot, const app::TrackInfo &track,

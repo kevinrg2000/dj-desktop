@@ -37,6 +37,16 @@ class WaveDisplay::Lane final : public juce::Component
               const app::DeckControls *controls);
     void setZoom(int seconds, int percent);
     void setChannels(waveDrawing::Channels);
+    void setDeckColours(app::DeckColours pair)
+    {
+        ink = style::deckColour(deck, pair);
+        const auto text = style::deckText(deck, pair);
+        clock.setColour(juce::Label::textColourId, text);
+        edit.setColour(juce::TextButton::textColourOffId, text);
+        edit.setColour(juce::TextButton::buttonOnColourId, ink);
+        edit.setColour(juce::TextButton::textColourOnId, style::textOnDeckColour(ink));
+        repaint();
+    }
     void setWaveOptions(bool colour, bool loops)
     {
         bands = colour;
@@ -426,6 +436,12 @@ void WaveDisplay::setZoom(int seconds, int percent)
 {
     laneA->setZoom(seconds, percent);
     laneB->setZoom(seconds, percent);
+}
+
+void WaveDisplay::setDeckColours(app::DeckColours pair)
+{
+    laneA->setDeckColours(pair);
+    laneB->setDeckColours(pair);
 }
 
 void WaveDisplay::setVisibleDecks(VisibleDecks next)

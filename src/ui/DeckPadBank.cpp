@@ -10,13 +10,6 @@ namespace dj::ui
 {
 namespace
 {
-void selected(juce::TextButton &button, bool active, juce::Colour accent, bool held = false)
-{
-    button.setColour(juce::TextButton::buttonOnColourId,
-                     held ? accent : style::kPanel.interpolatedWith(accent, 0.32F));
-    button.setColour(juce::TextButton::textColourOnId, held ? style::kWell : accent);
-    button.setToggleState(active, juce::dontSendNotification);
-}
 auto formatBeats(double beats) -> juce::String
 {
     if (beats == 0.03125)
@@ -57,6 +50,25 @@ auto rollAvailability(const app::DeckControls &state, bool hasTrack,
 }
 } // namespace
 
+void DeckPads::ActionButton::updateHighlight(const DeckPads &parent)
+{
+    const auto fill =
+        solidHighlight ? parent.accent : style::kPanel.interpolatedWith(parent.accent, 0.16F);
+    setColour(juce::TextButton::buttonOnColourId, fill);
+    const auto ink = solidHighlight ? style::textOnDeckColour(fill) : style::kText;
+    setColour(juce::TextButton::textColourOnId, ink);
+}
+
+void DeckPads::ActionButton::showSelected(bool active, const DeckPads &parent, bool solid)
+{
+    if (solidHighlight != solid)
+    {
+        solidHighlight = solid;
+        updateHighlight(parent);
+    }
+    setToggleState(active, juce::dontSendNotification);
+}
+
 void DeckPads::show(bool hasTrack, const audio::DeckSnapshot &snapshot, const juce::String &caption)
 {
     const auto &state = controls.decks[static_cast<std::size_t>(deck)];
@@ -83,11 +95,11 @@ void DeckPads::show(bool hasTrack, const audio::DeckSnapshot &snapshot, const ju
         saved ? tr("Mayús + Loop recupera el último intervalo guardado.")
               : tr("Activa o desactiva el loop. Mayús + Loop recupera un intervalo guardado."));
     range.setTitle(tr("Rango de pitch") + " · " + range.getButtonText());
-    selected(shift, state.shift, accent);
-    selected(scratch, state.scratch, accent);
-    selected(sync, state.sync, accent);
-    selected(keyLock, state.sound.keyLock, accent);
-    selected(cue, state.audition, accent);
+    shift.showSelected(state.shift, *this);
+    scratch.showSelected(state.scratch, *this);
+    sync.showSelected(state.sync, *this);
+    keyLock.showSelected(state.sound.keyLock, *this);
+    cue.showSelected(state.audition, *this);
     loop.setToggleState(hasTrack && state.sound.loop, juce::dontSendNotification);
     showBank(state, hasTrack, snapshot);
     for (auto *control :
@@ -114,7 +126,7 @@ void DeckPads::showJumpPads(const app::DeckControls &state, bool hasTrack)
         pads[i].setTitle(title);
         pads[i].setDescription(help);
         pads[i].setTooltip(missingTempo ? help : title);
-        selected(pads[i], enabled && state.activePad(i), accent, true);
+        pads[i].showSelected(enabled && state.activePad(i), *this, true);
         pads[i].setEnabled(enabled);
     }
 }
@@ -158,7 +170,7 @@ void DeckPads::showBank(const app::DeckControls &state, bool hasTrack,
                                ? padTitle +
                                      tr(". Mantén para repetir. Suelta para parar. Mayús borra.")
                                : padTitle);
-        selected(pads[i], state.activePad(i), accent, heldSample);
+        pads[i].showSelected(state.activePad(i), *this, heldSample);
         pads[i].setEnabled(hasTrack || savedSample);
     }
 }
@@ -195,7 +207,7 @@ void DeckPads::showRollPads(const app::DeckControls &state, bool hasTrack,
         pad.setTitle(title);
         pad.setDescription(reason.isEmpty() ? help : reason);
         pad.setTooltip(reason.isEmpty() ? title + ". " + help : reason);
-        selected(pad, active == i && reason.isEmpty(), accent, true);
+        pad.showSelected(active == i && reason.isEmpty(), *this, true);
         pad.setEnabled(reason.isEmpty());
     }
 }

@@ -18,6 +18,7 @@ class DeckSurfaceLookAndFeel final : public juce::LookAndFeel_V4
 {
   public:
     explicit DeckSurfaceLookAndFeel(juce::Colour deckAccent);
+    void setAccent(juce::Colour);
     void drawButtonBackground(juce::Graphics &, juce::Button &, const juce::Colour &, bool hovered,
                               bool pressed) override;
     void drawButtonText(juce::Graphics &, juce::TextButton &, bool hovered, bool pressed) override;
@@ -28,7 +29,7 @@ class DeckSurfaceLookAndFeel final : public juce::LookAndFeel_V4
                           juce::Slider &) override;
 
   private:
-    const juce::Colour accent;
+    juce::Colour accent;
 };
 
 class DeckPads final : public juce::Component, private juce::KeyListener
@@ -36,6 +37,7 @@ class DeckPads final : public juce::Component, private juce::KeyListener
   public:
     DeckPads(app::LiveControls &, audio::Deck, juce::TextButton &start, juce::TextButton &play,
              DeckSurfaceLookAndFeel &);
+    void setAccent(juce::Colour, juce::Colour text);
     void setLayout(app::DeckLayout);
     void show(bool hasTrack, const audio::DeckSnapshot &, const juce::String &caption);
     void resized() override;
@@ -58,6 +60,8 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     {
       public:
         void bind(std::function<void(bool)> callback, bool hold);
+        void updateHighlight(const DeckPads &);
+        void showSelected(bool active, const DeckPads &, bool solid = false);
         std::function<bool()> onAccessibleClick;
         void triggerClick() override;
         auto keyPressed(const juce::KeyPress &) -> bool override;
@@ -69,7 +73,7 @@ class DeckPads final : public juce::Component, private juce::KeyListener
       private:
         void setHeld(bool down);
         std::function<void(bool)> send;
-        bool momentary{}, held{};
+        bool momentary{}, held{}, solidHighlight{};
     };
     class Jog final : public juce::Component
     {
@@ -122,7 +126,7 @@ class DeckPads final : public juce::Component, private juce::KeyListener
 
     app::LiveControls &controls;
     const audio::Deck deck;
-    const juce::Colour accent{style::deckColour(deck)};
+    juce::Colour accent{style::deckColour(deck)}, accentText{style::kText};
     const juce::String prefix{deck == audio::Deck::a ? "a." : "b."};
     app::DeckLayout layout{app::DeckLayout::full};
     juce::TextButton &start, &play;

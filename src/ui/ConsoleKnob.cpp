@@ -21,13 +21,21 @@ void ConsoleKnob::setPresentation(Presentation next)
                                                     : RotaryHorizontalVerticalDrag);
     repaint();
 }
+void ConsoleKnob::setAccent(juce::Colour colour)
+{
+    if (ink == colour)
+        return;
+    ink = colour;
+    repaint();
+}
+
 void ConsoleKnob::connect(app::LiveControls &controller, const juce::String &id,
                           const juce::String &name, float home, juce::Colour colour)
 {
     controls = &controller;
     action = id;
     caption = name;
-    ink = colour;
+    setAccent(colour);
     bipolar = home == .5F && id.containsChar('.');
     setTitle(name +
              (id.containsChar('.') ? " " + id.substring(0, 1).toUpperCase() : juce::String{}));

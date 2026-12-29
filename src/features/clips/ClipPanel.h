@@ -20,6 +20,7 @@ class ClipPanel final : public juce::Component,
     ClipPanel(app::ClipStudio &, app::Session &);
     ~ClipPanel() override;
     void update(const app::ViewState &);
+    void setDeckColours(app::DeckColours);
     void triggerMark();
     void triggerCapture();
     std::function<void()> onCollapse;
@@ -97,6 +98,7 @@ class ClipPanel final : public juce::Component,
     app::ClipStudio &studio;
     app::Session &session;
     CabinLookAndFeel look;
+    app::DeckColours deckColours;
     ClipTimeline timeline;
     class BankList final : public juce::ListBox
     {

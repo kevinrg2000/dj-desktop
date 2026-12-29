@@ -256,11 +256,13 @@ void GridPanel::refreshActions(const app::GridEdit &edit)
                                   (edit.corrected && !edit.resetting)));
     discard.setEnabled(editable && (edit.dirty || invalidBpm));
     apply.setEnabled(editable && (edit.dirty || edit.temporary) && !invalidBpm);
-    apply.setColour(juce::TextButton::buttonColourId, style::deckColour(studio.deck()));
+    const auto fill = style::deckColour(studio.deck(), colours);
+    apply.setColour(juce::TextButton::buttonColourId, fill);
+    apply.setColour(juce::TextButton::textColourOffId, style::textOnDeckColour(fill));
     caption(apply, edit.catalogued ? tr("Guardar en biblioteca") : tr("Aplicar solo a ") + letter);
     show(detailTitle, tr("Detalle ") + letter);
     show(position, seekable ? clock(static_cast<double>(edit.position) / edit.rate) : tr("—"));
-    position.setColour(juce::Label::textColourId, style::deckColour(studio.deck()));
+    position.setColour(juce::Label::textColourId, style::deckText(studio.deck(), colours));
     show(scopeHint,
          !edit.available  ? juce::String{}
          : edit.temporary ? tr("Pulsa Guardar en biblioteca para conservar este ajuste temporal.")

@@ -99,6 +99,14 @@ void WaveOverview::setWaveOptions(bool bands, bool savedLoops)
         repaint();
 }
 
+void WaveOverview::setAccent(juce::Colour colour)
+{
+    if (ink == colour)
+        return;
+    ink = colour;
+    rebuild();
+}
+
 void WaveOverview::setGrid(const grid::BeatGrid &next)
 {
     if (beatGrid == next)

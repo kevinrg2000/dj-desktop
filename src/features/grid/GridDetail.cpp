@@ -105,7 +105,7 @@ void GridPanel::Detail::paintWave(juce::Graphics &graphics, const app::GridEdit 
     const auto tickArea = area.removeFromBottom(14.0F);
     const auto positionSeconds = static_cast<double>(edit.position) / edit.rate;
     const waveDrawing::Window view{positionSeconds - kWindowSeconds / 2.0, kWindowSeconds};
-    const auto ink = style::deckColour(studio.deck());
+    const auto ink = style::deckColour(studio.deck(), colours);
     graphics.setColour(ink);
     waveDrawing::peaks(graphics, *edit.waveform, area.reduced(0, 14.0F), view, edit.mono);
     waveDrawing::beats(graphics, area, view, edit.draft, *edit.waveform, ink);

@@ -26,7 +26,9 @@ Cabin::Cabin(app::Session &activeSession, bool useHardware, std::filesystem::pat
                          juce::Justification::centredLeft);
     productName.setText("DJ Desktop", juce::dontSendNotification);
     style::describeLabel(route, style::font(14.0F), style::kSecondary,
-                         juce::Justification::centredRight);
+                         juce::Justification::centred);
+    route.setComponentID("output-route");
+    route.setInterceptsMouseClicks(true, false);
     style::describeLabel(warning, style::font(14.0F, true), style::kWarningText,
                          juce::Justification::centred);
     style::describeLabel(diagnostics, style::numberFont(13.0F), style::kSecondary,
@@ -39,9 +41,9 @@ Cabin::Cabin(app::Session &activeSession, bool useHardware, std::filesystem::pat
     output.setComponentID("output");
     output.onClick = [this] { session.showOutputMenu(output); };
     output.setExplicitFocusOrder(1);
-    deckA.setExplicitFocusOrder(2);
-    mixer.setExplicitFocusOrder(3);
-    deckB.setExplicitFocusOrder(4);
+    deckA.setExplicitFocusOrder(4);
+    mixer.setExplicitFocusOrder(5);
+    deckB.setExplicitFocusOrder(6);
     for (auto *component : std::array<juce::Component *, 8>{
              &productName, &route, &warning, &diagnostics, &output, &deckA, &mixer, &deckB})
     {
@@ -67,18 +69,7 @@ Cabin::Cabin(app::Session &activeSession, bool useHardware, std::filesystem::pat
         browser.cancelLoadConfirmation();
         live.release();
     };
-    const auto showLayout = [this](app::DeckLayout layout)
-    {
-        deckA.setLayout(layout);
-        deckB.setLayout(layout);
-        effects.setLayout(layout);
-    };
-    showLayout(session.deckLayout());
-    effects.onLayout = [this, showLayout](app::DeckLayout layout)
-    {
-        showLayout(layout);
-        session.setDeckLayout(layout);
-    };
+    configureDeckLayout();
     configureZoom();
     waves.onEdit = [this](audio::Deck deck) { showGrid(deck); };
     gridPanel.onCollapse = [this] { showGrid(std::nullopt); };
@@ -115,6 +106,7 @@ Cabin::Cabin(app::Session &activeSession, bool useHardware, std::filesystem::pat
     for (auto *part : std::array<juce::Component *, 6>{&midiMessage, &zoom, &midiButton, &waves,
                                                        &effects, &browser})
         addAndMakeVisible(part);
+    applyDeckColours();
     lastFrame = -100;
     timerCallback();
     startTimerHz(100);
@@ -133,7 +125,8 @@ void Cabin::paint(juce::Graphics &graphics)
     graphics.setColour(style::kRule);
     graphics.fillRect(0, footerTop, getWidth(), 1);
     drawIdentity(graphics);
-    waveDrawing::beatLights(graphics, rhythmLights, activeBeats, trace.getWidth() == 0, guides);
+    waveDrawing::beatLights(graphics, rhythmLights, activeBeats, trace.getWidth() == 0, guides,
+                            session.deckColours());
 }
 
 auto Cabin::keyPressed(const juce::KeyPress &key) -> bool
@@ -157,6 +150,7 @@ void Cabin::showClips(bool visible)
         clips = std::make_unique<ClipPanel>(*studio, session);
         clips->onCollapse = [this] { showClips(false); };
         addChildComponent(*clips);
+        applyDeckColours();
     }
     recordingPanel.setVisible(false);
     gridPanel.setVisible(false);
@@ -329,7 +323,6 @@ void Cabin::timerCallback()
     midiMessage.setText(message, juce::dontSendNotification);
     midiButton.setColour(juce::TextButton::textColourOffId,
                          input.connected() ? style::kDeckA : style::kText);
-    route.setTooltip(view.route);
     const bool preparing = view.tracks[0].loading || view.tracks[1].loading;
     const auto unavailable =
         std::ranges::any_of(view.tracks, [](const auto &track)
@@ -339,8 +332,12 @@ void Cabin::timerCallback()
     deckA.show(view.engine.decks[0], view.tracks[0], view.engine.connected);
     deckB.show(view.engine.decks[1], view.tracks[1], view.engine.connected);
     mixer.show(view.engine);
-    const auto summary = view.route.replace("   ·   ", " · ").replace(" frames", " fr");
-    route.setText(summary, juce::dontSendNotification);
+    if (route.getTooltip() != view.route)
+    {
+        route.setTooltip(view.route);
+        route.setDescription(view.route);
+        refreshRoute();
+    }
     const auto issue = browser.isVisible() ? browser.selectionIssue() : juce::String{};
     diagnostics.setText(view.diagnostics.isNotEmpty() ? view.diagnostics : issue,
                         juce::dontSendNotification);

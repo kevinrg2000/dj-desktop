@@ -147,13 +147,11 @@ void ClipPanel::configureDecks()
              });
         wire(send[i], ("clips-send-" + suffix).toRawUTF8(), tr("Enviar a ") + letter + tr("…"),
              [this, deck] { sendMix(deck); });
-        style::describeButton(send[i], send[i].getButtonText(), style::deckColour(deck),
-                              style::kWell);
+
         wire(empty[i], ("clips-eject-" + suffix).toRawUTF8(), tr("Vaciar ") + letter + tr("…"),
              [this, deck] { eject(deck); });
-        style::describeButton(play[i], play[i].getButtonText(), style::kPanel,
-                              style::deckColour(deck));
     }
+    setDeckColours({});
 }
 
 void ClipPanel::configureCapture()

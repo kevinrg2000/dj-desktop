@@ -27,6 +27,7 @@ class DeckView final : public juce::Component,
     void setGrid(const grid::BeatGrid &next) { seek.setGrid(next); }
     void setWaveOptions(bool bands, bool savedLoops) { seek.setWaveOptions(bands, savedLoops); }
     void setZoom(int seconds) { zoomSeconds = seconds; }
+    void setDeckColours(app::DeckColours);
     void setLayout(app::DeckLayout layout) { controls.setLayout(layout); }
     void paint(juce::Graphics &) override;
     void resized() override;
@@ -109,7 +110,7 @@ class DeckView final : public juce::Component,
     app::Session &session;
     app::LiveControls &live;
     const audio::Deck deck;
-    const juce::Colour accent{style::deckColour(deck)};
+    juce::Colour accent{style::deckColour(deck)};
     const juce::String letter{style::deckLetter(deck)};
     juce::Label deckLetterLabel, trackTitle, trackDetail, tempoUnit;
     TempoLabel tempo{*this};

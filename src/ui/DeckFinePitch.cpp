@@ -66,7 +66,7 @@ void DeckPads::configureFinePitch()
     pitch.setTooltip(
         tr("Ajuste de tempo. Opción o Alt + flecha arriba o abajo ajusta 0,01 puntos."));
     pitchValue.setComponentID("pitch-fine-open");
-    style::describeButton(pitchValue, tr("Ajuste fino del tempo"), style::kDeck, accent);
+    style::describeButton(pitchValue, tr("Ajuste fino del tempo"), style::kDeck);
     pitchValue.setTooltip(
         tr("Abre el ajuste fino. El porcentaje incluye la variación temporal del bend."));
     pitchValue.onClick = [this] { showFinePitch(!finePitch.isVisible()); };
@@ -106,7 +106,8 @@ void DeckPads::configureFinePitch()
         refreshFinePitch();
     };
     fineValue.setComponentID("pitch-fine-base");
-    style::describeLabel(fineValue, style::numberFont(13.F), accent, juce::Justification::centred);
+    style::describeLabel(fineValue, style::numberFont(13.F), style::kText,
+                         juce::Justification::centred);
     fineValue.setTooltip(
         tr("Posición del fader de tempo. El bend temporal no modifica este valor."));
     finePitch.addAndMakeVisible(fineValue);

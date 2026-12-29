@@ -5,9 +5,23 @@
 #include "ui/ControlIcon.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace dj::ui
 {
+auto style::textOnDeckColour(juce::Colour fill) -> juce::Colour
+{
+    if (fill == kDeckA || fill == kDeckB)
+        return kWell;
+    const auto linear = [](float channel)
+    { return channel <= .04045F ? channel / 12.92F : std::pow((channel + .055F) / 1.055F, 2.4F); };
+    const auto light = .2126F * linear(fill.getFloatRed()) + .7152F * linear(fill.getFloatGreen()) +
+                       .0722F * linear(fill.getFloatBlue());
+    if (light < .179F)
+        return juce::Colours::white;
+    return light < .189F ? juce::Colours::black : juce::Colour{0xff08090b};
+}
+
 namespace
 {
 
@@ -137,7 +151,15 @@ void CabinLookAndFeel::drawButtonBackground(juce::Graphics &graphics, juce::Butt
     const auto inner = area.reduced(1.F, area.getHeight() < 36 ? 1.F : 3.F);
     const auto bounds =
         inner.withSizeKeepingCentre(inner.getWidth(), std::min(48.F, inner.getHeight()));
-    const auto fill = pressed ? colour.darker(0.2F) : hovered ? colour.brighter(0.12F) : colour;
+    const bool accent =
+        pressed && std::ranges::any_of(style::kDeckInks, [colour](const auto &entry)
+                                       { return entry.solid == colour || entry.text == colour; });
+    const auto fill = accent    ? colour.brighter(.22F)
+                      : pressed ? colour.darker(.2F)
+                      : hovered && colour == style::kPanel
+                          ? style::kPanel.interpolatedWith(style::kRule, .35F)
+                      : hovered ? colour.brighter(.12F)
+                                : colour;
     const auto alpha = button.isEnabled() ? 1.0F : 0.5F;
     graphics.setColour(fill.withMultipliedAlpha(alpha));
     graphics.fillRoundedRectangle(bounds, 5.0F);
@@ -160,7 +182,7 @@ namespace
 auto stripCombo(const juce::ComboBox &box) -> bool
 {
     const auto &id = box.getComponentID();
-    return id == "eq-mode" || id.startsWith("fx-");
+    return id == "deck-layout" || id == "eq-mode" || id.startsWith("fx-");
 }
 
 auto compactEq(const juce::ComboBox &box) -> bool
@@ -225,11 +247,11 @@ void CabinLookAndFeel::drawButtonText(juce::Graphics &graphics, juce::TextButton
                                       bool hovered, bool pressed)
 {
     const auto icon = button.getComponentID();
-    if (icon.startsWith("fx-") || icon.startsWith("deck-layout-"))
+    if (icon.startsWith("fx-"))
         return drawStripButton(graphics, button);
     if (icon != "clips-toggle" && icon != "recording-toggle" && !icon.startsWith("grid-open-") &&
-        (icon.isEmpty() || icon.startsWith("library-") || icon.startsWith("clips-") ||
-         icon.startsWith("recording-") || icon.startsWith("grid-")))
+        (icon.isEmpty() || icon.startsWith("colour-") || icon.startsWith("library-") ||
+         icon.startsWith("clips-") || icon.startsWith("recording-") || icon.startsWith("grid-")))
     {
         juce::LookAndFeel_V4::drawButtonText(graphics, button, hovered, pressed);
         return;

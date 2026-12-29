@@ -1,6 +1,8 @@
 #pragma once
 
+#include "app/DeckLayout.h"
 #include "audio/engine/Engine.h"
+#include <array>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -29,10 +31,47 @@ inline constexpr int kButtonHeight{40};
 inline constexpr int kPanelHeadingHeight{90};
 inline constexpr int kTimerHz{30};
 
-[[nodiscard]] inline auto deckColour(audio::Deck deck) -> juce::Colour
+struct DeckInk
 {
-    return deck == audio::Deck::a ? kDeckA : kDeckB;
+    juce::Colour solid, text;
+    const char *name;
+};
+
+// The strong accent stays saturated on filled areas and waveforms. Small
+// labels use a brighter variant only when required against the panel.
+inline const std::array<DeckInk, app::kDeckColourCount> kDeckInks{
+    {{kDeckA, kDeckA, "Azul"},
+     {kDeckB, kDeckB, "Naranja"},
+     {juce::Colour{0xffceacff}, juce::Colour{0xffceacff}, "Violeta"},
+     {juce::Colour{0xffff9ccb}, juce::Colour{0xffff9ccb}, "Rosa"},
+     {juce::Colour{0xffc1e972}, juce::Colour{0xffc1e972}, "Lima"},
+     {juce::Colour{0xffff2424}, juce::Colour{0xffff5959}, "Rojo"},
+     {juce::Colour{0xffff6900}, juce::Colour{0xffff6900}, "Fuego"},
+     {juce::Colour{0xffffe000}, juce::Colour{0xffffe000}, "Amarillo"},
+     {juce::Colour{0xffa0f600}, juce::Colour{0xffa0f600}, "Ácido"},
+     {juce::Colour{0xff00dc58}, juce::Colour{0xff00dc58}, "Verde"},
+     {juce::Colour{0xff00ebc1}, juce::Colour{0xff00ebc1}, "Turquesa"},
+     {juce::Colour{0xff00bfff}, juce::Colour{0xff00bfff}, "Cian"},
+     {juce::Colour{0xff2175ff}, juce::Colour{0xff5199ff}, "Azul vivo"},
+     {juce::Colour{0xff9451ff}, juce::Colour{0xffb180ff}, "Morado"},
+     {juce::Colour{0xffff1c9b}, juce::Colour{0xffff50ac}, "Fucsia"}}};
+
+[[nodiscard]] inline auto deckInk(audio::Deck deck, app::DeckColours pair) -> const DeckInk &
+{
+    const int index = deck == audio::Deck::a ? pair.a : pair.b;
+    return kDeckInks[static_cast<std::size_t>(juce::isPositiveAndBelow(index, app::kDeckColourCount)
+                                                  ? index
+                                                  : (deck == audio::Deck::a ? 0 : 1))];
 }
+[[nodiscard]] inline auto deckColour(audio::Deck deck, app::DeckColours pair = {}) -> juce::Colour
+{
+    return deckInk(deck, pair).solid;
+}
+[[nodiscard]] inline auto deckText(audio::Deck deck, app::DeckColours pair) -> juce::Colour
+{
+    return deckInk(deck, pair).text;
+}
+[[nodiscard]] auto textOnDeckColour(juce::Colour fill) -> juce::Colour;
 
 [[nodiscard]] inline auto deckLetter(audio::Deck deck) -> juce::String
 {

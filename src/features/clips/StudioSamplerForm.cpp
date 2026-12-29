@@ -181,14 +181,15 @@ class SamplerReview final : public std::enable_shared_from_this<SamplerReview>, 
 
     void refreshPads()
     {
-        const auto accent = style::deckColour(deck);
+        const auto accent = style::deckColour(deck, session.deckColours());
         for (std::size_t i = 0; i < buttons.decks.size(); ++i)
         {
             auto &button = buttons.decks[i];
             const auto label = tr("Deck ") + style::deckLetter(static_cast<audio::Deck>(i));
             style::describeButton(
                 button, label, i == static_cast<std::size_t>(deck) ? accent : style::kPanel,
-                i == static_cast<std::size_t>(deck) ? style::kWell : style::kText);
+                i == static_cast<std::size_t>(deck) ? style::textOnDeckColour(accent)
+                                                    : style::kText);
         }
         for (unsigned i = 0; i < buttons.pads.size(); ++i)
         {
@@ -204,10 +205,10 @@ class SamplerReview final : public std::enable_shared_from_this<SamplerReview>, 
             {
                 button.setButtonText(label);
                 button.setColour(juce::TextButton::buttonOnColourId, accent);
-                button.setColour(juce::TextButton::textColourOnId, style::kWell);
+                button.setColour(juce::TextButton::textColourOnId, style::textOnDeckColour(accent));
                 button.setToggleState(slot == i, juce::dontSendNotification);
                 style::describeButton(button, title, slot == i ? accent : style::kPanel,
-                                      slot == i ? style::kWell : style::kText);
+                                      slot == i ? style::textOnDeckColour(accent) : style::kText);
                 button.setTooltip(title);
             }
         }

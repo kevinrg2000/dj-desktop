@@ -183,14 +183,16 @@ auto beatAt(const grid::BeatGrid &input, const wave::Waveform &waveform, double 
     return {};
 }
 void beatLights(juce::Graphics &graphics, juce::Rectangle<int> bounds,
-                const std::array<int, 2> &activeBeats, bool compact, std::array<Guide, 2> guides)
+                const std::array<int, 2> &activeBeats, bool compact, std::array<Guide, 2> guides,
+                app::DeckColours pair)
 {
     if (bounds.isEmpty())
         return;
     constexpr int kGap = 4;
     const int width = compact ? 12 : 15, height = compact ? 6 : 7;
     bounds = bounds.withSizeKeepingCentre(4 * width + 3 * kGap, height * 2 + kGap);
-    const std::array colours{style::kDeckA, style::kDeckB};
+    const std::array colours{style::deckColour(audio::Deck::a, pair),
+                             style::deckColour(audio::Deck::b, pair)};
     for (std::size_t row = 0; row < activeBeats.size(); ++row)
     {
         auto strip = bounds.removeFromTop(height);

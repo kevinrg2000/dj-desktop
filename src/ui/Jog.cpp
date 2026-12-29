@@ -133,7 +133,7 @@ void DeckPads::Jog::drawReadout(juce::Graphics &graphics, float radius) const
     const auto statusFont = std::clamp(radius * 0.13F, 10.0F, 16.0F);
     const auto timeFont = std::clamp(radius * 0.28F, 16.0F, 34.0F);
     const auto remainingFont = std::clamp(radius * 0.17F, 11.0F, 20.0F);
-    graphics.setColour(controls.accent);
+    graphics.setColour(controls.accentText);
     graphics.setFont(style::font(statusFont, true));
     graphics.drawFittedText(caption, row(-0.29F, statusFont), juce::Justification::centred, 1);
     graphics.setColour(style::kText);

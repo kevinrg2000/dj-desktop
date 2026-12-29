@@ -9,6 +9,7 @@
 #include "features/midi/MixtrackInput.h"
 #include "features/recording/MasterPanel.h"
 #include "ui/CabinetStyle.h"
+#include "ui/DeckColourPanel.h"
 #include "ui/DeckView.h"
 #include "ui/EffectBar.h"
 #include "ui/MasterTrace.h"
@@ -38,6 +39,9 @@ class Cabin final : public juce::Component, public juce::DragAndDropContainer, p
     void showGrid(std::optional<audio::Deck>);
     void refreshGrid();
     void refreshLights();
+    void configureDeckLayout();
+    void showDeckColours();
+    void applyDeckColours();
     void configureZoom();
     void describeWaveMode(bool preparing, bool unavailable);
     bool preparingBands{}, unavailableBands{};
@@ -45,6 +49,7 @@ class Cabin final : public juce::Component, public juce::DragAndDropContainer, p
     void updateRecording();
     void dispatch(const midi::Action &, float value);
     void layoutHeader(juce::Rectangle<int>);
+    void refreshRoute();
     void drawIdentity(juce::Graphics &) const;
 
     app::Session &session;
@@ -60,6 +65,12 @@ class Cabin final : public juce::Component, public juce::DragAndDropContainer, p
     MixerView mixer;
     juce::Label productName, route, warning, diagnostics;
     CabinButton cabinButton, output, midiButton, clipsButton, recordingButton;
+    class DeckLayoutMenu final : public FocusedComboBox
+    {
+      public:
+        auto keyPressed(const juce::KeyPress &) -> bool override;
+    };
+    DeckLayoutMenu deckLayout;
     app::MasterStudio masterStudio;
     MasterPanel recordingPanel;
     std::filesystem::path clipPath;
@@ -83,5 +94,6 @@ class Cabin final : public juce::Component, public juce::DragAndDropContainer, p
     std::array<int, audio::kDeckCount> activeBeats{};
     std::array<waveDrawing::Guide, audio::kDeckCount> guides{};
     int footerTop{};
+    DeckColourPanel colourPanel;
 };
 } // namespace dj::ui

@@ -254,6 +254,31 @@ auto OutputPreferences::saveDeckLayout(DeckLayout value) const -> bool
     return file == juce::File{} || store(file.getSiblingFile("deck-layout-v1.txt"), text);
 }
 
+auto OutputPreferences::deckColours() const -> DeckColours
+{
+    if (file == juce::File{})
+        return {};
+    const auto input = file.getSiblingFile(appearance::kDeckColoursFilename);
+    if (input.isSymbolicLink() || !input.existsAsFile() || input.getSize() != 2)
+        return {};
+    juce::FileInputStream stream(input);
+    std::array<char, 2> bytes{};
+    if (!stream.openedOk() || stream.read(bytes.data(), static_cast<int>(bytes.size())) != 2 ||
+        stream.getStatus().failed() || !stream.isExhausted())
+        return {};
+    return appearance::decodeDeckColours({bytes.data(), bytes.size()}).value_or(DeckColours{});
+}
+
+auto OutputPreferences::saveDeckColours(DeckColours colours) const -> bool
+{
+    const auto bytes = appearance::encodeDeckColours(colours);
+    if (!bytes)
+        return false;
+    return file == juce::File{} ||
+           store(file.getSiblingFile(appearance::kDeckColoursFilename),
+                 juce::String::fromUTF8(bytes->data(), static_cast<int>(bytes->size())));
+}
+
 auto OutputPreferences::curve() const -> audio::CrossfaderCurve
 {
     using Curve = audio::CrossfaderCurve;

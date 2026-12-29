@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-DESTINATION = ROOT / "build/package/CompasesRejilla/DJ-Desktop-source.zip"
+DESTINATION = ROOT / "build/package/CabinaColores/DJ-Desktop-source.zip"
 FILES = (
     "AGENTS.md", "README.md", ".clang-format", ".clang-tidy", ".editorconfig", ".gitignore",
     "CMakeLists.txt", "CMakePresets.json", "cmake/Desktop.cmake", "cmake/SQLite.cmake",
@@ -16,6 +16,7 @@ FILES = (
     "docs/PLAN_ZOOM_ONDA.md", "docs/PLAN_LINEAS_COMPAS.md", "docs/design/lineas-compas.html", "docs/PLAN_INERCIA.md", "docs/PLAN_EQ.md", "docs/design/analisis-carpeta.md",
     "docs/BENCHMARK.md", "docs/PLAN_SALTOS_COLA.md", "docs/design/saltos-cola.md", "docs/design/siguiente-cabina.md",
     "docs/PLAN_SELECCION_COMPASES.md", "docs/design/seleccion-compases.md",
+    "docs/PLAN_COLORES_DECKS.md", "docs/design/colores-decks.html",
     "docs/PLAN_VISTAS.md", "docs/design/vistas-decks.html", "docs/PLAN_PREPARACION_MEZCLA.md", "docs/PLAN_ROLL.md", "docs/design/preparacion-mezcla.md", "docs/PLAN_RESPALDO.md", "docs/PLAN_TRANSICIONES.md", "docs/ESTADO_TRANSICIONES.md", "docs/design/siguiente-preparacion.md", "docs/PLAN_ANALISIS.md",
     "docs/PLAN_CAPTURA_COMPAS.md", "docs/design/captura-compas.md", "docs/design/captura-compas.html",
     "docs/PLAN_REJILLA.md", "docs/REJILLA.md", "docs/design/beatgrid.html",

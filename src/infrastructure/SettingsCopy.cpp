@@ -1,5 +1,6 @@
 #include "infrastructure/SettingsCopy.h"
 
+#include "domain/DeckColours.h"
 #include "infrastructure/CopyMarks.h"
 #include "infrastructure/PrivateDirectory.h"
 
@@ -25,9 +26,17 @@ namespace fs = std::filesystem;
 struct Preference
 {
     const char *filename;
-    std::array<std::string_view, 4> values;
+    std::array<std::string_view, 4> values{};
+
+    auto accepts(std::string_view text) const -> bool
+    {
+        if (filename == std::string_view{appearance::kDeckColoursFilename})
+            return appearance::decodeDeckColours(text).has_value();
+        return !text.empty() && std::ranges::find(values, text) != values.end();
+    }
 };
 constexpr std::array kPreferences{Preference{"deck-layout-v1.txt", {"basic", "pads", "full"}},
+                                  Preference{appearance::kDeckColoursFilename},
                                   Preference{"wave-v1.txt", {"00", "01", "10", "11"}},
                                   Preference{"eq-v1.txt", {"classic", "adaptive", {}}},
                                   Preference{"crossfader-v1.txt", {"linear", "power", "cut"}}};
@@ -48,8 +57,7 @@ void copyPreference(const Preference &preference, const fs::path &source, const 
     std::array<char, 9> buffer{};
     input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
     const std::string_view text(buffer.data(), static_cast<std::size_t>(input.gcount()));
-    if (text.empty() || !input.eof() || input.bad() ||
-        std::ranges::find(preference.values, text) == preference.values.end())
+    if (!input.eof() || input.bad() || !preference.accepts(text))
         throw std::runtime_error("Una preferencia está dañada o tiene un formato desconocido.");
     std::ofstream output(target, std::ios::binary);
     output.write(text.data(), static_cast<std::streamsize>(text.size()));

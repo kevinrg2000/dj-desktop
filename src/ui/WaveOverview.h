@@ -22,6 +22,7 @@ class WaveOverview final : public juce::Slider
     ~WaveOverview() override;
     void show(const app::TrackInfo &, const app::DeckControls &, double positionSeconds,
               double durationSeconds, int zoomSeconds);
+    void setAccent(juce::Colour);
     void setGrid(const grid::BeatGrid &);
     void setWaveOptions(bool bands, bool savedLoops);
     void paint(juce::Graphics &) override;

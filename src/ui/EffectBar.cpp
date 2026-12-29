@@ -10,16 +10,13 @@ namespace
 {
 constexpr std::array kEffectIds{"hpf", "lpf", "flanger", "echo", "reverb", "phaser"};
 constexpr std::array kEffectNames{"HPF", "LPF", "Flanger", "Echo", "Reverb", "Phaser"};
-constexpr std::array kLayoutIds{"deck-layout-basic", "deck-layout-pads", "deck-layout-full"};
-constexpr std::array kLayoutNames{"Básica", "Pads + FX", "Completa"};
-constexpr std::array kLayouts{app::DeckLayout::basic, app::DeckLayout::pads, app::DeckLayout::full};
 
 void tint(juce::TextButton &button, juce::Colour colour)
 {
     button.setColour(juce::TextButton::buttonOnColourId, colour);
     button.setColour(juce::TextButton::textColourOnId, style::kWell);
     button.setColour(juce::TextButton::buttonColourId, style::kPanel);
-    button.setColour(juce::TextButton::textColourOffId, style::kText);
+    button.setColour(juce::TextButton::textColourOffId, colour);
 }
 void configureChoice(juce::ComboBox &box, const juce::String &id, const juce::String &title)
 {
@@ -82,13 +79,12 @@ void EffectBar::HoldButton::setKeyboardHeld(bool enabled)
 
 EffectBar::EffectBar(app::LiveControls &controller) : live(controller)
 {
-    setTitle(tr("Efectos y vista de los decks"));
+    setTitle(tr("Efectos y ecualización"));
     setFocusContainerType(FocusContainerType::focusContainer);
     configureEq();
-    configureViews();
     for (std::size_t i = 0; i < decks.size(); ++i)
         configureDeck(i);
-    setLayout(selected);
+    setDeckColours({});
     show();
 }
 
@@ -106,7 +102,7 @@ void EffectBar::configureEq()
     configureChoice(eq, "eq-mode", tr("Modo de ecualización global"));
     eq.setTooltip(tr("EQ Clásico conserva el ajuste manual. EQ Adaptativo añade los recortes del "
                      "análisis de cada pista."));
-    eq.setExplicitFocusOrder(9);
+    eq.setExplicitFocusOrder(6);
     eq.addItem(tr("EQ Clásico"), 1);
     eq.addItem(tr("EQ Adaptativo"), 2);
     shownAdaptive = live.adaptiveEq();
@@ -119,42 +115,13 @@ void EffectBar::configureEq()
     addAndMakeVisible(eq);
 }
 
-void EffectBar::configureViews()
-{
-    for (std::size_t i = 0; i < layouts.size(); ++i)
-    {
-        auto &button = layouts[i];
-        const auto name = tr(kLayoutNames[i]);
-        button.setComponentID(kLayoutIds[i]);
-        button.setButtonText(name);
-        button.setTitle(tr("Vista de ambos decks · ") + name);
-        button.setTooltip(button.getTitle());
-        button.setExplicitFocusOrder(6 + static_cast<int>(i));
-        button.setClickingTogglesState(true);
-        button.setRadioGroupId(701, juce::dontSendNotification);
-        tint(button, style::kText);
-        const auto left = i == 0 ? 0 : juce::Button::ConnectedOnLeft;
-        const auto right = i + 1 == layouts.size() ? 0 : juce::Button::ConnectedOnRight;
-        button.setConnectedEdges(left | right);
-        button.onClick = [this, layout = kLayouts[i]]
-        {
-            if (layout == selected)
-                return;
-            setLayout(layout);
-            if (onLayout)
-                onLayout(layout);
-        };
-        addAndMakeVisible(button);
-    }
-}
-
 void EffectBar::configureDeck(std::size_t i)
 {
     auto &d = decks[i];
     const auto deck = static_cast<audio::Deck>(i);
     const auto tag = style::deckLetter(deck);
     const juce::String suffix = i == 0 ? "-a" : "-b";
-    style::describeLabel(d.section, style::font(11.F, true), style::deckColour(deck),
+    style::describeLabel(d.section, style::font(11.F, true), style::kText,
                          juce::Justification::centredLeft);
     d.section.setText("FX " + tag, juce::dontSendNotification);
     style::describeLabel(d.wetLabel, style::font(10.F), style::kText, juce::Justification::centred);
@@ -163,7 +130,7 @@ void EffectBar::configureDeck(std::size_t i)
     d.wetLabel.setAccessible(false);
     configureParameters(i, tag, suffix);
     configureSwitches(i, tag, suffix);
-    auto order = i == 0 ? 1 : 10;
+    auto order = i == 0 ? 1 : 7;
     for (auto *control :
          std::array<juce::Component *, 5>{&d.choice, &d.beats, &d.wet, &d.hold, &d.latch})
     {
@@ -221,12 +188,6 @@ void EffectBar::configureSwitches(std::size_t i, const juce::String &tag,
 {
     auto &d = decks[i];
     const juce::String prefix = i == 0 ? "a." : "b.";
-    const auto ink = style::deckColour(static_cast<audio::Deck>(i));
-    for (auto *button : std::array<juce::TextButton *, 2>{&d.hold, &d.latch})
-    {
-        tint(*button, ink);
-        button->setColour(juce::TextButton::textColourOffId, ink);
-    }
     d.hold.setComponentID("fx-hold" + suffix);
     d.latch.setComponentID("fx-latch" + suffix);
     d.hold.setButtonText(tr("Mantén"));
@@ -274,11 +235,16 @@ void EffectBar::visibilityChanged()
             deck.hold.release();
 }
 
-void EffectBar::setLayout(app::DeckLayout layout)
+void EffectBar::setDeckColours(app::DeckColours colours)
 {
-    selected = layout;
-    for (std::size_t i = 0; i < layouts.size(); ++i)
-        layouts[i].setToggleState(kLayouts[i] == layout, juce::dontSendNotification);
+    for (std::size_t i = 0; i < decks.size(); ++i)
+    {
+        auto &deck = decks[i];
+        const auto ink = style::deckText(static_cast<audio::Deck>(i), colours);
+        deck.section.setColour(juce::Label::textColourId, ink);
+        for (auto *button : std::array<juce::TextButton *, 2>{&deck.hold, &deck.latch})
+            tint(*button, ink);
+    }
 }
 
 void EffectBar::setMixerWidth(int width)
@@ -316,7 +282,9 @@ void EffectBar::resized()
     auto area = getLocalBounds();
     const auto centre = std::min(centreWidth(), area.getWidth());
     layoutDeck(decks[0], area.removeFromLeft((area.getWidth() - centre) / 2));
-    layoutCentre(area.removeFromLeft(centre));
+    const auto eqArea = area.removeFromLeft(centre).reduced(6, 3);
+    eq.setBounds(
+        eqArea.withSizeKeepingCentre(std::min(148, eqArea.getWidth()), eqArea.getHeight()));
     layoutDeck(decks[1], area);
 }
 
@@ -338,13 +306,4 @@ void EffectBar::layoutDeck(DeckEffects &d, juce::Rectangle<int> area)
     d.wet.setBounds(row);
 }
 
-void EffectBar::layoutCentre(juce::Rectangle<int> area)
-{
-    auto row = area.reduced(4, 3);
-    eq.setBounds(row.removeFromRight(std::clamp(row.getWidth() * 3 / 11, 42, 106)));
-    row.removeFromRight(5);
-    layouts[0].setBounds(row.removeFromLeft(row.getWidth() * 28 / 100));
-    layouts[1].setBounds(row.removeFromLeft(row.getWidth() / 2));
-    layouts[2].setBounds(row);
-}
 } // namespace dj::ui

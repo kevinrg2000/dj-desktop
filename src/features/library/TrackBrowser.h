@@ -19,6 +19,17 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     explicit TrackBrowser(app::Session &, std::filesystem::path database = {},
                           LoadClock clock = {});
     ~TrackBrowser() override;
+    void setDeckColours(app::DeckColours pair)
+    {
+        for (auto *button : {&loadA, &loadB})
+        {
+            const auto colour =
+                style::deckColour(button == &loadA ? audio::Deck::a : audio::Deck::b, pair);
+            button->setColour(juce::TextButton::buttonColourId, colour);
+            button->setColour(juce::TextButton::textColourOffId, style::textOnDeckColour(colour));
+        }
+        table.setDeckColours(pair);
+    }
 
     auto library() -> library::Library & { return libraryModel; }
     void browse(int delta);

@@ -62,7 +62,7 @@ struct Rig
     const audio::test::Hardware &hw = backend->hw;
     app::Session session{std::move(backend)};
     ui::Cabin cabin;
-    ui::DeckView &deckA = childOfType<ui::DeckView>(cabin, 2);
+    ui::DeckView &deckA = childOfType<ui::DeckView>(cabin, 4);
     juce::Slider &overview = childOfType<ui::WaveOverview>(deckA);
     juce::Slider &detail = control<juce::Slider>(cabin, "wave-detail-a");
 
@@ -160,7 +160,7 @@ void checkLayout(Rig &rig)
         int width, height, rows;
     };
     auto &cabin = rig.cabin;
-    auto &deckB = childOfType<ui::DeckView>(cabin, 4);
+    auto &deckB = childOfType<ui::DeckView>(cabin, 6);
     auto &browser = childOfType<ui::TrackBrowser>(cabin);
     auto &waves = childOfType<ui::WaveDisplay>(cabin);
     auto &results = control<juce::TableListBox>(browser, "library-results");
@@ -264,7 +264,7 @@ void checkWaveScale(Rig &rig)
 
 void checkWaveZoom(Rig &rig)
 {
-    auto &zoom = childOfType<juce::ComboBox>(rig.cabin);
+    auto &zoom = control<juce::ComboBox>(rig.cabin, "wave-zoom");
     constexpr float kDistance{48.0F};
     const auto dragAtZoom = [&](int seconds)
     {
@@ -527,7 +527,7 @@ void checkPadMode(Rig &rig, ui::DeckView &deck, int selection)
 
 void checkPadBank(Rig &rig, const juce::File &screenshots)
 {
-    auto &deckB = childOfType<ui::DeckView>(rig.cabin, 4);
+    auto &deckB = childOfType<ui::DeckView>(rig.cabin, 6);
     for (const auto [width, height] : {std::pair{960, 660}, std::pair{1920, 1080}})
     {
         rig.cabin.setSize(width, height);

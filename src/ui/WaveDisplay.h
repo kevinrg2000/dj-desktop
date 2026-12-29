@@ -40,6 +40,7 @@ class WaveDisplay final : public juce::Component
     void setControls(const app::LiveControls &live) { controls = &live; }
     void setGrid(audio::Deck deck, const grid::BeatGrid &, bool editing, bool canEdit);
     void setZoom(int seconds, int percent);
+    void setDeckColours(app::DeckColours);
     void setVisibleDecks(VisibleDecks);
     void setWaveOptions(bool bands, bool savedLoops);
     void setChannels(waveDrawing::Channels);

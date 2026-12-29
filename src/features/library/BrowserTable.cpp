@@ -366,8 +366,10 @@ void BrowserTable::paintCell(juce::Graphics &graphics, int row, int column, int 
     if (historyView && (column == deck || column == historyDeck))
     {
         const auto badge = column == historyDeck;
-        graphics.setColour(badge ? (item.playedDeck == "A" ? style::kDeckA : style::kDeckB)
-                                 : style::kSecondary);
+        graphics.setColour(
+            badge ? (style::deckText(item.playedDeck == "A" ? audio::Deck::a : audio::Deck::b,
+                                     deckColours))
+                  : style::kSecondary);
         graphics.setFont(badge ? style::font(12.F, true) : style::numberFont(12.F));
         graphics.drawText(badge ? item.playedDeck : item.decks, area, juce::Justification::centred);
         return;
@@ -385,7 +387,8 @@ void BrowserTable::paintCell(juce::Graphics &graphics, int row, int column, int 
         {
             if (!item.decks.containsChar(deckId))
                 continue;
-            graphics.setColour(deckId == 'A' ? style::kDeckA : style::kDeckB);
+            graphics.setColour(
+                style::deckText(deckId == 'A' ? audio::Deck::a : audio::Deck::b, deckColours));
             graphics.setFont(style::font(14.0F, true));
             graphics.drawText(juce::String::charToString(deckId),
                               area.removeFromLeft(item.decks.length() == 1 ? area.getWidth() : 18),

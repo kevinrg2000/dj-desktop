@@ -15,6 +15,7 @@ class ConsoleKnob final : public juce::Slider
     };
     ConsoleKnob();
     void setPresentation(Presentation);
+    void setAccent(juce::Colour);
     void connect(app::LiveControls &controller, const juce::String &id, const juce::String &name,
                  float home, juce::Colour colour);
     void show(float value);

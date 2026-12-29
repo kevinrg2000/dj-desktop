@@ -651,17 +651,16 @@ void checkEffectBounds(ui::EffectBar &effects)
     {
         const auto bounds = component->getBounds();
         expect(!bounds.isEmpty() && effects.getLocalBounds().contains(bounds),
-               "view and both FX control groups fit at every supported width");
+               "EQ and both FX control groups fit at every supported width");
         for (const auto *other : children)
             if (component != other)
-                expect(!bounds.intersects(other->getBounds()), "EQ, views and FX do not overlap");
+                expect(!bounds.intersects(other->getBounds()), "EQ and FX do not overlap");
     }
-    auto &basic = effectControl<juce::TextButton>(effects, "deck-layout-basic");
     auto &eq = effectControl<juce::ComboBox>(effects, "eq-mode");
     auto &left = effectControl<juce::TextButton>(effects, "fx-latch-a");
     auto &right = effectControl<juce::ComboBox>(effects, "fx-choice-b");
-    expect(left.getRight() < basic.getX() && eq.getRight() < right.getX(),
-           "the layout controls sit in the centre between A and B");
+    expect(left.getRight() < eq.getX() && eq.getRight() < right.getX(),
+           "the global EQ sits in the centre between A and B");
 }
 
 void checkEqSelector(Rig &rig)
@@ -670,9 +669,10 @@ void checkEqSelector(Rig &rig)
     ui::EffectBar effects(rig.live);
     effects.setLookAndFeel(&look);
     auto &mode = effectControl<juce::ComboBox>(effects, "eq-mode");
-    expect(mode.getWantsKeyboardFocus() && mode.getExplicitFocusOrder() == 9 &&
-               mode.getNumItems() == 2 && mode.getText() == juce::String::fromUTF8("EQ Clásico"),
-           "accessible global EQ selector starts classic");
+    expect(mode.getWantsKeyboardFocus(), "EQ selector supports keyboard focus");
+    expect(mode.getExplicitFocusOrder() == 6, "EQ follows the five deck A effects");
+    expect(mode.getNumItems() == 2, "EQ selector has two modes");
+    expect(mode.getText() == juce::String::fromUTF8("EQ Clásico"), "EQ defaults to classic");
     for (const auto width : {960, 1280, 1428, 1429, 1920})
     {
         effects.setSize(width, width == 960 ? 35 : 46);
@@ -729,32 +729,42 @@ void checkEffectHolds()
     effects.setVisible(true);
     auto &hold = effectControl<juce::TextButton>(effects, "fx-hold-a");
     auto &latch = effectControl<juce::TextButton>(effects, "fx-latch-b");
-    auto &basic = effectControl<juce::TextButton>(effects, "deck-layout-basic");
-    auto &full = effectControl<juce::TextButton>(effects, "deck-layout-full");
     const auto &a = rig.live.decks[0];
     const auto &b = rig.live.decks[1];
-    std::optional<app::DeckLayout> chosen;
-    effects.onLayout = [&](app::DeckLayout layout) { chosen = layout; };
-    expect(full.getToggleState() && !basic.getToggleState(), "selected view starts Complete");
     latch.onClick();
     expect(!a.sound.fx && b.sound.fx && b.locked, "B latch affects only B");
     expect(
         static_cast<juce::Component &>(hold).keyPressed(juce::KeyPress{juce::KeyPress::spaceKey}) &&
             a.sound.fx && a.held,
         "holding by keyboard affects only the intended deck");
-    basic.onClick();
-    expect(chosen == app::DeckLayout::basic && basic.getToggleState() && !full.getToggleState() &&
-               a.held && b.locked,
-           "view selection retains live FX holds and latches");
     rig.send(rig.mapped("a.fxHold"), 127);
     effects.setVisible(false);
     expect(a.held && b.locked, "hide drops the UI hold while preserving learned MIDI and latch");
     rig.send(rig.mapped("a.fxHold"), 0);
     expect(!a.held && b.locked, "after hiding, MIDI release ends A without ending B");
-    effects.setLayout(app::DeckLayout::full);
-    expect(full.getToggleState() && chosen == app::DeckLayout::basic,
-           "restoring a layout does not invoke the change callback");
     checkSharedEffects(effects, rig);
+}
+
+void checkCabinEffectHolds(ui::Cabin &cabin, ui::EffectBar &effects)
+{
+    auto *selector = dynamic_cast<juce::ComboBox *>(cabin.findChildWithID("deck-layout"));
+    expect(selector && selector->getSelectedId() == 3, "cabin starts in the Complete view");
+    auto &hold = effectControl<juce::TextButton>(effects, "fx-hold-a");
+    auto &latch = effectControl<juce::TextButton>(effects, "fx-latch-b");
+    juce::Component &holdInput = hold;
+    expect(holdInput.keyPressed(juce::KeyPress{juce::KeyPress::spaceKey}),
+           "keyboard begins a hold in the cabin");
+    latch.onClick();
+    selector->setSelectedId(1, juce::sendNotificationSync);
+    effects.show();
+    expect(selector->getSelectedId() == 1 && hold.getToggleState() && latch.getToggleState(),
+           "selecting Basic leaves holds and latches active");
+    selector->setSelectedId(3, juce::sendNotificationSync);
+    expect(holdInput.keyStateChanged(false), "keyboard releases a cabin hold");
+    effects.show();
+    expect(!hold.getToggleState() && latch.getToggleState(), "B stays latched after A release");
+    latch.onClick();
+    effects.show();
 }
 
 void captureWetDry(app::Session &session)
@@ -767,6 +777,8 @@ void captureWetDry(app::Session &session)
     auto &effects = static_cast<ui::EffectBar &>(**component);
     auto *slider = dynamic_cast<juce::Slider *>(effects.findChildWithID("fx-wet"));
     expect(slider, "find Wet/Dry in the cabin");
+    cabin.setSize(1280, 800);
+    checkCabinEffectHolds(cabin, effects);
     const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile("wet-dry-screens");
     expect(folder.createDirectory().wasOk(), "Wet/Dry screenshots folder");
     for (const auto [width, height] :

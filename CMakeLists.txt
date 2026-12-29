@@ -23,7 +23,7 @@ function(dj_set_project_warnings target)
 endfunction()
 
 include(cmake/SQLite.cmake)
-set(DJ_DOMAIN_SOURCES src/domain/Vinyl.h src/domain/TempoMatch.h src/domain/BeatGrid.cpp src/domain/BeatGrid.h
+set(DJ_DOMAIN_SOURCES src/domain/DeckColours.h src/domain/Vinyl.h src/domain/TempoMatch.h src/domain/BeatGrid.cpp src/domain/BeatGrid.h
     src/domain/Catalog.h src/domain/Arrangement.cpp src/domain/ArrangementEdits.cpp src/domain/Sequence.cpp src/domain/Sequence.h src/domain/Arrangement.h
     src/domain/OutputConfiguration.cpp
     src/domain/OutputConfiguration.h

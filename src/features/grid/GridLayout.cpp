@@ -32,7 +32,7 @@ void placeRight(juce::Component &control, juce::Rectangle<int> &row, int width)
 void GridPanel::refreshHeading(const app::GridEdit &edit)
 {
     const auto letter = style::deckLetter(studio.deck());
-    const auto ink = style::deckColour(studio.deck());
+    const auto ink = style::deckText(studio.deck(), colours);
     track.setColour(juce::Label::textColourId, ink);
     mark.setColour(juce::TextButton::textColourOffId, ink);
     const auto name = letter + " · " + (edit.name.isEmpty() ? tr("Deck vacío") : edit.name);

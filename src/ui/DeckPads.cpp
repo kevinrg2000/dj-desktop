@@ -143,9 +143,7 @@ DeckPads::DeckPads(app::LiveControls &sessionControls, audio::Deck deckId,
     mode.setTitle(tr("Modo de pads") + suffix);
     mode.setComponentID("mode");
     mode.setColour(juce::ComboBox::backgroundColourId, style::kPanel);
-    mode.setColour(juce::ComboBox::textColourId, accent);
     mode.setColour(juce::ComboBox::outlineColourId, style::kRail);
-    mode.setColour(juce::ComboBox::arrowColourId, accent);
     mode.onChange = [this]
     {
         const auto selectedMode = mode.getSelectedItemIndex();
@@ -186,7 +184,23 @@ DeckPads::DeckPads(app::LiveControls &sessionControls, audio::Deck deckId,
     for (auto *component : std::array<juce::Component *, 7>{&jog, &pitch, &pitchValue, &mode,
                                                             &shortcuts, &start, &play})
         addAndMakeVisible(*component);
+    setAccent(accent, style::deckText(deck, {}));
     show(false, {}, tr("Vacío"));
+}
+
+void DeckPads::setAccent(juce::Colour colour, juce::Colour text)
+{
+    accent = colour;
+    accentText = text;
+    mode.setColour(juce::ComboBox::textColourId, accentText);
+    mode.setColour(juce::ComboBox::arrowColourId, accentText);
+    pitchValue.setColour(juce::TextButton::textColourOffId, accentText);
+    fineValue.setColour(juce::Label::textColourId, accentText);
+    for (auto *button : {&shift, &scratch, &sync, &keyLock, &cue})
+        button->updateHighlight(*this);
+    for (auto &pad : pads)
+        pad.updateHighlight(*this);
+    repaint();
 }
 
 void DeckPads::send(const juce::String &id, float value)

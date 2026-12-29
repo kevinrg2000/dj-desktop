@@ -7,6 +7,23 @@
 
 namespace dj::ui
 {
+void ClipPanel::setDeckColours(app::DeckColours pair)
+{
+    deckColours = pair;
+    for (std::size_t i = 0; i < send.size(); ++i)
+    {
+        const auto deck = static_cast<audio::Deck>(i);
+        const auto solid = style::deckColour(deck, pair);
+        style::describeButton(send[i], send[i].getButtonText(), solid,
+                              style::textOnDeckColour(solid));
+        style::describeButton(play[i], play[i].getButtonText(), style::kPanel,
+                              style::deckText(deck, pair));
+    }
+    timeline.setDeckColours(pair);
+    bank.repaint();
+    repaint();
+}
+
 namespace
 {
 class BankRemovalDialog final : public juce::Component
@@ -263,10 +280,10 @@ void ClipPanel::paintListBoxItem(int row, juce::Graphics &g, int width, int heig
         return;
     const auto &clip = studio.project().clips[static_cast<std::size_t>(row)];
     const auto available = studio.wave(row) != nullptr;
-    const auto accent = available ? clipColour(clip.source) : style::kScale;
+    const auto accent = available ? clipColour(clip.source, deckColours) : style::kScale;
     auto bounds = juce::Rectangle<float>{0.5F, 0.5F, static_cast<float>(width) - 2.F,
                                          static_cast<float>(height) - 5.F};
-    g.setColour(clipFill(clip.source, available));
+    g.setColour(clipFill(clip.source, available, deckColours));
     g.fillRoundedRectangle(bounds, 3.F);
     g.setColour(selected ? style::kFocus : accent);
     g.drawRoundedRectangle(bounds, 3.F, selected ? 2.F : 1.F);
@@ -277,7 +294,7 @@ void ClipPanel::paintListBoxItem(int row, juce::Graphics &g, int width, int heig
                                     : tr("No disponible");
     auto suffix = inner.removeFromRight(available ? 55 : 79);
     g.setFont(style::font(13.F, true));
-    g.setColour(accent);
+    g.setColour(available ? clipInk(clip.source, deckColours) : style::kScale);
     g.drawFittedText(clipText(clip.name), inner, juce::Justification::centredLeft, 1);
     g.drawFittedText(duration, suffix, juce::Justification::centredRight, 1);
 }

@@ -104,6 +104,8 @@ class Session final
     void setWaveOptions(WaveOptions);
     [[nodiscard]] auto deckLayout() const -> DeckLayout;
     void setDeckLayout(DeckLayout layout);
+    [[nodiscard]] auto deckColours() const -> DeckColours;
+    auto setDeckColours(DeckColours) -> bool;
     void setAdaptiveEq(bool enabled);
     [[nodiscard]] auto adaptiveEq() const -> bool;
     void setAutomaticGain(bool);

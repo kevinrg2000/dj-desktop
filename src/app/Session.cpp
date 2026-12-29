@@ -33,6 +33,7 @@ struct Session::Impl
     std::optional<audio::Deck> capturingGrid;
     OutputPreferences preferences;
     DeckLayout layout{preferences.deckLayout()};
+    DeckColours colours{preferences.deckColours()};
     WaveOptions waveOptions{preferences.waveOptions()};
     struct Pending
     {
@@ -225,6 +226,22 @@ void Session::setDeckLayout(DeckLayout layout)
             tr("Vista aplicada solo en esta sesión. Revisa el espacio y los permisos.");
         impl->rejectedAt = juce::Time::getMillisecondCounter();
     }
+}
+
+auto Session::deckColours() const -> DeckColours { return impl->colours; }
+
+auto Session::setDeckColours(DeckColours colours) -> bool
+{
+    if (!impl->preferences.saveDeckColours(colours))
+    {
+        impl->rejected = tr(
+            "No se pudieron guardar los colores. Elige dos colores distintos y revisa el espacio "
+            "y los permisos.");
+        impl->rejectedAt = juce::Time::getMillisecondCounter();
+        return false;
+    }
+    impl->colours = colours;
+    return true;
 }
 
 auto Session::adaptiveEq() const -> bool { return impl->engine.adaptiveEq(); }

@@ -16,6 +16,11 @@ Traslado a JUCE tras aprobación visual humana
   Las marcas globales y la traza del máster conservan su color original.
 • Selección temporal en el diálogo, con grupos de opciones accesibles por deck,
   anuncio del intercambio, retorno del foco al selector y descarte con Escape.
+  Diálogo de 600 pt de ancho. Cada deck mantiene los cinco índices originales
+  en la primera fila. Añadir dos filas de cinco, con flechas verticales por
+  columna y horizontales por opción. Tab pasa al siguiente grupo o acción.
+  Conservar la saturación de ondas y rellenos. Aclarar el texto sobre fondos
+  oscuros solo si queda por debajo de 4,5 a 1. Usar #08090B sobre rellenos.
   Guardar identificadores válidos de preferencias locales solo al aplicar. Si no
   se pueden guardar, retener la selección y ofrecer reintento. Sin preferencias
   válidas, usar azul y naranja. Esta maqueta guarda solo en memoria.
@@ -30,7 +35,10 @@ Traslado a JUCE tras aprobación visual humana
 <meta name="color-scheme" content="dark">
 <title>DJ Desktop · Vistas y colores de los decks</title>
 <style>
-:root{--well:#101214;--deck:#181b1e;--panel:#202428;--rule:#373c41;--rail:#6c777e;--text:#f3f5f6;--dim:#b1bbc3;--blue:#76D6FF;--orange:#FFAE70;--violet:#CEACFF;--pink:#FF9CCB;--lime:#C1E972;--a:var(--blue);--b:var(--orange);--focus:#fff4a6;--loop:#73edb4;--red:#ff938e;--ink:var(--text);font:600 13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--text);background:var(--well)}
+:root{--well:#101214;--deck:#181b1e;--panel:#202428;--rule:#373c41;--rail:#6c777e;--text:#f3f5f6;--dim:#b1bbc3;--blue:#76D6FF;--orange:#FFAE70;--violet:#CEACFF;--pink:#FF9CCB;--lime:#C1E972;
+ --scarlet:#FF2424;--fire:#FF6900;--yellow:#FFE000;--acid:#A0F600;--green:#00DC58;
+ --turquoise:#00EBC1;--cyan:#00BFFF;--electric:#2175FF;--purple:#9451FF;--fuchsia:#FF1C9B;
+ --on-colour:#08090B;--hover:#30373e;--a:var(--blue);--b:var(--orange);--focus:#fff4a6;--loop:#73edb4;--red:#ff938e;--ink:var(--text);font:600 13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--text);background:var(--well)}
 *{box-sizing:border-box;min-width:0;min-height:0}
 body{margin:0}
 ::selection{background:var(--focus);color:var(--well)}
@@ -38,12 +46,13 @@ main{display:grid;grid-template-rows:var(--header) var(--waves) var(--body) var(
 button,input,select,.key{font:inherit;color:inherit}
 button,select,.key{display:flex;justify-content:center;align-items:center;border:1px solid var(--rail);background:var(--panel);border-radius:4px;padding:0 6px;white-space:nowrap}
 button,select,input{cursor:pointer}
-button:hover,select:hover{border-color:var(--text);background:#30373e}
+button:hover,select:hover{border-color:var(--text);background:var(--hover)}
 :focus-visible{outline:2px solid var(--focus);outline-offset:1px;z-index:3}
 select{height:100%;padding-left:6px;padding-right:2px;font-weight:600}
-button:active,button[aria-pressed=true],.key.chosen{background:var(--ink);border-color:var(--ink);color:var(--well)}
+button:active,button[aria-pressed=true],.key.chosen{background:var(--ink);border-color:var(--ink);color:var(--on-colour)}
 .row{display:flex;align-items:center;gap:6px}
-.a{--ink:var(--a)}.b{--ink:var(--b)}
+.a{--ink:var(--a);--on-well:var(--a-well,var(--ink));--on-panel:var(--a-panel,var(--ink));--on-deck:var(--a-deck,var(--ink));--on-saved:var(--a-saved,var(--ink));--on-hover:var(--a-hover,var(--ink));--on-transport:var(--a-transport,var(--ink));--on-live:var(--a-live,var(--ink))}
+.b{--ink:var(--b);--on-well:var(--b-well,var(--ink));--on-panel:var(--b-panel,var(--ink));--on-deck:var(--b-deck,var(--ink));--on-saved:var(--b-saved,var(--ink));--on-hover:var(--b-hover,var(--ink));--on-transport:var(--b-transport,var(--ink));--on-live:var(--b-live,var(--ink))}
 .num{font-family:Menlo,Consolas,monospace;letter-spacing:-.03em}
 .aux{color:var(--dim);font-size:12px}
 .flex{flex:1}
@@ -66,7 +75,7 @@ header{display:grid;align-items:center;padding:0 var(--side);--start:390px;--end
 .lights i:nth-child(2){background:var(--a)}.lights i:nth-child(6){background:var(--b)}
 .ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #waves{display:grid;grid-template-rows:1fr 1fr;border-bottom:1px solid var(--rule)}
-.wave{display:grid;grid-template-columns:11.5% 1fr 10%;align-items:center;padding:2px 9px;gap:7px;color:var(--ink)}
+.wave{display:grid;grid-template-columns:11.5% 1fr 10%;align-items:center;padding:2px 9px;gap:7px;color:var(--on-well)}
 .wave+.wave{border-top:1px solid var(--rule)}
 .wave .num{font-size:15px}
 .wave .key{justify-self:end;width:92%;height:26px;background:var(--well);font-size:12px}
@@ -75,26 +84,26 @@ header{display:grid;align-items:center;padding:0 var(--side);--start:390px;--end
 .deck{background:var(--deck);display:grid;grid-template-rows:var(--title) 10% 1fr;padding:0 var(--pad) var(--pad);overflow:hidden;container-type:inline-size}
 .track{display:flex;align-items:center;gap:9px}
 .track strong{font-size:17px;display:block;font-weight:750}
-.track .badge{font-size:21px;font-weight:800;width:34px;height:34px;background:var(--ink);border-radius:4px;display:grid;place-items:center;color:var(--well)}
+.track .badge{font-size:21px;font-weight:800;width:34px;height:34px;background:var(--ink);border-radius:4px;display:grid;place-items:center;color:var(--on-colour)}
 .track .bpm{color:var(--ink);font-size:24px;text-align:right;font-weight:750;line-height:1}
 .track .bpm small{font-size:10px;display:block;color:var(--dim);margin-top:3px}
-.track .key{color:var(--ink);width:64px;height:32px}
+.track .key{color:var(--on-panel);width:64px;height:32px}
 .track .aux{margin-top:2px;display:block}
 .deck canvas.overview{background:var(--panel);border-radius:3px}
 .console{margin-top:var(--topgap);display:flex;gap:6px;font-size:13px}
 .deck.b .console{flex-direction:row-reverse}
 .console .key,.console button{padding:0 2px;background:#282d32}
-.console button[aria-pressed=true]{background:var(--ink);color:var(--well)}
+.console button[aria-pressed=true]{background:var(--ink);color:var(--on-colour)}
 .pitch{width:clamp(60px,16.666%,84px);display:flex;flex-direction:column;align-items:stretch;text-align:center;gap:3px}
 .pitch>.key,.pitch>.pair{height:var(--small)}
 .micro,.subhead{font-size:10px;font-weight:700;color:var(--dim)}
-.pitch .num{font-size:11px;color:var(--ink);font-weight:bold}
+.pitch .num{font-size:11px;color:var(--on-deck);font-weight:bold}
 .pitch canvas{flex:1}
 .pair,.transport,.loops,.padtools{display:grid;grid-template-columns:1fr 1fr;gap:4px}
 .wheel{flex:1;display:grid;grid-template-rows:var(--small) 1fr calc(var(--small) + 4px);row-gap:4px}
 .disc{display:grid;grid-template: minmax(0,1fr) / minmax(0,1fr);place-items:center;overflow:hidden}
 .transport{grid-template-columns:31fr 36fr 33fr;font-weight:750}
-.transport .go{border-color:var(--ink);background:color-mix(in srgb,var(--ink) 18%,var(--well));color:var(--ink);font-size:16px}
+.transport .go{border-color:var(--ink);background:color-mix(in srgb,var(--ink) 18%,var(--well));color:var(--on-transport);font-size:16px}
 .controls{width:clamp(136px,40%,300px);display:flex;flex-direction:column;gap:4px;border-left:1px solid var(--rule);padding-left:5px}
 .b .controls{border-left:0;border-right:1px solid var(--rule);padding-right:5px;padding-left:0}
 .subhead{display:flex;align-items:center;gap:5px}
@@ -103,12 +112,12 @@ header{display:grid;align-items:center;padding:0 var(--side);--start:390px;--end
 .loops{grid-template-columns:1fr 2.8fr 1fr;height:var(--short);flex-shrink:0}
 .loops button:nth-child(2)[aria-pressed=true]{--ink:var(--loop)}
 .padtools{grid-template-columns:2fr 1fr;height:var(--short)}
-.padtools select{color:var(--ink)}
+.padtools select{color:var(--on-panel)}
 .padgrid{display:grid;flex:1;grid-template-columns:repeat(4,1fr);grid-template-rows:1fr 1fr;gap:4px}
 .padgrid button{font-weight:750;font-size:15px}
 .console .padgrid button[data-full]{font-size:clamp(10px,2.7cqw,16px)!important;padding:0;letter-spacing:-.03em}
-.padgrid button.saved{background:color-mix(in srgb,var(--ink) 14%,var(--panel));color:var(--ink);border-color:var(--ink)}
-.padgrid button:active,.padgrid button[data-held=true]{background:var(--ink);color:var(--well)}
+.padgrid button.saved{background:color-mix(in srgb,var(--ink) 14%,var(--panel));color:var(--on-saved);border-color:var(--ink)}
+.padgrid button:active,.padgrid button[data-held=true]{background:var(--ink);color:var(--on-colour)}
 .subhead span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #desk[data-view=basica] .advanced,#desk[data-view=basica] .padtools,#desk[data-view=basica] .padgrid,#desk[data-view=basica] .padtitle,#desk[data-view=pads] .extra{display:none}
 #desk[data-view=basica] .controls{width:clamp(102px,28%,180px);justify-content:center;gap:6px}
@@ -127,11 +136,13 @@ header{display:grid;align-items:center;padding:0 var(--side);--start:390px;--end
 #mix{background:var(--well)}
 #strips{border-block:1px solid var(--rule);background:var(--panel)}
 .fx{padding:3px 8px;display:flex;gap:5px;align-items:stretch;font-size:12px}
-.fx .fxlabel{font-size:12px;font-weight:800;align-self:center;color:var(--ink);white-space:nowrap}
+.fx .fxlabel{font-size:12px;font-weight:800;align-self:center;color:var(--on-panel);white-space:nowrap}
 .fx select{width:20%;color:var(--text)}
 .fx select.time{width:19%}
-.fx button{width:16%;padding:0 3px;color:var(--ink)}
-.fx button[aria-pressed=true]{color:var(--well)}
+.fx button{width:16%;padding:0 3px;color:var(--on-panel)}
+.fx.live .fxlabel{color:var(--on-live)}
+.padtools select:hover,.fx button:hover{color:var(--on-hover)}
+.fx button[aria-pressed=true]{color:var(--on-colour)}
 .fx label{display:flex;flex-direction:column;gap:0;align-items:stretch;justify-content:center;margin-inline:4px;flex:1;white-space:nowrap;font-size:10px;text-align:center}
 .fx input{accent-color:var(--text);width:100%;margin:0;height:15px}
 .fx.live{box-shadow:inset 0 -3px var(--ink);background:color-mix(in srgb,var(--ink) 8%,var(--panel))}
@@ -146,27 +157,27 @@ header{display:grid;align-items:center;padding:0 var(--side);--start:390px;--end
 #viewMenu button:focus-visible{outline-offset:-2px;background:var(--rule)}
 #viewMenu hr{margin:5px;border:none;border-top:1px solid var(--rail)}
 #viewMenu .duo{position:absolute;left:10px;width:6px;height:14px;background:var(--a);box-shadow:7px 0 var(--b)}
-dialog{background:var(--deck);color:var(--text);border:1px solid var(--rail);border-radius:7px;width:min(510px,96vw);padding:22px;max-height:95vh;overflow:auto}
+dialog{background:var(--deck);color:var(--text);border:1px solid var(--rail);border-radius:7px;width:min(600px,96vw);padding:16px 20px;max-height:95vh;overflow:auto}
 dialog::backdrop{background:#06090caa}
-h1{font-size:21px;margin:0 0 16px;line-height:1.25}
+h1{font-size:21px;margin:0 0 10px;line-height:1.25}
 .samples{background:var(--well);padding:5px 12px;border-radius:4px}
-.sample{height:52px;gap:12px;color:var(--ink)}
+.sample{height:38px;gap:12px;color:var(--on-well)}
 .sample+.sample{border-top:1px solid var(--rule)}
-.sample strong{background:var(--ink);color:var(--well);font-size:19px;width:30px;height:30px;display:grid;place-items:center;border-radius:3px}
-.sample canvas{height:36px}
+.sample strong{background:var(--ink);color:var(--on-colour);font-size:19px;width:30px;height:30px;display:grid;place-items:center;border-radius:3px}
+.sample canvas{height:32px}
 .sample .num{font-size:15px}
-fieldset{margin:16px 0 0;padding:0;border:0}
-legend{padding:0;margin-bottom:8px;font-size:14px}
-.palette{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
-.swatch{display:grid;grid-template-rows:34px auto;text-align:center;position:relative;cursor:pointer;gap:5px}
+fieldset{margin:12px 0 0;padding:0;border:0}
+legend{padding:0;margin-bottom:7px;font-size:14px;line-height:17px}
+.palette{display:grid;grid-template-columns:repeat(5,1fr);gap:6px 10px}
+.swatch{display:grid;grid-template-rows:26px auto;text-align:center;position:relative;cursor:pointer;gap:2px;line-height:16px}
 .swatch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-.swatch span{pointer-events:none;position:relative;display:grid;place-items:center;background:var(--tone);border:2px solid var(--deck);border-radius:5px;color:var(--well)}
+.swatch span{pointer-events:none;position:relative;display:grid;place-items:center;background:var(--tone);border:2px solid var(--deck);border-radius:5px;color:var(--on-colour)}
 .swatch:hover span{border-color:var(--rail)}
 .swatch input:checked+span{outline:1px solid var(--text)}
-.swatch input:checked+span::after{left:calc(50% - 7px);top:8px;width:13px;height:7px;border-width:0 0 3px 3px}
+.swatch input:checked+span::after{left:calc(50% - 7px);top:4px;width:13px;height:7px;border-width:0 0 3px 3px}
 .swatch input:focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}
-#explain{margin:14px 0 18px;font-weight:500;line-height:1.5;color:var(--dim)}
-.dialogActions{display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--rule);padding-top:16px}
+#explain{margin:10px 0;font-weight:500;line-height:1.5;color:var(--dim)}
+.dialogActions{display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--rule);padding-top:10px}
 .dialogActions button{height:34px;padding:0 16px}
 #reset{margin-right:auto}
 #apply{background:var(--text);color:var(--well);border-color:var(--text)}
@@ -300,11 +311,38 @@ const info=s=>$('#hint').textContent=s;
 const key=(text,cl='')=>'<span class="key '+cl+'">'+text+'</span>';
 const shared={effect:"Echo",time:"1 beat",wet:40};
 const state={A:{bank:"Hot Cue",loop:false,beats:4},B:{bank:"Roll",loop:true,beats:4}};
-const palette={blue:'Azul',orange:'Naranja',violet:'Violeta',pink:'Rosa',lime:'Lima'};
+const palette={blue:'Azul',orange:'Naranja',violet:'Violeta',pink:'Rosa',lime:'Lima',
+ scarlet:'Rojo',fire:'Fuego',yellow:'Amarillo',acid:'Ácido',green:'Verde',
+ turquoise:'Turquesa',cyan:'Cian',electric:'Azul vivo',purple:'Morado',fuchsia:'Fucsia'};
 const tone=id=>getComputedStyle(document.documentElement).getPropertyValue('--'+id).trim();
+const rgb=hex=>hex.slice(1).match(/../g).map(x=>parseInt(x,16));
+const mix=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
+function luminance(channels){
+ const [r,g,b]=channels.map(n=>n<=10?n/3294.6:((n/255+.055)/1.055)**2.4);
+ return .2126*r+.7152*g+.0722*b;
+}
+function labelColour(accent,background){
+ const target=4.5*(luminance(background)+.05)-.05;
+ const base=rgb(accent),light=rgb(tone('text'));
+ if(luminance(base)>=target)return accent;
+ for(let percent=1;percent<100;percent++){
+  const adjusted=mix(base,light,percent/100);
+  if(luminance(adjusted)>=target)return 'rgb('+adjusted.join(',')+')';
+ }
+ return tone('text');
+}
+function setAccent(container,side,accent){
+ const name='--'+side.toLowerCase();
+ container.style.setProperty(name,accent);
+ const well=rgb(tone('well')),panel=rgb(tone('panel')),colour=rgb(accent);
+ const surfaces={well,panel,deck:rgb(tone('deck')),hover:rgb(tone('hover')),
+  saved:mix(panel,colour,.14),transport:mix(well,colour,.18),live:mix(panel,colour,.08)};
+ for(const [surface,background] of Object.entries(surfaces))
+  container.style.setProperty(name+'-'+surface,labelColour(accent,background));
+}
 const defaults={A:'blue',B:'orange'};
 let selected={...defaults},draft={...defaults};
-const ink={A:tone(selected.A),B:tone(selected.B)};
+const ink={A:tone(selected.A),B:tone(selected.B)},textInk={...ink};
 const lengths=["1/32","1/16","1/8","1/4","1/2","1","2","4","8","16","32"];
 for(const side of ['A','B']){
  const a=side==='A', data=tracks[a?1:3],d=state[side], deck=$('#'+side);
@@ -398,16 +436,16 @@ function drawMixer({w,h,g,rect,label,arc}){
    knob(x,y+(gap-sz)/2,clamp((gap-sz-6)/2,7,14),.5);
    label(title,x,y+gap-sz*.6,sz);
   }
-  label(side,fx,head+11,sz+2,ink[side]);
+  label(side,fx,head+11,sz+2,textInk[side]);
   const top=head+21,foot=bt-25,position=a?.84:.52,y=foot-position*(foot-top);
   rect(fx-2,top,4,foot-top,mid);rect(fx-2,y,4,foot-y,ink[side]);
   const tw=Math.min(19,fw*.44);
   rect(fx-tw,y-9,tw*2,18,'#869198');rect(fx-tw+1,y-8,tw*2-2,16,'#202428');
   rect(fx-tw+2,y-1,tw*2-4,2,ink[side]);
-  label(Math.round(position*100)+' %',fx,bt-11,sz,ink[side],'Menlo, monospace');
+  label(Math.round(position*100)+' %',fx,bt-11,sz,textInk[side],'Menlo, monospace');
   const px=a?10:w/2+3,bw=pw/2-5;
   rect(px,bt+1,bw,ph-3,a?mid:ink[side]);rect(px+1,bt+2,bw-2,ph-5,a?'#202428':ink[side]);
-  label('PFL '+side,px+bw/2,bt+ph/2,sz+2,a?white:dark);
+  label('PFL '+side,px+bw/2,bt+ph/2,sz+2,a?white:tone('on-colour'));
  }
  const mw=(center-2*fw-6)/4,n=Math.floor((bt-head-38)/5);
  for(let i=0;i<4;i++)for(let j=0;j<n;j++){
@@ -415,7 +453,7 @@ function drawMixer({w,h,g,rect,label,arc}){
   rect(w/2+(i-2)*mw,bt-24-j*5,mw-2,4,j/n<value?color:line);
  }
  const cy=h-cross/2;
- rect(8,h-cross,pw,1,line);label('A',18,cy,sz+2,ink.A);label('B',w-18,cy,sz+2,ink.B);
+ rect(8,h-cross,pw,1,line);label('A',18,cy,sz+2,textInk.A);label('B',w-18,cy,sz+2,textInk.B);
  rect(34,cy-2,w-68,4,mid);rect(w/2-11,cy-cross*.37,22,cross*.74,white);
  rect(w/2-.8,cy-cross*.28,1.6,cross*.56,dark);
 }
@@ -432,7 +470,7 @@ function drawWheel({w,h,g,arc,label,rect},side){
  arc(x,y,r*.85,accent,3.5*scale,-half/2,-half/2+circle*(a?72.3/276:16.1/258));
  g.save();g.translate(x,y);g.rotate(a?1.2:3.5);rect(-1.6,-r*.82,3.2,r*.2,accent);g.restore();
  const font='Menlo, monospace';
- label(a?'SONANDO':'EN PAUSA',x,y-r*.28,Math.max(9,11*scale),accent);
+ label(a?'SONANDO':'EN PAUSA',x,y-r*.28,Math.max(9,11*scale),textInk[side]);
  label(a?'01:12.3':'00:16.1',x,y,Math.min(r*.4,22*scale),'#f3f5f6',font);
  label(a?'−03:23.7':'−04:01.9',x,y+r*.27,Math.min(r*.26,14*scale),'#b1bbc3',font);
 }
@@ -556,7 +594,7 @@ function paintSamples(){
 }
 function preview(){
  for(const side of ['A','B']){
-  dialog.style.setProperty('--'+side.toLowerCase(),tone(draft[side]));
+  setAccent(dialog,side,tone(draft[side]));
   $('#tones'+side+' input[value="'+draft[side]+'"]').checked=true;
  }
  $('#announcement').textContent='A, '+palette[draft.A]+'. B, '+palette[draft.B]+'.';
@@ -566,6 +604,13 @@ for(const side of ['A','B']){
  const group=$('#tones'+side);
  group.innerHTML=Object.entries(palette).map(([id,name])=>
   '<label class="swatch" style="--tone:var(--'+id+')"><input type="radio" name="deck'+side+'" value="'+id+'"><span></span>'+name+'</label>').join('');
+ group.onkeydown=e=>{
+  if(e.key!=='ArrowUp'&&e.key!=='ArrowDown')return;
+  e.preventDefault();
+  const radios=[...group.querySelectorAll('input')];
+  const next=radios[(radios.indexOf(e.target)+(e.key==='ArrowUp'?-5:5)+radios.length)%radios.length];
+  next.focus();next.click();
+ };
  group.onchange=e=>{
   const other=side==='A'?'B':'A',colour=e.target.value;
   if(draft[other]===colour)draft[other]=draft[side];
@@ -588,7 +633,8 @@ $('#apply').onclick=()=>{
  selected={...draft};
  for(const side of ['A','B']){
   ink[side]=tone(selected[side]);
-  $('#desk').style.setProperty('--'+side.toLowerCase(),ink[side]);
+  setAccent($('#desk'),side,ink[side]);
+  textInk[side]=labelColour(ink[side],rgb(tone('well')));
  }
  dialog.close();
  resize();

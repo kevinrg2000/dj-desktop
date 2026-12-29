@@ -62,6 +62,11 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
     };
     BrowserTable();
     ~BrowserTable() override;
+    void setDeckColours(app::DeckColours pair)
+    {
+        deckColours = pair;
+        repaint();
+    }
     void show(std::vector<BrowserRow> rows, bool preserve, bool autoSelect = true);
     void navigate(int delta);
     void select(int row);
@@ -86,6 +91,7 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
 
   private:
     bool historyView{};
+    app::DeckColours deckColours;
     class NamedTable final : public juce::TableListBox
     {
       public:

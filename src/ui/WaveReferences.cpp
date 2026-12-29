@@ -286,7 +286,7 @@ void drawCues(juce::Graphics &g, const ReferenceView &ctx, juce::Colour ink)
         g.setColour(ink);
         g.fillRect(x, area.getY(), 1.0F, area.getHeight());
         g.fillRect(flag);
-        g.setColour(style::kWell);
+        g.setColour(style::textOnDeckColour(ink));
         g.drawText(juce::String{static_cast<int>(i + 1)}, flag, juce::Justification::centred);
     }
 }

@@ -253,9 +253,9 @@ void ClipPanel::refreshCaptureTiming(const audio::CaptureStatus &status,
                        " / " + waveDrawing::secondsText(static_cast<double>(length) / status.rate);
     }
     const auto index = sourceIndex();
-    progressBar.setColour(juce::ProgressBar::foregroundColourId,
-                          index < 2 ? style::deckColour(static_cast<audio::Deck>(index))
-                                    : style::kText);
+    progressBar.setColour(
+        juce::ProgressBar::foregroundColourId,
+        index < 2 ? style::deckColour(static_cast<audio::Deck>(index), deckColours) : style::kText);
     next.setText(duration, juce::dontSendNotification);
     progressBar.setVisible(active);
 }

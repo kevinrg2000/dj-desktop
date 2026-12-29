@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/DeckLayout.h"
 #include "domain/BeatGrid.h"
 #include "infrastructure/TrackMemory.h"
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -92,7 +93,7 @@ void rhythmLines(juce::Graphics &, juce::Rectangle<float>, Window, const grid::B
                  const wave::Waveform &, juce::Colour, bool overview);
 auto beatAt(const grid::BeatGrid &, const wave::Waveform &, double seconds) -> Light;
 void beatLights(juce::Graphics &, juce::Rectangle<int>, const std::array<int, 2> &, bool compact,
-                std::array<Guide, 2> guides = {Guide::bar, Guide::bar});
+                std::array<Guide, 2> guides = {Guide::bar, Guide::bar}, app::DeckColours pair = {});
 void markers(juce::Graphics &, juce::Rectangle<float>, const Markers &, Window, juce::Colour,
              std::optional<float> cursor = {}, bool overview = false);
 auto referenceHelp(const Markers &, double seconds, double tolerance) -> juce::String;

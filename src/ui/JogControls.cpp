@@ -10,14 +10,25 @@ namespace
 {
 auto isTransport(const juce::String &id) -> bool { return id == "play" || id == "pause"; }
 
+auto buttonFill(juce::Colour colour, bool hovered, bool pressed) -> juce::Colour
+{
+    return pressed ? colour.darker(0.16F) : hovered ? colour.brighter(0.18F) : colour;
+}
+
 } // namespace
 
-DeckSurfaceLookAndFeel::DeckSurfaceLookAndFeel(juce::Colour deckAccent) : accent(deckAccent)
+DeckSurfaceLookAndFeel::DeckSurfaceLookAndFeel(juce::Colour deckAccent)
 {
     setColour(juce::PopupMenu::backgroundColourId, style::kPanel);
     setColour(juce::PopupMenu::textColourId, style::kText);
+    setAccent(deckAccent);
+}
+
+void DeckSurfaceLookAndFeel::setAccent(juce::Colour colour)
+{
+    accent = colour;
     setColour(juce::PopupMenu::highlightedBackgroundColourId, accent);
-    setColour(juce::PopupMenu::highlightedTextColourId, style::kWell);
+    setColour(juce::PopupMenu::highlightedTextColourId, style::textOnDeckColour(accent));
 }
 
 void DeckSurfaceLookAndFeel::drawButtonBackground(juce::Graphics &graphics, juce::Button &button,
@@ -27,7 +38,7 @@ void DeckSurfaceLookAndFeel::drawButtonBackground(juce::Graphics &graphics, juce
     const auto bounds = button.getLocalBounds().toFloat().reduced(0.5F);
     const auto enabled = button.isEnabled();
     const auto active = button.getToggleState() || isTransport(button.getComponentID());
-    const auto fill = pressed ? colour.darker(0.16F) : hovered ? colour.brighter(0.18F) : colour;
+    const auto fill = buttonFill(colour, hovered, pressed);
     const auto border = active && button.getComponentID() == "loop" ? style::kLoopActive
                         : active                                    ? accent
                         : hovered                                   ? style::kText
@@ -41,11 +52,17 @@ void DeckSurfaceLookAndFeel::drawButtonBackground(juce::Graphics &graphics, juce
 }
 
 void DeckSurfaceLookAndFeel::drawButtonText(juce::Graphics &graphics, juce::TextButton &button,
-                                            bool, bool)
+                                            bool hovered, bool pressed)
 {
     const auto id = button.getComponentID();
-    const auto ink = button.findColour(button.getToggleState() ? juce::TextButton::textColourOnId
-                                                               : juce::TextButton::textColourOffId);
+    const auto on = button.getToggleState();
+    const auto ink = (hovered || pressed)
+                         ? style::textOnDeckColour(
+                               buttonFill(button.findColour(on ? juce::TextButton::buttonOnColourId
+                                                               : juce::TextButton::buttonColourId),
+                                          hovered, pressed))
+                         : button.findColour(on ? juce::TextButton::textColourOnId
+                                                : juce::TextButton::textColourOffId);
     graphics.setColour(ink.withMultipliedAlpha(button.isEnabled() ? 1.0F : 0.54F));
     if (isTransport(id))
     {

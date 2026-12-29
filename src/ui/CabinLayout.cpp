@@ -19,6 +19,9 @@ auto scale(int dimension, int small, int normal, int large, bool width = false) 
 }
 constexpr std::array kWindows{1, 2, 4, 8, 16, 32};
 constexpr std::array kHeights{50, 75, 100, 150, 200};
+constexpr std::array kDeckLayouts{app::DeckLayout::basic, app::DeckLayout::pads,
+                                  app::DeckLayout::full};
+constexpr int kColoursItem = 4;
 
 template <typename Mode> struct WaveChoice
 {
@@ -64,6 +67,57 @@ auto updateWaveViews(juce::ComboBox &box, const auto &views, int choice, auto &m
 }
 } // namespace
 
+auto Cabin::DeckLayoutMenu::keyPressed(const juce::KeyPress &key) -> bool
+{
+    // Keep closed-menu arrow navigation within the three views.
+    if ((key == juce::KeyPress::downKey || key == juce::KeyPress::rightKey) &&
+        getSelectedId() == kColoursItem - 1)
+        return true;
+    return FocusedComboBox::keyPressed(key);
+}
+
+void Cabin::configureDeckLayout()
+{
+    deckLayout.setComponentID("deck-layout");
+    deckLayout.setTitle(tr("Vista y colores de los decks"));
+    deckLayout.setTooltip(deckLayout.getTitle());
+    deckLayout.setExplicitFocusOrder(2);
+    deckLayout.setColour(juce::ComboBox::backgroundColourId, style::kPanel);
+    deckLayout.addItem(tr("Básica"), 1);
+    deckLayout.addItem(tr("Pads + FX"), 2);
+    deckLayout.addItem(tr("Completa"), 3);
+    deckLayout.addSeparator();
+    deckLayout.addItem(tr("Colores de A y B…"), kColoursItem);
+    const auto initial = session.deckLayout();
+    const auto currentId = [this]
+    {
+        const auto current = std::ranges::find(kDeckLayouts, session.deckLayout());
+        return current == kDeckLayouts.end() ? kColoursItem - 1
+                                             : 1 + static_cast<int>(current - kDeckLayouts.begin());
+    };
+    deckLayout.setSelectedId(currentId(), juce::dontSendNotification);
+    deckA.setLayout(initial);
+    deckB.setLayout(initial);
+    deckLayout.onChange = [this, currentId]
+    {
+        const auto id = deckLayout.getSelectedId();
+        if (id == kColoursItem)
+        {
+            deckLayout.setSelectedId(currentId(), juce::dontSendNotification);
+            showDeckColours();
+        }
+        else if (id != currentId() &&
+                 juce::isPositiveAndBelow(id - 1, static_cast<int>(kDeckLayouts.size())))
+        {
+            const auto next = kDeckLayouts[static_cast<std::size_t>(id - 1)];
+            deckA.setLayout(next);
+            deckB.setLayout(next);
+            session.setDeckLayout(next);
+        }
+    };
+    addAndMakeVisible(deckLayout);
+}
+
 auto Cabin::WaveZoom::keyPressed(const juce::KeyPress &key) -> bool
 {
     // With the list closed, arrow keys step only through the time choices.
@@ -77,6 +131,7 @@ void Cabin::configureZoom()
 {
     zoom.setComponentID("wave-zoom");
     zoom.setTitle(tr("Ajustes de las ondas"));
+    zoom.setExplicitFocusOrder(3);
     zoom.setTooltip(tr("Tiempo visible, altura, decks y canales de las ondas superiores."));
     zoom.setColour(juce::ComboBox::backgroundColourId, style::kPanel);
     zoom.addSectionHeading(tr("Tiempo visible"));
@@ -169,17 +224,18 @@ void Cabin::layoutHeader(juce::Rectangle<int> area)
     const auto button = [&](juce::Component &c, int w)
     {
         c.setBounds(area.removeFromRight(w).withSizeKeepingCentre(w, h));
-        area.removeFromRight(compact ? 5 : 10);
+        area.removeFromRight(compact ? 5 : 7);
     };
-    button(recordingButton, 126);
-    button(midiButton, 56);
-    button(zoom, 118);
-    button(output, 90);
+    button(recordingButton, compact ? 96 : 116);
+    button(midiButton, compact ? 44 : 56);
+    button(zoom, compact ? 94 : 106);
+    button(deckLayout, compact ? 100 : 108);
+    button(output, compact ? 68 : 74);
     constexpr int kLightsWidth = 84, kMasterMinimum = 175, kMasterMaximum = 320;
     const auto lightsX = std::clamp(getWidth() / 2 - kLightsWidth / 2, area.getX(),
                                     std::max(area.getX(), area.getRight() - kLightsWidth));
     const auto masterWidth = std::min(kMasterMaximum, lightsX - area.getX());
-    constexpr int kRouteMinimumWithInsets = 146;
+    constexpr int kRouteMinimumWithInsets = 86;
     if (masterWidth >= kMasterMinimum &&
         area.getRight() - lightsX - kLightsWidth >= kRouteMinimumWithInsets)
     {
@@ -198,10 +254,31 @@ void Cabin::layoutHeader(juce::Rectangle<int> area)
     }
     route.setFont(style::font(compact ? 12.F : 13.F));
     route.setBounds(area.reduced(3, 0));
+    refreshRoute();
+}
+
+void Cabin::refreshRoute()
+{
+    auto summary = route.getTooltip();
+    if (trace.getWidth() > 0 && route.getWidth() >= 320)
+        summary = summary.replace("   ·   ", " · ").replace(" frames", " fr");
+    else if (session.clipPreviewAvailable(audio::PreviewRoute::master))
+    {
+        const auto channels = [this](audio::PreviewRoute destination)
+        { return session.clipPreviewRoute(destination).fromLastOccurrenceOf(" ", false, false); };
+        summary = tr("Máster ") + channels(audio::PreviewRoute::master);
+        if (session.clipPreviewAvailable(audio::PreviewRoute::headphones))
+        {
+            summary += trace.getWidth() == 0 ? " · " : "\n";
+            summary += tr("PFL ") + channels(audio::PreviewRoute::headphones);
+        }
+    }
+    route.setText(summary, juce::dontSendNotification);
 }
 
 void Cabin::resized()
 {
+    colourPanel.setBounds(getLocalBounds());
     auto bounds = getLocalBounds();
     const auto height = getHeight();
     const auto inset = scale(getWidth(), 8, 12, 18, true);

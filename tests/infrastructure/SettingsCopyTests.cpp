@@ -1,3 +1,4 @@
+#include "domain/DeckColours.h"
 #include "infrastructure/SettingsCopy.h"
 #include "infrastructure/TrackMemory.h"
 
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <future>
 #include <iterator>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -33,6 +35,7 @@ namespace sql = library::sql;
 
 constexpr auto kMarks = "marks.sqlite3";
 constexpr auto kLayout = "deck-layout-v1.txt";
+constexpr auto kColours = "deck-colours-v1.txt";
 constexpr auto kEq = "eq-v1.txt";
 constexpr auto kCrossfader = "crossfader-v1.txt";
 constexpr auto kWave = "wave-v1.txt";
@@ -151,6 +154,7 @@ TEST_CASE("Settings backup recovers preferences and marks into independent folde
     CopyFixture files;
     writePreferences(files.source(), "pads", "adaptive", "power");
     write(files.source() / kWave, "11");
+    write(files.source() / kColours, "E0");
     for (const auto *name : {"output-v1.json", "midi-v1.json", "catalog.sqlite3",
                              "marks.sqlite3.before-v3", "audio.wav"})
         write(files.source() / name, "excluded fixture");
@@ -173,8 +177,10 @@ TEST_CASE("Settings backup recovers preferences and marks into independent folde
     copySettings(files.backup(), files.recovery());
     for (const auto &folder : {files.backup(), files.recovery()})
     {
-        CHECK(names(folder) == std::set<fs::path>{kMarks, kLayout, kEq, kCrossfader, kWave});
+        CHECK(names(folder) ==
+              std::set<fs::path>{kMarks, kLayout, kColours, kEq, kCrossfader, kWave});
         CHECK(read(folder / kWave) == "11");
+        CHECK(read(folder / kColours) == "E0");
         checkPreferences(folder, "pads", "adaptive", "power");
         TrackMemory memory(folder / kMarks);
         CHECK(memory.read(original, kDuration) == expected);
@@ -186,6 +192,58 @@ TEST_CASE("Settings backup recovers preferences and marks into independent folde
     CHECK(TrackMemory(files.backup() / kMarks).read(original, kDuration) == expected);
     CHECK(read(marks) == sourceBytes);
     checkPreferences(files.source(), "pads", "adaptive", "power");
+}
+
+TEST_CASE("Deck colours preserve every distinct palette pair", "[settings-copy]")
+{
+    constexpr std::string_view kCodes = "0123456789ABCDE";
+    STATIC_REQUIRE(appearance::kDeckColourCount == static_cast<int>(kCodes.size()));
+    for (std::size_t a = 0; a < kCodes.size(); ++a)
+        for (std::size_t b = 0; b < kCodes.size(); ++b)
+        {
+            CAPTURE(a, b);
+            const appearance::DeckColours colours{static_cast<int>(a), static_cast<int>(b)};
+            const std::string pair{kCodes[a], kCodes[b]};
+            const auto bytes = appearance::encodeDeckColours(colours);
+            CopyFixture files;
+            write(files.source() / kColours, pair);
+            if (a == b)
+            {
+                CHECK(bytes == std::nullopt);
+                CHECK(appearance::decodeDeckColours(pair) == std::nullopt);
+                files.checkRejected();
+                continue;
+            }
+            REQUIRE(bytes);
+            CHECK(std::string{bytes->data(), bytes->size()} == pair);
+            CHECK(appearance::decodeDeckColours(pair) == colours);
+            copySettings(files.source(), files.backup());
+            CHECK(names(files.backup()) == std::set<fs::path>{kColours});
+            CHECK(read(files.backup() / kColours) == pair);
+        }
+}
+
+TEST_CASE("Settings backup rejects malformed deck colours without modifying either folder",
+          "[settings-copy]")
+{
+    CopyFixture files;
+    write(files.source() / kLayout, "basic");
+    const auto colours = files.source() / kColours;
+    constexpr std::array<std::string_view, 9> kMalformed{
+        "", "0", "01\n", "011", "0e", "F0", "*0", {"0\0", 2}, "00112233445566"};
+    for (const auto pair : kMalformed)
+    {
+        const std::string malformed(pair);
+        CAPTURE(malformed);
+        write(colours, pair);
+        files.checkRejected();
+        CHECK(read(colours) == malformed);
+        CHECK(read(files.source() / kLayout) == "basic");
+    }
+    CHECK(appearance::encodeDeckColours({-1, 0}) == std::nullopt);
+    CHECK(appearance::encodeDeckColours({0, -1}) == std::nullopt);
+    CHECK(appearance::encodeDeckColours({15, 0}) == std::nullopt);
+    CHECK(appearance::encodeDeckColours({0, 15}) == std::nullopt);
 }
 
 TEST_CASE("Settings backup sees confirmed WAL data and excludes uncommitted marks",

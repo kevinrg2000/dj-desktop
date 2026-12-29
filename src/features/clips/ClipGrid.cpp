@@ -12,15 +12,24 @@ const juce::Colour kDestination{0xff89e0c0};
 constexpr int kStepsPerBeat{4};
 } // namespace
 
-auto clipColour(int source) -> juce::Colour
+auto clipColour(int source, app::DeckColours colours) -> juce::Colour
 {
-    return source == 0 ? style::kDeckA : source == 1 ? style::kDeckB : kDestination;
+    return source == 0 || source == 1 ? style::deckColour(static_cast<audio::Deck>(source), colours)
+                                      : kDestination;
 }
 
-auto clipFill(int source, bool available) -> juce::Colour
+auto clipInk(int source, app::DeckColours colours) -> juce::Colour
+{
+    return source == 0 || source == 1 ? style::deckText(static_cast<audio::Deck>(source), colours)
+                                      : kDestination;
+}
+
+auto clipFill(int source, bool available, app::DeckColours colours) -> juce::Colour
 {
     if (!available)
         return style::kPanel;
+    if ((source == 0 && colours.a != 0) || (source == 1 && colours.b != 1))
+        return style::kWell.interpolatedWith(clipColour(source, colours), .16F);
     return source == 0   ? juce::Colour{0xff153b51}
            : source == 1 ? juce::Colour{0xff513323}
                          : style::kWell.interpolatedWith(kDestination, .2F);
@@ -121,16 +130,16 @@ void ClipTimeline::paintClip(juce::Graphics &g, const clips::Part &part, bool ch
     const auto lane = static_cast<std::size_t>(part.lane);
     const auto muted = project.muted[lane] || project.levels[lane] == 0 || part.gain == 0;
     const bool bright = bar && wave && !muted;
-    const auto ink = bright ? style::kWell
-                            : (wave ? clipColour(clip.source) : style::kScale)
+    const auto ink = bright ? style::textOnDeckColour(clipColour(clip.source, deckColours))
+                            : (wave ? clipInk(clip.source, deckColours) : style::kScale)
                                   .withMultipliedAlpha(muted ? .5F : 1.F);
     if (bar)
         bounds = bounds.reduced(1.F, 0.F);
-    g.setColour(
-        bright ? clipColour(clip.source)
-               : clipFill(clip.source, wave != nullptr).withMultipliedAlpha(muted ? .45F : 1.F));
+    g.setColour(bright ? clipColour(clip.source, deckColours)
+                       : clipFill(clip.source, wave != nullptr, deckColours)
+                             .withMultipliedAlpha(muted ? .45F : 1.F));
     g.fillRoundedRectangle(bounds, 3.F);
-    g.setColour(chosen ? style::kFocus : bright ? clipColour(clip.source) : ink);
+    g.setColour(chosen ? style::kFocus : bright ? clipColour(clip.source, deckColours) : ink);
     g.drawRoundedRectangle(bounds, 3.F, chosen ? 2.F : 1.F);
     if (!bright || bounds.getWidth() > 75)
     {

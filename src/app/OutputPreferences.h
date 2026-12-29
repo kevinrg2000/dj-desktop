@@ -22,6 +22,8 @@ class OutputPreferences final
     [[nodiscard]] auto saveWaveOptions(WaveOptions) const -> bool;
     [[nodiscard]] auto deckLayout() const -> DeckLayout;
     [[nodiscard]] auto saveDeckLayout(DeckLayout) const -> bool;
+    [[nodiscard]] auto deckColours() const -> DeckColours;
+    [[nodiscard]] auto saveDeckColours(DeckColours) const -> bool;
     [[nodiscard]] auto curve() const -> audio::CrossfaderCurve;
     [[nodiscard]] auto saveCurve(audio::CrossfaderCurve) const -> bool;
     [[nodiscard]] auto adaptiveEq() const -> bool;

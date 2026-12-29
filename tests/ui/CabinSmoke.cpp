@@ -71,7 +71,7 @@ void checkStalePause()
     app::Session session(std::move(backend));
     const SilentFile file(juce::File::getCurrentWorkingDirectory(), tr("Último bloque"), 48000, 16);
     ui::Cabin cabin(session);
-    auto &target = byOrder<juce::FileDragAndDropTarget>(cabin, 2);
+    auto &target = byOrder<juce::FileDragAndDropTarget>(cabin, 4);
     target.filesDropped({file.file.getFullPathName()}, 0, 0);
     const auto ready = waitFor(
         &hw, session, [](const auto &view) { return view.engine.decks[0].state == State::ready; },
@@ -80,7 +80,7 @@ void checkStalePause()
     session.play(Deck::a);
     renderSilentBlock(hw);
     const auto playing = session.poll();
-    auto &deck = byOrder<ui::DeckView>(cabin, 2);
+    auto &deck = byOrder<ui::DeckView>(cabin, 4);
     deck.show(playing.engine.decks[0], playing.tracks[0], true);
     auto *pause = dynamic_cast<juce::Button *>(control(deck, "pause"));
     check(pause && pause->isEnabled(), "pause shown during final block");
@@ -121,7 +121,7 @@ void checkStaleSeekAndSampleLoading()
     const SilentFile original(folder, "seek-original", 48000, 16);
     const SilentFile replacement(folder, "seek-replacement", 44100, 16);
     ui::Cabin cabin(session);
-    auto &deck = byOrder<ui::DeckView>(cabin, 2);
+    auto &deck = byOrder<ui::DeckView>(cabin, 4);
     auto &seek = byOrder<juce::Slider>(deck, 2);
     auto &load = byOrder<juce::Button>(deck, 1);
     auto &drop = static_cast<juce::FileDragAndDropTarget &>(deck);
@@ -222,8 +222,8 @@ void exercise(app::Session &session, const juce::File &folder,
     const SilentFile b(folder, tr("Prueba B · silencio"), 48000, 24);
     ui::Cabin dropTarget(session);
     dropTarget.setSize(1280, 800);
-    auto &left = byOrder<juce::FileDragAndDropTarget>(dropTarget, 2);
-    auto &right = byOrder<juce::FileDragAndDropTarget>(dropTarget, 4);
+    auto &left = byOrder<juce::FileDragAndDropTarget>(dropTarget, 4);
+    auto &right = byOrder<juce::FileDragAndDropTarget>(dropTarget, 6);
     const juce::StringArray first{a.file.getFullPathName()};
     const juce::StringArray second{b.file.getFullPathName()};
     check(!left.isInterestedInFileDrag({first[0], second[0]}), "reject multiple files per deck");
@@ -268,7 +268,7 @@ void exercise(app::Session &session, const juce::File &folder,
     check(cross->getValue() > 0.5, "keyboard adjusted mix");
     check(cross->keyPressed(juce::KeyPress(juce::KeyPress::leftKey)), "keyboard mix left");
     check(cross->getValue() == 0.5, "keyboard centered mix");
-    auto &playing = byOrder<juce::FileDragAndDropTarget>(cabin, 2);
+    auto &playing = byOrder<juce::FileDragAndDropTarget>(cabin, 4);
     check(!playing.isInterestedInFileDrag(second), "reject drop during playback");
     cross->setValue(0.25, juce::sendNotificationSync);
     waitFor(

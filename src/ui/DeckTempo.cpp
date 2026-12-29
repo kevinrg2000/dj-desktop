@@ -46,7 +46,7 @@ void showTempo(juce::Label &value, juce::Label &unit, const juce::String &bpm,
 
 void DeckView::configureTempo()
 {
-    style::describeLabel(tempo, style::font(24.0F, true), accent,
+    style::describeLabel(tempo, style::font(24.0F, true), style::kText,
                          juce::Justification::centredRight);
     tempo.setComponentID("tempo-value");
     tempo.setInterceptsMouseClicks(true, false);
@@ -66,7 +66,6 @@ void DeckView::configureTempo()
     tempoEditor.setColour(juce::TextEditor::backgroundColourId, style::kPanel);
     tempoEditor.setColour(juce::TextEditor::textColourId, style::kText);
     tempoEditor.setColour(juce::TextEditor::outlineColourId, style::kRail);
-    tempoEditor.setColour(juce::TextEditor::focusedOutlineColourId, accent);
     tempoEditor.setFont(style::numberFont(13.F));
     tempoEditor.setJustification(juce::Justification::centredRight);
     tempoEditor.setIndents(3, 0);
