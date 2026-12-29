@@ -3,8 +3,12 @@
 #include "domain/Sequence.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <numbers>
+#include <span>
 #include <stdexcept>
 #include <tuple>
+#include <vector>
 
 namespace dj::clips
 {
@@ -71,8 +75,121 @@ auto readTake(const Clip &clip, const Loader &load) -> std::unique_ptr<Track>
     return source;
 }
 
-void mix(Track &output, const Selection &selection, Part part, const Track &input, const Clip &clip)
+// Offline polyphase low-pass. A larger step needs a proportionally longer
+// kernel to retain the same transition band relative to output Nyquist.
+class TakeFilter
 {
+    static constexpr std::size_t kPhases = 64;
+    static constexpr double kLobes = 14.;
+    double preparedStep{};
+    std::size_t radius{};
+    std::vector<double> weights;
+
+    void makePhase(std::size_t phase, double cutoff)
+    {
+        const auto centre = static_cast<double>(radius - 1) + static_cast<double>(phase) / kPhases;
+        auto taps = std::span{weights}.subspan(phase * 2 * radius, 2 * radius);
+        double sum{};
+        for (std::size_t i = 0; i < taps.size(); ++i)
+        {
+            const double x = (static_cast<double>(i) - centre) * std::numbers::pi;
+            const double w = x / static_cast<double>(radius);
+            const double blackman = .42 + .50 * std::cos(w) + .08 * std::cos(2. * w);
+            taps[i] = blackman * (x == 0. ? cutoff : std::sin(x * cutoff) / x);
+            sum += taps[i];
+        }
+        for (auto &tap : taps)
+            tap /= sum;
+    }
+
+    // Odd reflection keeps both the boundary value and a linear ramp intact.
+    // Only samples inside the trim are visible, even when rendering one bar.
+    static auto sample(std::span<const float> data, std::ptrdiff_t index) -> double
+    {
+        const auto last = std::ssize(data) - 1;
+        if (index < 0)
+            return 2. * data.front() - data[static_cast<std::size_t>(-index)];
+        if (index > last)
+            return 2. * data.back() - data[static_cast<std::size_t>(last - (index - last))];
+        return data[static_cast<std::size_t>(index)];
+    }
+
+  public:
+    void prepare(double step, std::size_t frames)
+    {
+        const auto half = static_cast<std::size_t>(std::ceil(kLobes * step));
+        if (half >= frames)
+            throw std::runtime_error("Toma demasiado corta para el ajuste de velocidad.");
+        if (step == preparedStep)
+            return;
+        preparedStep = step;
+        radius = half;
+        weights.resize((kPhases + 1) * 2 * radius);
+        for (std::size_t phase = 0; phase <= kPhases; ++phase)
+            makePhase(phase, .96 / step);
+    }
+
+    struct Stereo
+    {
+        double left{}, right{};
+    };
+
+    auto read(std::span<const float> left, std::span<const float> right, double position) const
+        -> Stereo
+    {
+        const auto base = static_cast<std::ptrdiff_t>(position);
+        const auto start = base + 1 - static_cast<std::ptrdiff_t>(radius);
+        const double phase = (position - static_cast<double>(base)) * kPhases;
+        const auto row = static_cast<std::size_t>(phase);
+        const auto blend = phase - static_cast<double>(row);
+        const auto taps = 2 * radius;
+        const auto first = std::span{weights}.subspan(row * taps, taps);
+        const auto second = std::span{weights}.subspan((row + 1) * taps, taps);
+        Stereo value;
+        if (start >= 0 && static_cast<std::size_t>(start) + taps <= left.size())
+        {
+            const auto offset = static_cast<std::size_t>(start);
+            for (std::size_t i = 0; i < taps; ++i)
+            {
+                const double weight = first[i] + blend * (second[i] - first[i]);
+                value.left += weight * left[offset + i];
+                value.right += weight * right[offset + i];
+            }
+            return value;
+        }
+        for (std::size_t i = 0; i < taps; ++i)
+        {
+            const double weight = first[i] + blend * (second[i] - first[i]);
+            const auto index = start + static_cast<std::ptrdiff_t>(i);
+            value.left += weight * sample(left, index);
+            value.right += weight * sample(right, index);
+        }
+        return value;
+    }
+};
+
+struct TakeSource
+{
+    const Clip &clip;
+    const Track &samples;
+    TakeFilter filter{};
+};
+
+auto addSample(float current, double sample) -> float
+{
+    // A normalized FIR can overshoot even when every input is finite.
+    // Allow only double-precision rounding noise at the float boundary.
+    constexpr double kMax = std::numeric_limits<float>::max();
+    const double sum = current + sample;
+    if (!(std::abs(sum) <= kMax * (1. + 1.e-12)))
+        throw std::runtime_error("Nivel de mezcla no válido.");
+    return static_cast<float>(std::clamp(sum, -kMax, kMax));
+}
+
+void mix(Track &output, const Selection &selection, Part part, TakeSource &source)
+{
+    const auto &clip = source.clip;
+    const auto &input = source.samples;
     const auto origin = selection.frame(selection.begin);
     const auto start = selection.frame(part.start);
     const auto end =
@@ -87,7 +204,24 @@ void mix(Track &output, const Selection &selection, Part part, const Track &inpu
         clip.synced ? static_cast<double>(limit - offset) /
                           static_cast<double>(selection.frame(part.start + part.length) - start)
                     : input.sampleRateHz / output.sampleRateHz;
-    for (auto frame = std::max(origin, start); frame < end; ++frame)
+    const auto begin = std::max(origin, start);
+    if (clip.synced && step > 1.)
+    {
+        source.filter.prepare(step, limit - offset);
+        const auto left = std::span{input.left}.subspan(offset, limit - offset);
+        const auto right = std::span{input.right}.subspan(offset, limit - offset);
+        for (auto frame = begin; frame < end; ++frame)
+        {
+            const auto value =
+                source.filter.read(left, right, static_cast<double>(frame - start) * step);
+            auto &leftSample = output.left[frame - origin];
+            leftSample = addSample(leftSample, gain * value.left);
+            auto &rightSample = output.right[frame - origin];
+            rightSample = addSample(rightSample, gain * value.right);
+        }
+        return;
+    }
+    for (auto frame = begin; frame < end; ++frame)
     {
         // Clamp a one-frame rounding discrepancy at the trim boundary. A moved
         // part must never borrow a sample from the removed region.
@@ -107,9 +241,11 @@ void attenuate(Track &output)
 {
     float peak = 1.0F;
     for (std::size_t i = 0; i < output.left.size(); ++i)
+    {
+        if (!std::isfinite(output.left[i]) || !std::isfinite(output.right[i]))
+            throw std::runtime_error("Nivel de mezcla no válido.");
         peak = std::max({peak, std::abs(output.left[i]), std::abs(output.right[i])});
-    if (!std::isfinite(peak))
-        throw std::runtime_error("Nivel de mezcla no válido.");
+    }
     if (peak > 1.0F)
     {
         for (auto &sample : output.left)
@@ -140,9 +276,10 @@ try
     {
         const auto clip = runs[i].clip;
         const auto &take = project.clips[static_cast<std::size_t>(clip)];
-        const auto source = readTake(take, load);
+        const auto samples = readTake(take, load);
+        TakeSource source{take, *samples};
         while (i < runs.size() && runs[i].clip == clip)
-            mix(*output, selection, runs[i++], *source, take);
+            mix(*output, selection, runs[i++], source);
     }
     attenuate(*output);
     return output;

@@ -43,6 +43,8 @@ En Rejilla puedes fijar el pitch antes de grabar. No cambies de pista, posición
 
 El **Banco** conserva la duración grabada. Dos compases de un deck a 125 BPM duran 3,84 segundos. Al usarlos en un proyecto de 120 BPM, se ajustan a 4 segundos por cambio de velocidad, lo que también modifica el tono. El archivo original queda intacto. En rejillas variables se ajusta la duración total y se conservan las variaciones internas.
 
+Si aceleras una toma de **Rejilla**, Compases filtra las frecuencias demasiado altas para la salida antes de reducir el número de muestras. Esto evita que reaparezcan como sonidos más graves. Se aplica al preparar Play, el WAV y los envíos a decks y al Sampler. No hace falta volver a grabar la toma. Los archivos y pads exportados anteriormente se mantienen como estaban.
+
 ## Editar y enviar
 
 - Selecciona una toma en **Banco** y pulsa **Añadir en el cursor**, o arrástrala a un carril. También puedes hacer doble clic o pulsar Intro sobre la toma seleccionada.

@@ -2,9 +2,16 @@
 #include "domain/Sequence.h"
 #include "infrastructure/MixExport.h"
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
+#include <cstddef>
 #include <fstream>
+#include <limits>
+#include <numbers>
+#include <span>
+#include <utility>
 
 namespace dj::clips
 {
@@ -26,6 +33,49 @@ auto impulse(const Clip &c) -> std::unique_ptr<audio::Track>
     t->left.front() = .5F;
     t->right.front() = -.5F;
     return t;
+}
+
+auto syncedDraft(int sourceTempo, int projectTempo, int rate) -> Project
+{
+    auto p = draft(projectTempo, rate);
+    p.bars = 1;
+    p.clips.front().synced = true;
+    p.clips.front().frames = framesAt(kBar, rate, sourceTempo);
+    p.parts.front().length = 1;
+    return p;
+}
+
+constexpr auto kProbeAmplitude = .25;
+
+auto probe(std::size_t frame, double cyclesPerFrame) -> double
+{
+    return kProbeAmplitude *
+           std::sin(2. * std::numbers::pi * cyclesPerFrame * static_cast<double>(frame));
+}
+
+auto stereoProbe(const Clip &clip, std::size_t frames, double left, double right)
+    -> std::unique_ptr<audio::Track>
+{
+    auto pcm = impulse(clip);
+    for (std::size_t i = 0; i < frames; ++i)
+    {
+        pcm->left[i] = static_cast<float>(probe(i, left));
+        pcm->right[i] = static_cast<float>(probe(i, right));
+    }
+    return pcm;
+}
+
+auto rms(std::span<const float> samples, double expectedCycles = 0.) -> double
+{
+    constexpr std::size_t kEdgeFrames = 512;
+    REQUIRE(samples.size() > 2 * kEdgeFrames);
+    double power = 0.;
+    for (auto i = kEdgeFrames; i < samples.size() - kEdgeFrames; ++i)
+    {
+        const auto error = static_cast<double>(samples[i]) - probe(i, expectedCycles);
+        power += error * error;
+    }
+    return std::sqrt(power / static_cast<double>(samples.size() - 2 * kEdgeFrames));
 }
 } // namespace
 TEST_CASE("A linked sequence with an independent variation retains its exact clock")
@@ -147,5 +197,151 @@ TEST_CASE("Synced takes fit project bars without shifting a split or borrowing t
             take.synced = false;
             CHECK_FALSE(valid(p));
         }
+}
+
+TEST_CASE("Accelerated synced takes preserve in-band pitch and suppress aliases", "[clips]")
+{
+    constexpr double kReferenceRms = kProbeAmplitude / std::numbers::sqrt2;
+    constexpr std::array kTempoPairs{std::pair{10000, 15000}, std::pair{12000, 18000},
+                                     std::pair{6000, 20000}, std::pair{9000, 18000}};
+    for (const int rate : {44100, 48000})
+        for (const auto &[sourceTempo, projectTempo] : kTempoPairs)
+        {
+            const auto p = syncedDraft(sourceTempo, projectTempo, rate);
+            const auto frames = framesAt(1, rate, projectTempo);
+            const auto sourceFrames = clipFrame(p.clips.front(), 1, projectTempo);
+            const auto step = static_cast<double>(sourceFrames) / static_cast<double>(frames);
+            for (const double band : {.1, .5, .75})
+            {
+                const auto stopBand = band == .1 ? 1.2 : std::lerp(1.2, step, band);
+                CAPTURE(rate, sourceTempo, projectTempo, step, band, stopBand);
+                const auto mix =
+                    render(p, 1, 1,
+                           [&](const Clip &clip)
+                           {
+                               return stereoProbe(clip, sourceFrames, band / (2. * step),
+                                                  stopBand / (2. * step));
+                           });
+                REQUIRE(mix->left.size() >= frames);
+                REQUIRE(mix->right.size() >= frames);
+                const auto pass = std::span{mix->left}.first(frames);
+                const auto stop = std::span{mix->right}.first(frames);
+                CHECK(std::abs(20. * std::log10(rms(pass) / kReferenceRms)) <= .5);
+                CHECK(rms(stop) <= .01 * kReferenceRms);
+                // Compare against a zero-delay waveform allowing the measured passband ripple.
+                CHECK(rms(pass, band / 2.) <= .07 * kReferenceRms);
+            }
+        }
+}
+
+TEST_CASE("An accelerated crop isolates both channels from discarded frames", "[clips]")
+{
+    auto p = syncedDraft(9600, 12000, 44100);
+    p.parts.front() = {0, 3, 2, 5, 3};
+    const auto first = framesAt(2, 44100, p.bpm100);
+    const auto end = framesAt(5, 44100, p.bpm100);
+    const auto read = [&](const Clip &clip, float exterior)
+    {
+        auto pcm = impulse(clip);
+        const auto from = static_cast<std::ptrdiff_t>(clipFrame(clip, 5, p.bpm100));
+        const auto to = static_cast<std::ptrdiff_t>(clipFrame(clip, 8, p.bpm100));
+        std::ranges::fill(pcm->left, exterior);
+        std::ranges::fill(pcm->right, -exterior);
+        std::fill(pcm->left.begin() + from, pcm->left.begin() + to, .25F);
+        std::fill(pcm->right.begin() + from, pcm->right.begin() + to, -.5F);
+        return pcm;
+    };
+    const auto baseline = render(p, 1, 1, [&](const Clip &clip) { return read(clip, 0.F); });
+    const auto cropped = render(p, 1, 1, [&](const Clip &clip) { return read(clip, .875F); });
+    CHECK(cropped->sampleRateHz == 44100.);
+    REQUIRE(cropped->left.size() == framesAt(kBar, 44100, p.bpm100));
+    REQUIRE(cropped->right.size() == cropped->left.size());
+    CHECK(cropped->left == baseline->left);
+    CHECK(cropped->right == baseline->right);
+    double error = 0.;
+    for (std::size_t i = 0; i < cropped->left.size(); ++i)
+    {
+        const bool inCrop = i >= first && i < end;
+        const auto left = inCrop ? .25F : 0.F;
+        const auto right = inCrop ? -.5F : 0.F;
+        error = std::max({error, std::abs(static_cast<double>(cropped->left[i]) - left),
+                          std::abs(static_cast<double>(cropped->right[i]) - right)});
+    }
+    CHECK(error <= 1.e-6);
+}
+
+TEST_CASE("Synced takes at unity speed preserve exact samples and project duration", "[clips]")
+{
+    auto p = syncedDraft(12000, 12000, 48000);
+    p.parts.front().length = kBar;
+    const auto read = [](const Clip &clip)
+    {
+        auto pcm = impulse(clip);
+        pcm->right[1] = .75F;
+        pcm->left.back() = -.25F;
+        return pcm;
+    };
+    const auto expected = read(p.clips.front());
+    const auto mix = render(p, 1, 1, read);
+    REQUIRE(mix->left.size() == framesAt(kBar, 48000, p.bpm100));
+    CHECK(mix->left == expected->left);
+    CHECK(mix->right == expected->right);
+}
+
+TEST_CASE("Accelerated synced takes handle silence and extreme PCM safely", "[clips]")
+{
+    auto p = syncedDraft(6000, 20000, 48000);
+    const auto read = [](const Clip &clip, float value)
+    {
+        auto pcm = impulse(clip);
+        std::ranges::fill(pcm->left, value);
+        std::ranges::fill(pcm->right, -value);
+        return pcm;
+    };
+    const auto silence = render(p, 1, 1, [&](const Clip &clip) { return read(clip, 0.F); });
+    const auto zero = [](float sample) { return sample == 0.F; };
+    CHECK(std::ranges::all_of(silence->left, zero));
+    CHECK(std::ranges::all_of(silence->right, zero));
+
+    const auto fullScale = [&](const Clip &clip)
+    { return read(clip, std::numeric_limits<float>::max()); };
+    const auto mix = render(p, 1, 1, fullScale);
+    const auto frames = framesAt(1, 48000, p.bpm100);
+    REQUIRE(mix->left.size() >= frames);
+    REQUIRE(mix->right.size() >= frames);
+    CHECK(std::ranges::all_of(std::span{mix->left}.first(frames),
+                              [](float sample) { return sample >= .999999F && sample <= 1.F; }));
+    CHECK(std::ranges::all_of(std::span{mix->right}.first(frames),
+                              [](float sample) { return sample >= -1.F && sample <= -.999999F; }));
+
+    for (const float value :
+         {std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
+        CHECK_THROWS(render(p, 1, 1, [&](const Clip &clip) { return read(clip, value); }));
+    p.parts.push_back({0, 2, 0, 0, 1});
+    CHECK_THROWS(render(p, 1, 1, fullScale));
+}
+
+TEST_CASE("Opposite overflowing takes cannot cancel into an invalid sample", "[clips]")
+{
+    auto p = syncedDraft(10000, 15000, 44100);
+    auto other = p.clips.front();
+    other.id = "b";
+    other.source = 1;
+    p.clips.push_back(other);
+    p.parts = {{0, 0, 0, 0, 16}, {1, 1, 0, 0, 16}};
+    REQUIRE(valid(p));
+    const auto load = [](const Clip &clip)
+    {
+        auto pcm = impulse(clip);
+        const float peak =
+            clip.source ? -std::numeric_limits<float>::max() : std::numeric_limits<float>::max();
+        for (std::size_t i = 0; i < clip.frames; ++i)
+        {
+            pcm->left[i] = i < clip.frames / 2 ? -peak : peak;
+            pcm->right[i] = -.5F * pcm->left[i];
+        }
+        return pcm;
+    };
+    CHECK_THROWS_AS(render(p, 1, 1, load), std::runtime_error);
 }
 } // namespace dj::clips
