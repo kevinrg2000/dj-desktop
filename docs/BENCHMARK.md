@@ -22,7 +22,7 @@ El [estado de las 21 tareas](ESTADO_TRANSICIONES.md) incluye las mejoras de prep
 | Cola e historial | [A continuación](BIBLIOTECA.md#la-cola-a-continuación) y [registro opcional tras diez segundos en máster](BIBLIOTECA.md#historial-de-sesión) | Verificar con dos salidas físicas |
 | Automix | Pendiente | Transición manualmente interrumpible y sin arranque involuntario |
 | Listas inteligentes | [Reglas persistentes](BIBLIOTECA.md#listas-inteligentes) por BPM, tono, género, favoritas y disponibilidad | [Recuentos con 50.000 pistas](#recuento-de-listas-inteligentes). Probar sesiones reales con almacenamiento externo |
-| Stems | Pendiente | Evaluar calidad, coste y licencia sin descargar modelos |
+| Stems | [Comparativa y ensayo de cuatro carriles](EVALUACION_STEMS.md). La separación de fuentes está pendiente | Confirmar pesos, licencias y operación local antes de evaluar calidad |
 | Copias y traslado | Copia previa a la actualización, [catálogo](BIBLIOTECA.md#copiar-la-biblioteca-o-recuperar-una-copia) y [ajustes y marcas](BIBLIOTECA.md#copiar-ajustes-y-marcas) en carpetas nuevas | Proyectos de Compases y muestras con autorización expresa |
 | Audio y preescucha | Rutas de máster y PFL separadas, memoria del dispositivo y par | Verificar con salidas físicas y desconexión |
 | Cabina y Numark | MIDI inyectado y pruebas del estado de la cabina | Validación física de cada control al final |
@@ -33,6 +33,8 @@ El [estado de las 21 tareas](ESTADO_TRANSICIONES.md) incluye las mejoras de prep
 El [renderizador de Compases](../src/audio/engine/ArrangementRender.cpp) filtra una toma de Rejilla antes de reducir su número de muestras. El mismo recorte, a la misma tasa y sin cambios de normalización, debe coincidir al dividirlo o exportar un rango. Se conserva el cambio de altura que acompaña a la velocidad. La [propuesta para conservar el tono](design/seguir-tempo.md) describe una opción independiente.
 
 En la prueba digital a 48 kHz y 60→200 BPM, una señal técnica de 8.640 Hz reaparecía a 19.200 Hz. El nivel relativo en el interior de la toma pasó de −0,81 a −85,08 dB. Contando también los extremos del recorte quedó en −52,14 dB. Las [regresiones](../tests/domain/SequenceTests.cpp) cubren los canales, duración, ganancia, muestras extremas y recortes. Es una medición digital, con datos de prueba en memoria. El coste adicional se paga al preparar el montaje fuera del callback.
+
+Al **ralentizar** una toma de 150 a 100 BPM a 48 kHz, la componente técnica que pasa de 18 a 12 kHz perdía 3,77 dB. El filtro de interpolación dejó la diferencia por debajo de 0,001 dB en esta prueba. Se midieron otras 35 combinaciones de tempo, frecuencia y tasa de salida. Se repite el valor de la última muestra cuando el cursor cae entre ella y el final del recorte. La normalización de picos actúa sobre el intervalo exportado entero.
 
 ## Sync tras mover el tempo
 

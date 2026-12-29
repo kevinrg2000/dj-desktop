@@ -12,3 +12,11 @@ Si para reproducir una toma en el tiempo del proyecto se consumen más de una mu
 ## Sync puntual
 
 Medir sobre silencio la relación entre los cursores después de igualar dos tempos estables y tras modificar la referencia. Comparar ambas direcciones, relaciones 1:1 y 2:1, y bloques de 128, 256 y 512 con salidas de 44,1 y 48 kHz. El Sync actual conserva el ajuste puntual. No perseguir la fase mediante saltos periódicos. El seguimiento voluntario y conservar tono son funciones separadas del filtrado.
+
+## Segundo corte, tomas más lentas
+
+Una toma grabada a mayor tempo que el proyecto necesitaba interpolación ascendente. La interpolación lineal reducía los agudos y añadía imágenes. Extender el filtro de Compases al caso de menos de una muestra de origen por muestra de salida. Mantener la duración musical, el cambio de altura proporcional, la salida estéreo y la misma fase de lectura. Reproducir una muestra en su posición exacta sin modificarla cuando no se necesite reducir la banda.
+
+- Medir con 44,1 y 48 kHz, incluidas tasas mixtas, en 125→120, 150→100, 180→90 y 200→60 BPM. Probar 0,1, 0,5 y 0,75 de la frecuencia de Nyquist de origen. Objetivos de ±0,5 dB en la fundamental y un residuo interior de −40 dB o menos frente a la señal ideal. Medir aparte los extremos, sin desplazar ni cruzar recortes.
+- Mantener iguales las tomas manuales y las que usan una muestra por frame. Tratar como caso límite los recortes más cortos que el radio del filtro. Revisar silencio, fallos, pico, rendimientos, preescucha, exportación y envío. El nivel puede variar entre rangos si el pico global requiere otra normalización.
+- No editar la interfaz ni aplicar cambios persistentes a una toma. Repetir la auditoría y las pruebas del primer corte sobre el nuevo manifiesto.

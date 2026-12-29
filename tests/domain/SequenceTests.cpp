@@ -344,4 +344,162 @@ TEST_CASE("Opposite overflowing takes cannot cancel into an invalid sample", "[c
     };
     CHECK_THROWS_AS(render(p, 1, 1, load), std::runtime_error);
 }
+
+TEST_CASE("Slower synced takes preserve source-band detail without imaging or delay", "[clips]")
+{
+    constexpr double kReferenceRms = kProbeAmplitude / std::numbers::sqrt2;
+    constexpr std::array kTempoPairs{std::pair{12500, 12000}, std::pair{15000, 10000},
+                                     std::pair{18000, 9000}, std::pair{20000, 6000}};
+    constexpr std::array kRatePairs{std::pair{44100, 44100}, std::pair{48000, 48000},
+                                    std::pair{44100, 48000}};
+    for (const auto &[sourceTempo, projectTempo] : kTempoPairs)
+        for (const auto &[sourceRate, outputRate] : kRatePairs)
+        {
+            auto p = syncedDraft(sourceTempo, projectTempo, sourceRate);
+            if (sourceRate != outputRate)
+            {
+                // An independent, silent lane makes the project negotiate the higher rate.
+                p.clips.push_back(
+                    {"b", "B", 1, 1, outputRate, framesAt(kBar, outputRate, projectTempo)});
+                p.parts.push_back({1, 2, 0, 0, 1});
+            }
+            const auto frames = framesAt(1, outputRate, projectTempo);
+            const auto sourceFrames = clipFrame(p.clips.front(), 1, projectTempo);
+            const auto step = static_cast<double>(sourceFrames) / static_cast<double>(frames);
+            REQUIRE(step < 1.);
+            for (const double band : {.1, .5, .75})
+            {
+                CAPTURE(sourceTempo, projectTempo, sourceRate, outputRate, step, band);
+                const auto read = [&](const Clip &clip)
+                {
+                    if (clip.source == 0)
+                        return stereoProbe(clip, sourceFrames, band / 2., .75 / 2.);
+                    auto silence = impulse(clip);
+                    silence->left.front() = silence->right.front() = 0.F;
+                    return silence;
+                };
+                const auto mix = render(p, 1, 1, read);
+                CHECK(mix->sampleRateHz == outputRate);
+                REQUIRE(mix->left.size() == framesAt(kBar, outputRate, projectTempo));
+                REQUIRE(mix->right.size() == mix->left.size());
+                const auto left = std::span{mix->left}.first(frames);
+                const auto right = std::span{mix->right}.first(frames);
+                CHECK(std::abs(20. * std::log10(rms(left) / kReferenceRms)) <= .5);
+                CHECK(rms(left, band * step / 2.) <= .01 * kReferenceRms);
+                CHECK(rms(right, .75 * step / 2.) <= .01 * kReferenceRms);
+            }
+        }
+}
+
+TEST_CASE("Synced crops shorter than the filter retain bounded linear interpolation", "[clips]")
+{
+    auto p = syncedDraft(20000, 6000, 48000);
+    p.parts.front() = {0, 3, 2, 5, 1};
+    const auto first = framesAt(2, 48000, p.bpm100);
+    const auto end = framesAt(3, 48000, p.bpm100);
+    for (std::size_t samples = 1; samples <= 14; ++samples)
+    {
+        CAPTURE(samples);
+        p.clips.front().frames = samples * kBar;
+        const auto read = [&](const Clip &clip)
+        {
+            auto pcm = impulse(clip);
+            std::ranges::fill(pcm->left, .875F);
+            std::ranges::fill(pcm->right, -.875F);
+            const auto offset = clipFrame(clip, 5, p.bpm100);
+            for (std::size_t i = 0; i < samples; ++i)
+            {
+                pcm->left[offset + i] = -.25F + .03125F * static_cast<float>(i);
+                pcm->right[offset + i] = .5F - .015625F * static_cast<float>(i);
+            }
+            return pcm;
+        };
+        const auto mix = render(p, 1, 1, read);
+        REQUIRE(mix->left.size() == framesAt(kBar, 48000, p.bpm100));
+        REQUIRE(mix->right.size() == mix->left.size());
+        bool matches = true;
+        for (std::size_t i = 0; i < mix->left.size(); ++i)
+        {
+            const bool inside = i >= first && i < end;
+            const auto position =
+                inside ? std::min(static_cast<double>(i - first) * static_cast<double>(samples) /
+                                      static_cast<double>(end - first),
+                                  static_cast<double>(samples - 1))
+                       : 0.;
+            const auto left = inside ? -.25 + .03125 * position : 0.;
+            const auto right = inside ? .5 - .015625 * position : 0.;
+            matches &=
+                std::abs(mix->left[i] - left) <= 1.e-6 && std::abs(mix->right[i] - right) <= 1.e-6;
+        }
+        CHECK(matches);
+    }
+}
+
+TEST_CASE("Slower synced takes keep exact source samples at integer positions", "[clips]")
+{
+    constexpr int kRate = 48000;
+    const auto p = syncedDraft(18000, 9000, kRate);
+    const auto sourceFrames = clipFrame(p.clips.front(), 1, p.bpm100);
+    const auto frames = framesAt(1, kRate, p.bpm100);
+    REQUIRE(frames == 2 * sourceFrames);
+    const auto read = [](const Clip &clip)
+    {
+        auto pcm = impulse(clip);
+        for (std::size_t i = 0; i < clip.frames; ++i)
+        {
+            pcm->left[i] = static_cast<float>(i % 13) / 29.F;
+            pcm->right[i] = -static_cast<float>(i % 17) / 41.F;
+        }
+        return pcm;
+    };
+    const auto source = read(p.clips.front());
+    const auto mix = render(p, 1, 1, read);
+    REQUIRE(mix->left.size() >= frames);
+    REQUIRE(mix->right.size() >= frames);
+    bool unchanged = true;
+    for (std::size_t i = 0; i < sourceFrames; ++i)
+        unchanged &= mix->left[2 * i] == source->left[i] && mix->right[2 * i] == source->right[i];
+    CHECK(unchanged);
+    CHECK(mix->left[frames - 1] == source->left[sourceFrames - 1]);
+    CHECK(mix->right[frames - 1] == source->right[sourceFrames - 1]);
+}
+
+TEST_CASE("Mixed-rate slow takes keep coincident frames exact", "[clips]")
+{
+    auto p = syncedDraft(15000, 10000, 44100);
+    p.clips.push_back({"b", "B", 1, 1, 48000, framesAt(kBar, 48000, 10000)});
+    p.parts.push_back({1, 2, 0, 0, 1});
+    const auto read = [](const Clip &clip)
+    {
+        auto pcm = impulse(clip);
+        pcm->left.front() = pcm->right.front() = 0.F;
+        if (clip.rate == 44100)
+            for (std::size_t i = 1; i < clip.frames; ++i)
+                pcm->left[i] = i % 2 ? .125F : 0.F;
+        return pcm;
+    };
+    const auto result = render(p, 1, 1, read);
+    const auto source = read(p.clips.front());
+    // Each group of 49 input frames maps exactly to 80 output frames.
+    for (std::size_t n = 0; n < 90; ++n)
+        CHECK(result->left.at(80 * n) == source->left.at(49 * n));
+}
+
+TEST_CASE("Coincident samples stay exact in a ten-frame synced crop", "[clips]")
+{
+    auto p = syncedDraft(20000, 6000, 48000);
+    p.clips.front().frames = 10 * kBar;
+    const auto mix = render(p, 1, 1,
+                            [](const Clip &clip)
+                            {
+                                auto pcm = impulse(clip);
+                                pcm->left[8] = .5F;
+                                pcm->right[8] = -.5F;
+                                return pcm;
+                            });
+    CHECK(mix->left.at(8400) == 0.F);
+    CHECK(mix->right.at(8400) == 0.F);
+    CHECK(mix->left.at(9600) == .5F);
+    CHECK(mix->right.at(9600) == -.5F);
+}
 } // namespace dj::clips

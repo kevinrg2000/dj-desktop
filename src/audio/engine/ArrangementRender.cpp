@@ -77,10 +77,11 @@ auto readTake(const Clip &clip, const Loader &load) -> std::unique_ptr<Track>
 
 // Offline polyphase low-pass. A larger step needs a proportionally longer
 // kernel to retain the same transition band relative to output Nyquist.
+constexpr std::size_t kLobes = 14;
 class TakeFilter
 {
     static constexpr std::size_t kPhases = 64;
-    static constexpr double kLobes = 14.;
+
     double preparedStep{};
     std::size_t radius{};
     std::vector<double> weights;
@@ -117,7 +118,8 @@ class TakeFilter
   public:
     void prepare(double step, std::size_t frames)
     {
-        const auto half = static_cast<std::size_t>(std::ceil(kLobes * step));
+        const auto half =
+            static_cast<std::size_t>(std::ceil(static_cast<double>(kLobes) * std::max(1., step)));
         if (half >= frames)
             throw std::runtime_error("Toma demasiado corta para el ajuste de velocidad.");
         if (step == preparedStep)
@@ -126,7 +128,7 @@ class TakeFilter
         radius = half;
         weights.resize((kPhases + 1) * 2 * radius);
         for (std::size_t phase = 0; phase <= kPhases; ++phase)
-            makePhase(phase, .96 / step);
+            makePhase(phase, step < 1. ? 1. : .96 / step);
     }
 
     struct Stereo
@@ -137,9 +139,15 @@ class TakeFilter
     auto read(std::span<const float> left, std::span<const float> right, double position) const
         -> Stereo
     {
+        // A stretched part can end between its final sample and the end
+        // of the last frame. Hold that value instead of extrapolating it.
+        if (position >= static_cast<double>(left.size() - 1))
+            return {left.back(), right.back()};
         const auto base = static_cast<std::ptrdiff_t>(position);
         const auto start = base + 1 - static_cast<std::ptrdiff_t>(radius);
         const double phase = (position - static_cast<double>(base)) * kPhases;
+        if (preparedStep < 1. && phase == 0.)
+            return {left[static_cast<std::size_t>(base)], right[static_cast<std::size_t>(base)]};
         const auto row = static_cast<std::size_t>(phase);
         const auto blend = phase - static_cast<double>(row);
         const auto taps = 2 * radius;
@@ -192,28 +200,33 @@ void mix(Track &output, const Selection &selection, Part part, TakeSource &sourc
     const auto &input = source.samples;
     const auto origin = selection.frame(selection.begin);
     const auto start = selection.frame(part.start);
-    const auto end =
-        std::min(selection.frame(part.start + part.length), origin + output.left.size());
+    const auto partEnd = selection.frame(part.start + part.length);
+    const auto end = std::min(partEnd, origin + output.left.size());
     const std::size_t offset = clipFrame(clip, part.offset, selection.bpm100);
     const std::size_t limit = clipFrame(clip, part.offset + part.length, selection.bpm100);
     // The recorded final tick may differ by a frame when captured far from beat one.
     const auto last =
         (!clip.synced && input.left.size() <= limit + 1 ? input.left.size() : limit) - 1;
     const float gain = static_cast<float>(part.gain) / 10000.F;
-    const auto step =
-        clip.synced ? static_cast<double>(limit - offset) /
-                          static_cast<double>(selection.frame(part.start + part.length) - start)
-                    : input.sampleRateHz / output.sampleRateHz;
+    const auto extent = static_cast<double>(partEnd - start);
+    const auto step = clip.synced ? static_cast<double>(limit - offset) / extent
+                                  : input.sampleRateHz / output.sampleRateHz;
+    // Multiply bounded frame counts first so coincident samples stay exact.
+    const auto positionAt = [&](std::size_t frame)
+    {
+        return clip.synced ? static_cast<double>((frame - start) * (limit - offset)) / extent
+                           : static_cast<double>(frame - start) * step;
+    };
     const auto begin = std::max(origin, start);
-    if (clip.synced && step > 1.)
+    // Sub-tick synthetic crops can contain too few samples for reflection.
+    if (clip.synced && step != 1. && limit - offset > kLobes)
     {
         source.filter.prepare(step, limit - offset);
         const auto left = std::span{input.left}.subspan(offset, limit - offset);
         const auto right = std::span{input.right}.subspan(offset, limit - offset);
         for (auto frame = begin; frame < end; ++frame)
         {
-            const auto value =
-                source.filter.read(left, right, static_cast<double>(frame - start) * step);
+            const auto value = source.filter.read(left, right, positionAt(frame));
             auto &leftSample = output.left[frame - origin];
             leftSample = addSample(leftSample, gain * value.left);
             auto &rightSample = output.right[frame - origin];
@@ -225,7 +238,7 @@ void mix(Track &output, const Selection &selection, Part part, TakeSource &sourc
     {
         // Clamp a one-frame rounding discrepancy at the trim boundary. A moved
         // part must never borrow a sample from the removed region.
-        const auto position = static_cast<double>(frame - start) * step;
+        const auto position = positionAt(frame);
         const auto whole = static_cast<std::size_t>(position);
         const auto first = std::min(offset + whole, last);
         const auto second = std::min(first + 1, last);
