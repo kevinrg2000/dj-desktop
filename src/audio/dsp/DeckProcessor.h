@@ -50,13 +50,16 @@ class DeckProcessor
     ChannelEq eq;
     Ramp gain{1};
     Ramp wet{0}, phaseStep{0}, send{1}, tapMix{1}, echoArrival{0};
+    Ramp echoBlend{0};
+    std::size_t sendAge{};
     float tap{1}, nextTap{1}, targetTap{1};
     int tailFrames{};
     Effect active{Effect::echo}, requested{Effect::echo};
     float requestedWet{}, phase{};
     // Echo, flanger and room use the same preallocated storage, one effect at a time.
     RoomReverb room;
-    float damping{};
+    float damping{}, bassCut{};
+    Stereo feedbackBass{};
     Stereo sweepState{};
     std::array<Stereo, 4> stages{};
 };

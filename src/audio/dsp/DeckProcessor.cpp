@@ -1,4 +1,5 @@
 #include "DeckProcessor.h"
+#include "EffectReturn.h"
 
 #include <numbers>
 
@@ -58,6 +59,7 @@ void DeckProcessor::prepare(double rate)
     sampleRate = static_cast<float>(rate);
     room.prepare(sampleRate);
     damping = 1.F - std::exp(-2.F * std::numbers::pi_v<float> * 4800.F / sampleRate);
+    bassCut = 1.F - std::exp(-2.F * std::numbers::pi_v<float> * 125.F / sampleRate);
     eq.prepare(rate);
     fade = rampFrames(rate);
     reset();
@@ -68,6 +70,9 @@ void DeckProcessor::resetEffect() noexcept
     // Logical invalidation avoids clearing up to 16 s of delay memory in render.
     filled = cursor = 0;
     room.reset();
+    sendAge = 0;
+    feedbackBass = {};
+    echoBlend = Ramp{0};
     sweepState = {};
     stages = {};
     phase = 0;
@@ -101,7 +106,11 @@ void DeckProcessor::set(const Parameters &p, bool immediate) noexcept
 
     tailFrames = 0;
     if (requestedWet > 0 && active == requested)
+    {
+        if (send.target == 0)
+            sendAge = 0;
         send.set(1, length);
+    }
     targetTap = p.echoFrames;
     if (immediate || wet.current == 0)
     {
@@ -154,7 +163,7 @@ auto DeckProcessor::modulatedDelay(Stereo input, float frames) noexcept -> Stere
 auto DeckProcessor::echo(Stereo input) noexcept -> Stereo
 {
     // A fractional tap first contributes when its earlier neighbour is available.
-    const auto ready = [this](float frames) { return filled >= static_cast<std::size_t>(frames); };
+    const auto ready = [this](float frames) { return sendAge >= static_cast<std::size_t>(frames); };
     if (tapMix.remaining == 0 && targetTap != nextTap)
     {
         // Never crossfade a live tap into uninitialised delay memory.
@@ -169,13 +178,22 @@ auto DeckProcessor::echo(Stereo input) noexcept -> Stereo
             tapMix.set(1, fade * 2);
         }
     }
-    if (ready(nextTap))
+    // Retained repetitions can already be audible while the new send is still filling.
+    if (filled >= static_cast<std::size_t>(nextTap))
         echoArrival.set(1, fade);
+    if (send.target > 0)
+    {
+        if (ready(nextTap))
+            echoBlend.set(1, fade);
+        sendAge = std::min(history.size(), sendAge + 1);
+    }
     auto delayed = delay(nextTap);
     if (tapMix.remaining > 0)
         delayed = blend(delay(tap), delayed, tapMix.next());
+    delayed = scaled(delayed, echoArrival.next());
     const auto feedback = lowPass(sweepState, delayed, damping);
-    push(sum(input, scaled(feedback, .38F)));
+    const auto bass = lowPass(feedbackBass, feedback, bassCut);
+    push(addReturn(input, scaled(difference(feedback, scaled(bass, .75F)), .32F)));
     return delayed;
 }
 
@@ -190,9 +208,10 @@ void DeckProcessor::releaseEffect() noexcept
         return;
     // Seal the input. Repeated control snapshots must not extend the return.
     send.set(0, fade);
+    echoBlend.set(0, fade);
     wet.set(std::min(wet.current, .45F), fade);
-    const auto limit =
-        active == Effect::echo ? std::min(6 * nextTap, 4 * sampleRate) : 1.5F * sampleRate;
+    const auto limit = active == Effect::echo ? std::clamp(4 * sampleRate, nextTap, 6 * nextTap)
+                                              : 1.5F * sampleRate;
     tailFrames = static_cast<int>(limit) + fade;
 }
 
@@ -203,14 +222,10 @@ auto DeckProcessor::mixTimeEffect(Stereo input, float amount) noexcept -> Stereo
     if (active == Effect::reverb)
         return room.mix(input, response, amount, excitation);
 
-    // Bridge a cold delay with the live input, outside the feedback loop.
-    // A released send already passes the live input and keeps its decaying return.
-    const auto arrival = echoArrival.next();
     const auto square = amount * amount;
-    const auto dry = 1 - square * square * excitation * arrival;
+    const auto dry = 1 - square * square * echoBlend.next();
     const auto level = amount * (.4F + .6F * amount);
-    const auto audible = 1.F - excitation * (1.F - arrival);
-    return sum(scaled(input, dry), scaled(response, level * audible));
+    return addReturn(scaled(input, dry), scaled(response, level));
 }
 
 auto DeckProcessor::phaser(Stereo input, float sweep) noexcept -> Stereo

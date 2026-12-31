@@ -198,6 +198,8 @@ TEST_CASE("Reverb protects the direct attack and increases the return progressiv
             CHECK(std::abs(response.front().left - direct) < 1.e-6F);
             CHECK(response.front().right == response.front().left);
             const auto tail = energy(std::span(response).subspan(1));
+            if (amount == .4F)
+                CHECK(tail * rate / 48000. > .010);
             CHECK(tail > previous);
             previous = tail;
         }
@@ -281,6 +283,40 @@ TEST_CASE("Reverb retains stereo level under repeated activation and full-scale 
     }
 }
 
+TEST_CASE("A unilateral peak does not abruptly duck the opposite Reverb return", "[reverb]")
+{
+    constexpr int rate = 48000;
+    DeckProcessor reference, processor;
+    for (auto *deck : {&reference, &processor})
+    {
+        deck->prepare(rate);
+        configure(*deck, rate, .4F);
+    }
+    std::uint32_t seed = 119;
+    const auto noise = [&]
+    {
+        seed = 1664525U * seed + 1013904223U;
+        return static_cast<float>(seed >> 8U) / 8388608.F - 1.F;
+    };
+    Stereo sample{};
+    float maximumStep{};
+    for (int n = 0; n < 32; ++n)
+    {
+        for (int i = 0; i < rate / 20; ++i)
+        {
+            sample.left = .82F * sample.left + .18F * noise();
+            sample.right = .82F * sample.right + .18F * noise();
+            const auto expected = reference.process(sample);
+            const auto output =
+                processor.process(i == rate / 20 - 1 ? Stereo{1.F, sample.right} : sample);
+            maximumStep = std::max(maximumStep, std::abs(output.right - expected.right));
+        }
+        processor.reset();
+        reference.reset();
+    }
+    CHECK(maximumStep == 0.F);
+}
+
 TEST_CASE("Reverb discards its live tail on reset, FX change and bypass", "[reverb]")
 {
     for (int rate : {44100, 48000})
@@ -316,6 +352,76 @@ TEST_CASE("Reverb discards its live tail on reset, FX change and bypass", "[reve
         configure(processor, rate, 1.F);
         CHECK(staysSilent(processor, rate));
     }
+}
+
+TEST_CASE("Echo reopens over its old tail without playing the gap in the send", "[time-fx][echo]")
+{
+    for (const int rate : {44100, 48000, 88200})
+    {
+        CAPTURE(rate);
+        DeckProcessor processor;
+        processor.prepare(rate);
+        configure(processor, rate, 1.F, Effect::echo, false);
+        const auto off = detail::prepareParameters({.effect = Effect::echo}, rate);
+        float previous = .25F, minimum = previous, step{};
+        for (int frame = 0; frame < 2 * rate; ++frame)
+        {
+            if (frame == rate / 10)
+                processor.set(off);
+            if (frame == 7 * rate / 10)
+                configure(processor, rate, 1.F, Effect::echo, false);
+            const auto sample = processor.process({.25F, -.25F});
+            minimum = std::min({minimum, sample.left, -sample.right});
+            step = std::max(step, std::abs(sample.left - previous));
+            previous = sample.left;
+        }
+        CHECK(minimum > .22F);
+        CHECK(step < .005F);
+    }
+}
+
+TEST_CASE("Echo limits the stereo return without ducking the live side", "[time-fx][echo]")
+{
+    for (float amount : {.4F, .7F, 1.F})
+    {
+        CAPTURE(amount);
+        DeckProcessor processor;
+        processor.prepare(48000);
+        configure(processor, 48000, amount, Effect::echo);
+        DeckProcessor reference;
+        reference.prepare(48000);
+        configure(reference, 48000, amount, Effect::echo);
+        float peak{};
+        bool independent = true;
+        for (int i = 0; i < 120000; ++i)
+        {
+            const auto sample = processor.process({i == 108000 ? 1.F : .65F, .5F});
+            const auto steady = reference.process({.65F, .5F});
+            independent &= sample.right == steady.right;
+            peak = std::max({peak, std::abs(sample.left), std::abs(sample.right)});
+        }
+        CHECK(peak <= 1.F);
+        CHECK(peak >= .65F);
+        CHECK(independent);
+        processor.reset();
+        CHECK(processor.process({.5F, -.5F}).left == .5F);
+    }
+}
+
+TEST_CASE("Releasing an eight-beat Echo at 96 BPM retains the first return", "[time-fx][echo]")
+{
+    DeckProcessor processor;
+    constexpr int rate = 48000;
+    processor.prepare(rate);
+    processor.set(detail::prepareParameters({.wet = .4F, .beats = 8, .bpm = 96, .fx = true}, rate));
+    REQUIRE(staysSilent(processor, rate / 10));
+    processor.process({.5F, -.25F});
+    processor.set(detail::prepareParameters({.effect = Effect::echo}, rate));
+    CHECK(staysSilent(processor, 5 * rate - 1));
+    const auto delayed = processor.process({});
+    CHECK(delayed.left > .12F);
+    CHECK(delayed.right == -.5F * delayed.left);
+    CHECK(staysSilent(processor, 6 * rate));
 }
 
 TEST_CASE("Time effects keep the attack at the default mix and decay after release", "[time-fx]")

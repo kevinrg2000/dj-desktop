@@ -71,14 +71,26 @@ auto phaseReferences(const std::array<DeckControls, 2> &decks, std::size_t follo
     }
     return grid;
 }
+auto pitchAdjustment(const DeckControls &deck) -> double
+{
+    const auto index = static_cast<std::size_t>(deck.range);
+    if (index >= LiveControls::kRanges.size() || !std::isfinite(deck.pitch))
+        return 0.;
+    return (deck.pitch * 2 - 1) * LiveControls::kRanges[index];
+}
+
 auto speedAdjustment(const DeckControls &deck) -> double
 {
-    const auto extent = LiveControls::kRanges[static_cast<std::size_t>(deck.range)];
-    return std::clamp((deck.pitch * 2 - 1) * extent + static_cast<double>(deck.bend) +
+    return std::clamp(pitchAdjustment(deck) + static_cast<double>(deck.bend) +
                           static_cast<double>(deck.jogBend),
                       -.6, .6);
 }
 } // namespace
+
+auto DeckControls::nominalSpeed() const -> double
+{
+    return 1. + std::clamp(pitchAdjustment(*this), -.6, .6);
+}
 
 auto DeckControls::speed() const -> float { return static_cast<float>(1 + speedAdjustment(*this)); }
 auto DeckControls::effectiveTempo() const -> double
@@ -290,8 +302,8 @@ void LiveControls::updatePhase(const audio::Snapshot &snapshot)
         const auto grid = phaseReferences(decks, i, snapshot, d.syncRatio);
         if (!grid)
             continue;
-        const auto error =
-            audio::phaseErrorSeconds(*grid, static_cast<Deck>(i), snapshot, d.speed());
+        const auto error = audio::phaseErrorSeconds(*grid, static_cast<Deck>(i), snapshot,
+                                                    d.speed(), decks[1U - i].speed());
         d.phaseSynced = error && std::abs(*error) <= .010;
     }
 }

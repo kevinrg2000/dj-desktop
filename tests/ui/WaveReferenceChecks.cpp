@@ -195,6 +195,78 @@ void fourBeatDeckLoops()
     }
 }
 
+void playbackWaveScale()
+{
+    dj::fixture::Desk desk;
+    using dj::audio::Deck;
+    desk.load(Deck::a, 96.0);
+    desk.load(Deck::b, 87.99);
+    auto &b = desk.live.decks[1];
+    check(desk.live.setTargetBpm(Deck::b, b.generation, 9600), "match playback tempos");
+    const juce::Rectangle<float> area{0.F, 0.F, 1280.F, 60.F};
+    const auto gap = [&](std::size_t index, double sourceBpm)
+    {
+        const auto &controls = desk.live.decks[index];
+        const auto span = 8. * speedForTrack(&controls, controls.generation);
+        const Window view{4. - span / 2., span};
+        check(at(area, view, 4.) == area.getCentreX(), "playhead remains centred");
+        return at(area, view, 4. + 60. / sourceBpm) - at(area, view, 4.);
+    };
+    check(std::abs(gap(0, 96.0) - gap(1, 87.99)) <= .001F,
+          "equal playback BPM puts successive pulses the same distance apart");
+
+    b.range = 1;
+    b.pitch = .5 + .092 / (2. * dj::app::LiveControls::kRanges[1]);
+    b.bend = .04F;
+    b.jogBend = -.10F;
+    check(std::abs(8. * speedForTrack(&b, b.generation) - 8.736) < 1.e-9,
+          "eight playback seconds at +9.20% span 8.736 source seconds even with bend and jog");
+    check(speedForTrack(&b, b.generation + 1) == 1. && speedForTrack(&b, 0) == 1. &&
+              speedForTrack(nullptr, b.generation) == 1.,
+          "the scale ignores controls without the current load generation");
+
+    auto track = desk.session.poll().tracks[1];
+    WaveOverview overview{Deck::b};
+    overview.setSize(320, 30);
+    overview.show(track, b, 4., 8., 4);
+    const auto pitched = overview.createComponentSnapshot(overview.getLocalBounds());
+    overview.show(track, {}, 4., 8., 4);
+    const auto neutral = overview.createComponentSnapshot(overview.getLocalBounds());
+    check(!sameRegion(neutral, pitched, {73, 2, 16, 26}),
+          "changing pitch alone moves the thumbnail window boundary while paused");
+    check(sameRegion(neutral, pitched, {24, 3, 48, 25}),
+          "the thumbnail's full-track view is independent of speed");
+}
+
+void playbackWaveRulerAndLongGrid()
+{
+    constexpr auto kWidth = 1024;
+    const juce::Rectangle<float> ruler{0.F, 0.F, kWidth, 14.F};
+    for (const auto span : {7.99, 8.01})
+    {
+        juce::Image image{juce::Image::RGB, kWidth, 14, true};
+        juce::Graphics graphics(image);
+        graphics.fillAll(style::kWell);
+        const Window view{0., span};
+        timeTicks(graphics, ruler, view, 15., 8);
+        const auto x = static_cast<int>(std::round(at(ruler, view, 1.)));
+        check(image.getPixelAt(x, 12) != style::kWell,
+              "source second ticks retain their cadence across unity pitch");
+    }
+
+    constexpr std::size_t kGridRate = 44100;
+    const std::vector<float> silent(103 * kGridRate);
+    const auto wave = dj::wave::analyze(silent, silent, kGridRate, [] { return false; }, 300.);
+    check(wave != nullptr, "long silent beat-strip fixture");
+    juce::Image image{juce::Image::RGB, kWidth, 10, true};
+    juce::Graphics graphics(image);
+    graphics.fillAll(style::kWell);
+    beats(graphics, image.getBounds().toFloat(), {0., 64. * 1.6}, {30000, 0, {}}, *wave,
+          style::kDeckA, true);
+    check(image.getPixelAt(1008, 5) != style::kWell,
+          "the compact strip retains beat index 504 of a 102.4-second viewport");
+}
+
 void closeReferences()
 {
     const Window zoom{10., 1.};
@@ -323,6 +395,8 @@ void checkWaveReferences()
 {
     loops();
     fourBeatDeckLoops();
+    playbackWaveScale();
+    playbackWaveRulerAndLongGrid();
     closeReferences();
     columns();
     dynamics();

@@ -125,6 +125,8 @@ struct DeckControls
     [[nodiscard]] auto activePad(std::size_t index) const -> bool;
     [[nodiscard]] auto rollExceedsLoop(unsigned slot) const -> bool;
     [[nodiscard]] auto effectiveTempo() const -> double;
+    // Fader speed for the waveform scale, independent of transient bends and scratch.
+    [[nodiscard]] auto nominalSpeed() const -> double;
     [[nodiscard]] auto speed() const -> float;
 };
 

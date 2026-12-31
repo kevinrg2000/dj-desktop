@@ -132,7 +132,8 @@ inline auto nextPulseMatches(const PhaseClock &follower, const PhaseClock &maste
 
 // Signed wall-clock correction at the displayed playheads, with no ramp prediction.
 [[nodiscard]] inline auto phaseErrorSeconds(const PhaseGrid &grid, Deck follower,
-                                            const Snapshot &snapshot, double followerSpeed) noexcept
+                                            const Snapshot &snapshot, double followerSpeed,
+                                            std::optional<double> masterSpeed = {}) noexcept
     -> std::optional<double>
 {
     const auto i = static_cast<std::size_t>(follower);
@@ -142,9 +143,16 @@ inline auto nextPulseMatches(const PhaseClock &follower, const PhaseClock &maste
         if (!detail::validReference(grid[deck], snapshot.decks[deck]))
             return {};
     const auto &a = snapshot.decks[i], &b = snapshot.decks[1U - i];
-    const auto shift = detail::adjustment({grid[i], a.positionSeconds, a.durationSeconds},
-                                          {grid[1U - i], b.positionSeconds, b.durationSeconds});
+    const detail::PhaseClock slave{grid[i], a.positionSeconds, a.durationSeconds, followerSpeed};
+    const detail::PhaseClock master{grid[1U - i], b.positionSeconds, b.durationSeconds,
+                                    masterSpeed.value_or(1.)};
+    const auto shift = detail::adjustment(slave, master);
     if (!shift)
+        return {};
+    // A phase reading alone cannot certify the upcoming interval of a variable grid.
+    if (masterSpeed && (slave.reference.window || master.reference.window) &&
+        (!std::isfinite(*masterSpeed) || *masterSpeed <= 0. ||
+         !detail::nextPulseMatches(slave, master, *shift)))
         return {};
     return shift->correction / followerSpeed;
 }

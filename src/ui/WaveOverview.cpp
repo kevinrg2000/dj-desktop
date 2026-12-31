@@ -69,12 +69,17 @@ void WaveOverview::show(const app::TrackInfo &track, const app::DeckControls &co
 {
     auto source = !track.loading && durationSeconds > 0.0 ? track.waveform : nullptr;
     const auto nextMarks = waveDrawing::trackMarkers(track, &controls);
-    if (position != positionSeconds || duration != durationSeconds || window != zoomSeconds ||
+    const auto speed = waveDrawing::speedForTrack(
+        &controls, !track.loading && durationSeconds > 0.0 ? track.generation : 0);
+    const auto nextWindow = std::clamp(zoomSeconds, waveDrawing::kMinPlaybackSeconds,
+                                       waveDrawing::kMaxPlaybackSeconds) *
+                            speed;
+    if (position != positionSeconds || duration != durationSeconds || window != nextWindow ||
         marks != nextMarks)
         repaint();
     position = positionSeconds;
     duration = durationSeconds;
-    window = zoomSeconds;
+    window = nextWindow;
     const auto transitionChanged = marks.entry != nextMarks.entry || marks.exit != nextMarks.exit;
     marks = nextMarks;
     updateMarkContext(track, controls);

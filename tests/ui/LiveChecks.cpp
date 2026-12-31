@@ -1281,6 +1281,72 @@ void checkEffectiveTempoEditor(const juce::File &directory)
     test.refresh();
     expect(!test.editor.isVisible(), "changing track generation cancels the BPM draft");
 }
+
+constexpr std::array kTempoRegressionGrid{96., 87.99};
+
+auto measureLiveTempo(Rig &rig, double expectedA, double expectedB) -> audio::Snapshot
+{
+    constexpr double kDeviceRate = 48000.;
+    app::ViewState view;
+    for (int block = 0; block < 12; ++block)
+        view = rig.tick();
+    const auto start = view.engine;
+    for (int block = 0; block < 48; ++block)
+        view = rig.tick();
+    const auto elapsed =
+        static_cast<double>(view.engine.clockFrames - start.clockFrames) / kDeviceRate;
+    const std::array expected{expectedA, expectedB};
+    for (std::size_t i = 0; i < expected.size(); ++i)
+    {
+        const auto &end = view.engine.decks[i];
+        expect(end.state == State::playing, "both tempo regression decks remain in playback");
+        const auto advance = end.positionSeconds - start.decks[i].positionSeconds;
+        expect(std::abs(advance * kTempoRegressionGrid[i] / elapsed - expected[i]) < .001,
+               "source playhead advance matches the expected musical tempo");
+    }
+    return view.engine;
+}
+
+void checkExactTempoMatching(const juce::File &directory, bool sync)
+{
+    Rig rig;
+    loadTracks(rig, directory);
+    rig.live.gridTempo(Deck::a, kTempoRegressionGrid[0]);
+    rig.live.gridTempo(Deck::b, kTempoRegressionGrid[1]);
+    auto &b = rig.live.decks[1];
+    b.range = 1; // The ±8% range cannot reach +9.20%.
+    rig.live.nudgePitch(Deck::b, 920);
+    auto transient = b;
+    transient.bend = .02F;
+    transient.jogBend = .01F;
+    expect(std::abs(transient.nominalSpeed() - 1.092) < 1.e-9 &&
+               std::abs(transient.speed() - 1.122F) < 1.e-6F,
+           "temporary bends do not rescale the nominal waveform window");
+    rig.session.seek(Deck::a, .10);
+    rig.session.seek(Deck::b, .15);
+    rig.session.play(Deck::a);
+    rig.session.play(Deck::b);
+    const auto initial = measureLiveTempo(rig, 96., 96.08508);
+    expect(std::abs(b.effectiveTempo() - 96.08508) < 1.e-9,
+           "+9.20 percent leaves 87.99 BPM at 96.08508 rather than 96");
+    if (sync)
+        rig.live.dispatch("b.sync", 1);
+    else
+        expect(rig.live.setTargetBpm(Deck::b, b.generation, 9600), "apply exact manual 96 BPM");
+    const auto matched = measureLiveTempo(rig, 96., 96.);
+    expect(std::abs(b.nominalSpeed() * kTempoRegressionGrid[1] - 96.) < 1.e-9,
+           "waveform speed follows exact BPM or Sync");
+    expect(std::abs(b.effectiveTempo() - 96.) < 1.e-9 && b.sync == sync && !b.phaseSynced,
+           "both actions reach 96 BPM and an unanchored grid cannot align phase");
+    const auto offset = [](const audio::Snapshot &snapshot)
+    {
+        return (snapshot.decks[1].positionSeconds * kTempoRegressionGrid[1] -
+                snapshot.decks[0].positionSeconds * kTempoRegressionGrid[0]) /
+               60.;
+    };
+    expect(std::abs(offset(matched) - offset(initial)) < .001,
+           "an unanchored grid preserves the initial phase offset across a tempo match");
+}
 } // namespace
 
 void checkLive()
@@ -1297,6 +1363,8 @@ void checkLive()
     checkRelativePhase(tracks.directory, Deck::a);
     checkRelativePhase(tracks.directory, Deck::b);
     checkEffectiveTempoEditor(tracks.directory);
+    checkExactTempoMatching(tracks.directory, false);
+    checkExactTempoMatching(tracks.directory, true);
     checkFineTempo(tracks.directory);
     captureFineTempo(rig.session);
     protectPlayback(rig);

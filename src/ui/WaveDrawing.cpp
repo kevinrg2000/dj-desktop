@@ -1,5 +1,6 @@
 #include "ui/WaveDrawing.h"
 
+#include "app/LiveControls.h"
 #include "app/Text.h"
 #include "domain/BeatGrid.h"
 #include "features/waveform/Waveform.h"
@@ -90,6 +91,12 @@ auto at(juce::Rectangle<float> area, Window view, double seconds) -> float
     return area.getX() + static_cast<float>((seconds - view.start) / view.span) * area.getWidth();
 }
 
+auto speedForTrack(const app::DeckControls *controls, std::uint64_t generation) -> double
+{
+    return controls && generation && controls->generation == generation ? controls->nominalSpeed()
+                                                                        : 1.0;
+}
+
 auto gridWindow(const wave::Waveform &waveform, Window view) -> grid::FrameWindow
 {
     const auto rate = waveform.sampleRate();
@@ -133,7 +140,7 @@ void detail(juce::Graphics &graphics, const Detail &wave)
         graphics.fillRect(pulses);
         beats(graphics, pulses, wave.view, wave.grid, wave.waveform, wave.ink, true);
     }
-    timeTicks(graphics, wave.bounds, wave.view, wave.duration);
+    timeTicks(graphics, wave.bounds, wave.view, wave.duration, wave.playbackSeconds);
     playhead(graphics, signal, wave.bounds.getCentreX(), true);
 }
 
@@ -287,11 +294,13 @@ void beats(juce::Graphics &graphics, juce::Rectangle<float> area, Window view,
            const grid::BeatGrid &beatGrid, const wave::Waveform &waveform, juce::Colour pulse,
            bool compact)
 {
+    if (beatGrid.bpm100 < grid::kMinBpm100 || beatGrid.bpm100 > grid::kMaxBpm100)
+        return;
     auto guide = beatGrid;
     if (!guide.firstFrame && (guide.beatFrames || waveform.beatFrames.empty()))
         guide.firstFrame = waveform.pulseAtTempo(guide.bpm100);
     const auto estimated = compact && !guide.firstFrame;
-    if (estimated && guide.bpm100 >= grid::kMinBpm100 && guide.bpm100 <= grid::kMaxBpm100)
+    if (estimated)
         guide.firstFrame = 0;
     const auto minHeight = compact ? 8.0F : kBeatLabelHeight + 1.0F;
     if (!guide.firstFrame || area.getWidth() < 14.0F || area.getHeight() < minHeight ||
@@ -300,40 +309,45 @@ void beats(juce::Graphics &graphics, juce::Rectangle<float> area, Window view,
     const auto rate = waveform.sampleRate();
     if (rate != 44100.0 && rate != 48000.0)
         return;
-    // The detail windows span at most 64 seconds, with up to five beats per second.
-    std::array<grid::BeatMark, 321> marks{};
+    std::array<grid::BeatMark, 128> marks{};
+    auto window = gridWindow(waveform, view);
     const auto end = view.start + view.span;
-    const auto count =
-        grid::marksIn(guide, static_cast<int>(rate), gridWindow(waveform, view), marks);
-    if (count == 0)
-        return;
     const auto spacing = static_cast<float>(6000.0 / beatGrid.bpm100 / view.span) * area.getWidth();
     const juce::Graphics::ScopedSaveState saved{graphics};
     graphics.reduceClipRegion(area.toNearestInt());
     graphics.setFont(style::numberFont(compact ? 9.0F : area.getWidth() > 1300.F ? 12.F : 10.F));
-    for (std::size_t i = 0; i < count; ++i)
+    while (window.begin < window.end)
     {
-        // Use the same conversion as the x coordinate for frame-aligned view edges.
-        const auto time = static_cast<double>(marks[i].frame) / rate;
-        if (time < view.start || time >= end)
-            continue;
-        const auto x = at(area, view, time);
-        if (estimated)
-            drawEstimatedTick(graphics, area, x, spacing, pulse);
-        else if (compact)
-            drawCompactBeat(graphics, area, x, spacing, marks[i], pulse,
-                            beatGrid.firstFrame.has_value());
-        else if (!beatGrid.firstFrame)
+        const auto count = grid::marksIn(guide, static_cast<int>(rate), window, marks);
+        if (!count)
+            break;
+        for (const auto &mark : std::span(marks).first(count))
         {
-            graphics.setColour(pulse.withAlpha(.55F));
-            graphics.fillRect(x, area.getY(), 1.F, area.getHeight());
+            const auto time = static_cast<double>(mark.frame) / rate;
+            if (time < view.start || time >= end)
+                continue;
+            const auto x = at(area, view, time);
+            if (estimated)
+                drawEstimatedTick(graphics, area, x, spacing, pulse);
+            else if (compact)
+                drawCompactBeat(graphics, area, x, spacing, mark, pulse,
+                                beatGrid.firstFrame.has_value());
+            else if (!beatGrid.firstFrame)
+            {
+                graphics.setColour(pulse.withAlpha(.55F));
+                graphics.fillRect(x, area.getY(), 1.F, area.getHeight());
+            }
+            else
+                drawBeat(graphics, area, x, spacing, mark, pulse);
         }
-        else
-            drawBeat(graphics, area, x, spacing, marks[i], pulse);
+        if (count < marks.size())
+            break;
+        window.begin = marks.back().frame + 1;
     }
 }
 
-void timeTicks(juce::Graphics &graphics, juce::Rectangle<float> area, Window view, double duration)
+void timeTicks(juce::Graphics &graphics, juce::Rectangle<float> area, Window view, double duration,
+               int playbackSeconds)
 {
     if (area.isEmpty() || !std::isfinite(view.start) || !std::isfinite(view.span) ||
         !std::isfinite(duration) || view.span <= 0.0 || duration < 0.0)
@@ -342,14 +356,22 @@ void timeTicks(juce::Graphics &graphics, juce::Rectangle<float> area, Window vie
     graphics.reduceClipRegion(area.toNearestInt());
     graphics.setColour(style::kScale);
     graphics.setFont(style::numberFont(11.0F));
-    const bool fractions = view.span <= 2.0;
-    const int step = fractions
-                         ? (view.span <= 1.0 ? 10 : 25)
-                         : 100 * static_cast<int>(std::ceil(std::min(view.span, 36000.0) / 8.0));
+    // Choose the cadence from the selected zoom so small pitch changes only move ticks.
+    const auto scale = playbackSeconds > 0 ? static_cast<double>(playbackSeconds) : view.span;
+    const bool fractions = scale <= 2.0;
+    const auto baseStep = fractions
+                              ? (scale <= 1.0 ? 20 : 25)
+                              : 100 * static_cast<int>(std::ceil(std::min(scale, 36000.0) / 8.0));
+    const auto labelWidth = fractions ? 49.F : 35.F;
+    constexpr double kMaxNominalSpeed = 1.6;
+    const auto minStep =
+        playbackSeconds > 0
+            ? 100.0 * scale * kMaxNominalSpeed * (labelWidth + 5.F) / std::max(1.F, area.getWidth())
+            : 0.0;
+    const auto step = baseStep * std::max(1, static_cast<int>(std::ceil(minStep / baseStep)));
     const auto end = std::min({view.start + view.span, duration, 36000.0}) * 100.0;
     const auto start = std::clamp(view.start, 0.0, 36000.0);
     const auto first = static_cast<int>(std::ceil(start * 100.0 / step)) * step;
-    const auto labelWidth = fractions ? 49.F : 35.F;
     float nextLabel = area.getX();
     for (auto mark = first; mark <= end; mark += step)
     {

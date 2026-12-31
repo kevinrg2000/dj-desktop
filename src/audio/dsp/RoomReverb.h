@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EffectReturn.h"
 #include "audio/engine/Mixer.h"
 
 #include <array>
@@ -60,6 +61,7 @@ class RoomReverb
         highCut = coefficient(7400);
         damping = coefficient(5500);
         recoveryFrames = rampFrames(rate);
+        gainStep = 1.F / static_cast<float>(recoveryFrames);
         reset();
     }
 
@@ -74,7 +76,7 @@ class RoomReverb
         band = {};
         damped = {};
         arrival = Ramp{0};
-        returnGain = Ramp{1};
+        returnGain = 1.F;
     }
 
     auto process(std::span<Stereo> storage, std::size_t age, Stereo input) noexcept -> Stereo
@@ -98,7 +100,9 @@ class RoomReverb
     {
         // A parallel send keeps the attack and low end even at maximum depth.
         const auto direct = scaled(input, 1.F - .064F * amount * send * arrival.next());
-        const auto wet = scaled(response, .70F * amount);
+        // Raise intermediate settings without changing the direct path or full-depth ceiling.
+        const auto depth = amount * (2.F - amount);
+        const auto wet = scaled(response, .70F * depth);
 
         // Limit only the return, linking both channels. Never raise an existing overload.
         const auto headroom = [](float source, float dry, float tail)
@@ -112,13 +116,11 @@ class RoomReverb
         };
         const auto ceiling = std::min(headroom(input.left, direct.left, wet.left),
                                       headroom(input.right, direct.right, wet.right));
-        if (returnGain.next() > ceiling)
-        {
-            returnGain = Ramp{ceiling};
-            returnGain.set(1, recoveryFrames);
-        }
-        return {direct.left + wet.left * returnGain.current,
-                direct.right + wet.right * returnGain.current};
+        // Only sustained overload should move the whole stereo image. Individual
+        // peaks use the soft knee on their own channel, with no lookahead or latency.
+        const auto result = addReturn(direct, scaled(wet, returnGain));
+        returnGain += std::clamp(ceiling - returnGain, -gainStep, gainStep);
+        return result;
     }
 
   private:
@@ -193,7 +195,8 @@ class RoomReverb
     std::array<Stereo, 2> bass{};
     Stereo band{};
     float bassCut{}, highCut{}, damping{};
-    Ramp arrival{0}, returnGain{1};
+    Ramp arrival{0};
+    float returnGain{1.F}, gainStep{};
     int recoveryFrames{};
 };
 } // namespace dj::audio::detail

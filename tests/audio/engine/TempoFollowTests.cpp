@@ -86,6 +86,22 @@ TEST_CASE("Continuous follow slews in both directions without seeking or moving 
         }
 }
 
+TEST_CASE("Continuous follow requires a matching upcoming pulse on measured maps", "[follow]")
+{
+    FollowRig rig;
+    rig.grid[0].window = PhaseWindow{{0., .5, 1.}, 3};
+    rig.grid[1].window = PhaseWindow{{0., .54, 1.}, 3};
+    const auto ticket = rig.engine.startFollow(Deck::b, rig.grid);
+    REQUIRE(ticket);
+    REQUIRE(rig.render().follow.active);
+    const auto divergent = rig.render();
+    CHECK_FALSE(divergent.follow.aligned);
+    CHECK_FALSE(divergent.follow.correcting);
+    rig.grid[1].window = rig.grid[0].window;
+    rig.engine.refreshFollow(ticket, rig.grid);
+    CHECK(rig.render().follow.aligned);
+}
+
 TEST_CASE("Follow ignores stale grids and never resumes after transport changes")
 {
     FollowRig rig;

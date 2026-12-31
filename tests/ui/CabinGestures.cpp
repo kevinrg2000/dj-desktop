@@ -422,7 +422,7 @@ void checkReverseAndRange(Rig &rig)
           "losing focus on minus resumes forward playback at the selected range");
 }
 
-auto waveformData() -> app::RenderedMix
+auto waveformData(double bpm = 120.) -> app::RenderedMix
 {
     auto track = std::make_unique<audio::Track>();
     track->sampleRateHz = 48000.;
@@ -448,8 +448,91 @@ auto waveformData() -> app::RenderedMix
         track->left[f] = peak;
         track->right[f] = -peak;
     }
-    auto analyzed = wave::analyze(track->left, track->right, 48000., [] { return false; }, 120.);
+    auto analyzed = wave::analyze(track->left, track->right, 48000., [] { return false; }, bpm);
     return {std::move(track), std::move(analyzed)};
+}
+
+void waitPausedTempo(Rig &rig, ui::DeckView &deck, double bpm, double position)
+{
+    const auto &label = control<juce::Label>(deck, "tempo-value");
+    waitFor(
+        &rig.hw, rig.session,
+        [&](const auto &view)
+        {
+            juce::Timer::callPendingTimersSynchronously();
+            const auto &snapshot = view.engine.decks[1];
+            return label.getText() == juce::String(bpm, 2) && !snapshot.playRequested &&
+                   snapshot.positionSeconds == position;
+        },
+        "paused deck shows the requested tempo at the same file position");
+}
+
+auto sameWaveFrame(const juce::Image &first, const juce::Image &second) -> bool
+{
+    if (first.getBounds() != second.getBounds())
+        return false;
+    for (int y = 0; y < first.getHeight(); ++y)
+        for (int x = 0; x < first.getWidth(); ++x)
+            if (first.getPixelAt(x, y) != second.getPixelAt(x, y))
+                return false;
+    return true;
+}
+
+void checkWavePlaybackScale(const juce::File &screenshots)
+{
+    const GestureWorkspace workspace;
+    Rig rig(workspace.path);
+    auto &deckB = childOfType<ui::DeckView>(rig.cabin, 6);
+    auto &detail = control<juce::Slider>(rig.cabin, "wave-detail-b");
+    auto &waves = *detail.getParentComponent()->getParentComponent();
+    constexpr double kSource = 87.99, kMatched = 96., kPosition = 4.;
+    check(rig.session.loadMix(Deck::a, waveformData(kMatched), "Referencia 96") != 0 &&
+              rig.session.loadMix(Deck::b, waveformData(kSource), "Pista 87.99") != 0,
+          "load two silent-output decks with different source tempi");
+    waitPausedTempo(rig, deckB, kSource, 0.);
+    rig.session.seek(Deck::b, kPosition);
+    rig.position(kPosition);
+    waitPausedTempo(rig, deckB, kSource, kPosition);
+    const auto snapshot = [&] { return waves.createComponentSnapshot(waves.getLocalBounds()); };
+    const auto original = snapshot();
+    capture(waves, screenshots, "ondas-tempo-original");
+    click(deckB, "sync");
+    waitPausedTempo(rig, deckB, kMatched, kPosition);
+    const auto synced = snapshot();
+    check(!sameWaveFrame(original, synced), "Sync redraws the waveform with both decks paused");
+    capture(waves, screenshots, "ondas-tempo-sync");
+
+    const Drag drag{detail};
+    constexpr float kDistance = 64.F;
+    detail.mouseDown(drag.event(0.F, true));
+    detail.mouseDrag(drag.event(-kDistance, true));
+    click(deckB, "sync");
+    waitPausedTempo(rig, deckB, kSource, kPosition);
+    detail.mouseUp(drag.event(-kDistance, false));
+    rig.render();
+    const auto expected = kPosition + kDistance * (8. * kMatched / kSource) / detail.getWidth();
+    check(std::abs(rig.session.snapshot().decks[1].positionSeconds - expected) < .001,
+          "the seek gesture retains its initial playback scale during pitch changes");
+
+    rig.session.seek(Deck::b, kPosition);
+    waitPausedTempo(rig, deckB, kSource, kPosition);
+    auto &tempo = control(deckB, "tempo-value");
+    auto &editor = control<juce::TextEditor>(deckB, "tempo-editor");
+    check(tempo.keyPressed(juce::KeyPress{juce::KeyPress::F2Key}), "open manual tempo editor");
+    editor.setText("96.00", false);
+    check(static_cast<juce::Component &>(editor).keyPressed(
+              juce::KeyPress{juce::KeyPress::returnKey}),
+          "set the same tempo manually");
+    waitPausedTempo(rig, deckB, kMatched, kPosition);
+    waitFor(
+        &rig.hw, rig.session,
+        [&](const auto &)
+        {
+            juce::Timer::callPendingTimersSynchronously();
+            return sameWaveFrame(synced, snapshot());
+        },
+        "manual tempo matches the complete waveform frame from Sync");
+    capture(waves, screenshots, "ondas-tempo-manual");
 }
 
 void selectWaveOption(juce::ComboBox &box, const juce::String &label)
@@ -657,6 +740,7 @@ void checkGestures()
     checkScratch(rig);
     checkReverseAndRange(rig);
     checkWavePresentations(screenshots);
+    checkWavePlaybackScale(screenshots);
     std::cout << "PASS: three cabin sizes, tabs and library dock, wave zoom and generation guards, "
                  "Scratch mouse, focus and keyboard"
               << std::endl;

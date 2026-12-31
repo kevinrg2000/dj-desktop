@@ -94,7 +94,8 @@ class TempoFollow
         if (std::abs(grid[0].bpm * parameters[0].values.speed -
                      grid[1].bpm * parameters[1].values.speed) > .001)
             return;
-        const auto error = phaseErrorSeconds(grid, static_cast<Deck>(i), view, speed);
+        const auto error = phaseErrorSeconds(grid, static_cast<Deck>(i), view, speed,
+                                             parameters[1U - i].values.speed);
         if (!error || !std::isfinite(*error))
             return;
         status.aligned = std::abs(*error) <= .010;

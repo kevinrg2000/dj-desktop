@@ -161,6 +161,57 @@ TEST_CASE("Phase Sync compensates for unsettled speed ramps on both decks", "[ph
 
 namespace
 {
+constexpr PhaseGrid kMatchedTempo{{{11, 96., .15}, {29, 87.99, .27}}};
+
+auto renderTempoWindow(Rig &rig, int block, int blocks) -> Snapshot
+{
+    for (int i = 1; i < blocks; ++i)
+        rig.engine.render(rig.left.data(), rig.right.data(), block);
+    return rig.render(block);
+}
+
+void checkPulseRate(Rig &rig, int rate, int block, double expectedB)
+{
+    const auto start = renderTempoWindow(rig, block, rate / (10 * block));
+    const auto end = renderTempoWindow(rig, block, rate / block);
+    const auto elapsed = static_cast<double>(end.clockFrames - start.clockFrames) / rate;
+    // File seconds differ between decks. Convert each playhead's advance to musical pulses.
+    for (std::size_t i = 0; i < end.decks.size(); ++i)
+    {
+        REQUIRE(end.decks[i].state == State::playing);
+        const auto advance = end.decks[i].positionSeconds - start.decks[i].positionSeconds;
+        const auto bpm = advance * kMatchedTempo[i].bpm / elapsed;
+        CHECK(std::abs(bpm - (i == 0 ? 96. : expectedB)) < .001);
+    }
+}
+
+void checkMatchedTempo(int output, const std::array<int, 2> &source, int block, bool alignPhase)
+{
+    CAPTURE(output, source[0], source[1], block, alignPhase);
+    Rig rig(output, source[0], source[1]);
+    rig.speed(1.F, 1.092F);
+    rig.play(.50, .63);
+    checkPulseRate(rig, output, block, 96.08508);
+
+    rig.speed(1.F, static_cast<float>(96. / 87.99));
+    if (alignPhase)
+    {
+        const auto ticket = rig.engine.syncPhase(Deck::b, kMatchedTempo);
+        REQUIRE(ticket != 0);
+        const auto result = rig.render(block);
+        REQUIRE(result.phaseTicket == ticket);
+        REQUIRE(result.aligned);
+    }
+    checkPulseRate(rig, output, block, 96.);
+    if (alignPhase)
+    {
+        const auto end = rig.engine.snapshot();
+        CHECK(std::abs(std::remainder(fraction(end.decks[0], kMatchedTempo[0]) -
+                                          fraction(end.decks[1], kMatchedTempo[1]),
+                                      1.)) <= kPhaseTolerance);
+    }
+}
+
 void checkRelativeSync(int outputRate, const std::array<int, 2> &source, int block, Deck follower)
 {
     const auto slave = static_cast<std::size_t>(follower);
@@ -218,6 +269,16 @@ void checkRelativeSync(int outputRate, const std::array<int, 2> &source, int blo
     }
 }
 } // namespace
+
+TEST_CASE("96 and 87.99 BPM decks match pulse rates after exact manual or phase sync adjustment",
+          "[phase-sync][tempo]")
+{
+    for (const auto output : {44100, 48000})
+        for (const auto block : {128, 256, 512})
+            for (const std::array source : {std::array{44100, 48000}, std::array{48000, 44100}})
+                for (const bool alignPhase : {false, true})
+                    checkMatchedTempo(output, source, block, alignPhase);
+}
 
 TEST_CASE("Phase Sync preserves half and double tempo across source rates and odd fast beats",
           "[phase-sync][relative-sync]")

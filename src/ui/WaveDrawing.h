@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
+#include <cstdint>
 #include <optional>
 
 namespace dj::wave
@@ -25,6 +26,8 @@ inline constexpr float kSeparateChannelHeight = 36.0F;
 inline constexpr float kBeatLabelHeight = 12.0F;
 inline constexpr float kPulseStripHeight = 10.0F;
 inline constexpr float kTimeTickHeight = 12.0F;
+inline constexpr int kMinPlaybackSeconds = 1;
+inline constexpr int kMaxPlaybackSeconds = 64;
 
 struct Markers
 {
@@ -62,8 +65,10 @@ struct Detail
     juce::Colour ink;
     double duration{};
     bool mono{}, pulseStrip{};
+    int playbackSeconds{};
 };
 
+auto speedForTrack(const app::DeckControls *, std::uint64_t generation) -> double;
 auto at(juce::Rectangle<float>, Window, double seconds) -> float;
 auto gridWindow(const wave::Waveform &, Window) -> grid::FrameWindow;
 auto secondsText(double seconds, bool tenths = true) -> juce::String;
@@ -99,6 +104,7 @@ void markers(juce::Graphics &, juce::Rectangle<float>, const Markers &, Window, 
 auto referenceHelp(const Markers &, double seconds, double tolerance) -> juce::String;
 auto bandColumn(juce::Graphics &, juce::Colour, int x, float top, float bottom, float origin,
                 const std::array<float, 3> &fractions, float relativeRms) -> bool;
-void timeTicks(juce::Graphics &, juce::Rectangle<float>, Window, double duration);
+void timeTicks(juce::Graphics &, juce::Rectangle<float>, Window, double duration,
+               int playbackSeconds = 0);
 void playhead(juce::Graphics &, juce::Rectangle<float>, float x, bool flag = false);
 } // namespace dj::ui::waveDrawing

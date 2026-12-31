@@ -13,9 +13,7 @@ namespace dj::ui
 {
 namespace
 {
-constexpr int kMinWindowSeconds = 1;
 constexpr int kDefaultWindowSeconds = 8;
-constexpr int kMaxWindowSeconds = 64;
 constexpr int kGridButtonHeight = 26, kGridButtonGap = 6;
 
 auto gridWidth(int width) -> int { return std::clamp(width * 8 / 100, 86, 130); }
@@ -68,15 +66,18 @@ class WaveDisplay::Lane final : public juce::Component
         explicit Detail(Lane &lane);
         void paint(juce::Graphics &) override {}
         void mouseMove(const juce::MouseEvent &) override;
+        void mouseExit(const juce::MouseEvent &) override;
         void mouseDown(const juce::MouseEvent &) override;
         void mouseDrag(const juce::MouseEvent &) override;
         void mouseUp(const juce::MouseEvent &) override;
         void focusGained(FocusChangeType) override { lane.repaint(getBounds()); }
         void focusLost(FocusChangeType) override { lane.cancelDrag(); }
         auto keyPressed(const juce::KeyPress &) -> bool override;
+        void refreshTooltip();
 
       private:
         Lane &lane;
+        std::optional<float> hoverX;
     };
 
     void drawDetail(juce::Graphics &);
@@ -87,6 +88,7 @@ class WaveDisplay::Lane final : public juce::Component
     }
     void updateBeat();
     void seek(double seconds);
+    auto sourceSpan() const -> double { return zoom * nominalSpeed; }
 
     app::Session &session;
     audio::Deck deck;
@@ -99,8 +101,8 @@ class WaveDisplay::Lane final : public juce::Component
     juce::Rectangle<int> detail;
     Markers marks;
     grid::BeatGrid beatGrid;
-    double position{}, duration{};
-    double dragOrigin{}, dragPosition{}, secondsPerPixel{};
+    double position{}, duration{}, nominalSpeed{1.0};
+    double dragOrigin{}, dragPosition{}, dragSpan{};
     std::uint64_t generation{}, dragGeneration{};
     float heightScale{1.F};
     int zoom{kDefaultWindowSeconds};
@@ -126,11 +128,25 @@ WaveDisplay::Lane::Detail::Detail(Lane &owner)
 void WaveDisplay::Lane::Detail::mouseMove(const juce::MouseEvent &event)
 {
     juce::Slider::mouseMove(event);
-    if (!lane.waveform || getWidth() <= 0)
+    hoverX = event.position.x;
+    refreshTooltip();
+}
+
+void WaveDisplay::Lane::Detail::mouseExit(const juce::MouseEvent &event)
+{
+    juce::Slider::mouseExit(event);
+    hoverX.reset();
+    setTooltip({});
+}
+
+void WaveDisplay::Lane::Detail::refreshTooltip()
+{
+    if (!hoverX)
         return;
-    const auto scale = static_cast<double>(lane.zoom) / getWidth();
-    const auto at =
-        lane.position + (static_cast<double>(event.position.x) - getWidth() * .5) * scale;
+    if (!lane.waveform || getWidth() <= 0 || lane.dragGeneration)
+        return setTooltip({});
+    const auto scale = lane.sourceSpan() / getWidth();
+    const auto at = lane.position + (static_cast<double>(*hoverX) - getWidth() * .5) * scale;
     auto visible = lane.marks;
     if (!lane.savedLoops)
     {
@@ -147,30 +163,32 @@ void WaveDisplay::Lane::Detail::mouseDown(const juce::MouseEvent &event)
     if (isShowing())
         grabKeyboardFocus();
     lane.dragOrigin = lane.dragPosition = lane.position;
-    lane.secondsPerPixel = static_cast<double>(lane.zoom) / getWidth();
+    lane.dragSpan = lane.sourceSpan();
     lane.dragGeneration = lane.generation;
+    refreshTooltip();
 }
 
 void WaveDisplay::Lane::Detail::mouseDrag(const juce::MouseEvent &event)
 {
-    if (lane.dragGeneration == 0)
+    if (lane.dragGeneration == 0 || getWidth() <= 0)
         return;
+    const auto scale = lane.dragSpan / getWidth();
     lane.dragPosition =
-        std::clamp(lane.dragOrigin - event.getDistanceFromDragStartX() * lane.secondsPerPixel, 0.0,
-                   lane.duration);
+        std::clamp(lane.dragOrigin - event.getDistanceFromDragStartX() * scale, 0.0, lane.duration);
     lane.repaint(getBounds());
 }
 
 void WaveDisplay::Lane::Detail::mouseUp(const juce::MouseEvent &event)
 {
-    const auto sameTrack = lane.dragGeneration != 0 && lane.dragGeneration == lane.generation;
+    if (lane.dragGeneration == 0 || lane.dragGeneration != lane.generation || getWidth() <= 0)
+        return lane.cancelDrag();
     const auto delta = event.getDistanceFromDragStartX();
     const auto offset = std::abs(delta) < 3 ? event.position.x - static_cast<float>(getWidth()) / 2
                                             : -static_cast<float>(delta);
-    const auto target = lane.dragOrigin + offset * lane.secondsPerPixel;
+    const auto target = lane.dragOrigin + offset * lane.dragSpan / getWidth();
+    hoverX = event.position.x;
     lane.cancelDrag();
-    if (sameTrack)
-        lane.seek(target);
+    lane.seek(target);
 }
 
 auto WaveDisplay::Lane::Detail::keyPressed(const juce::KeyPress &key) -> bool
@@ -197,6 +215,7 @@ auto WaveDisplay::Lane::Detail::keyPressed(const juce::KeyPress &key) -> bool
 void WaveDisplay::Lane::cancelDrag()
 {
     dragGeneration = 0;
+    plot.refreshTooltip();
     repaint(detail);
 }
 
@@ -263,15 +282,18 @@ void WaveDisplay::Lane::setGrid(const grid::BeatGrid &next, bool editing, bool c
 
 void WaveDisplay::Lane::setZoom(int seconds, int percent)
 {
-    const auto next = std::clamp(seconds, kMinWindowSeconds, kMaxWindowSeconds);
+    const auto next =
+        std::clamp(seconds, waveDrawing::kMinPlaybackSeconds, waveDrawing::kMaxPlaybackSeconds);
     const auto scale =
         percent == 0 ? 0.F : static_cast<float>(std::clamp(percent, 50, 200)) / 100.F;
-    if (next != zoom)
-        cancelDrag();
-    else if (scale != heightScale)
-        repaint(detail);
+    const auto zoomChanged = next != zoom;
+    const auto scaleChanged = scale != heightScale;
     zoom = next;
     heightScale = scale;
+    if (zoomChanged)
+        cancelDrag();
+    else if (scaleChanged)
+        repaint(detail);
 }
 
 void WaveDisplay::Lane::setChannels(waveDrawing::Channels next)
@@ -296,16 +318,21 @@ void WaveDisplay::Lane::show(const audio::DeckSnapshot &current, const app::Trac
     const auto nextMarks = active ? waveDrawing::trackMarkers(track, controls) : Markers{};
     const auto monoSource = track.channels == 1;
     const auto nextDuration = active ? current.durationSeconds : 0.0;
+    const auto nextSpeed = waveDrawing::speedForTrack(controls, generation);
     const auto changed = source != waveform || position != nextPosition ||
-                         duration != nextDuration || nextMarks != marks || mono != monoSource;
+                         duration != nextDuration || nextMarks != marks || mono != monoSource ||
+                         nominalSpeed != nextSpeed;
     if (changed)
         repaint(detail);
     waveform = std::move(source);
     position = nextPosition;
     duration = nextDuration;
+    nominalSpeed = nextSpeed;
     ended = current.state == audio::State::ended;
     updateBeat();
     marks = nextMarks;
+    if (changed)
+        plot.refreshTooltip();
     mono = monoSource;
     plot.setEnabled(waveform && generation != 0);
     const auto maxPosition = duration > 0.0 ? duration : 1.0;
@@ -381,7 +408,7 @@ void WaveDisplay::Lane::drawDetail(juce::Graphics &graphics)
         return;
     }
     const auto bounds = detail.toFloat().reduced(0.0F, 2.0F);
-    const auto window = static_cast<double>(zoom);
+    const auto window = dragGeneration != 0 ? dragSpan : sourceSpan();
     const waveDrawing::Window visible{(dragGeneration != 0 ? dragPosition : position) -
                                           window / 2.0,
                                       window,
@@ -390,7 +417,7 @@ void WaveDisplay::Lane::drawDetail(juce::Graphics &graphics)
                                       bands,
                                       savedLoops};
     waveDrawing::detail(graphics, {*waveform, beatGrid, marks, visible, bounds, ink, duration, mono,
-                                   hasPulseStrip()});
+                                   hasPulseStrip(), zoom});
     if (plot.hasKeyboardFocus(false))
         style::drawFocus(graphics, bounds);
 }
