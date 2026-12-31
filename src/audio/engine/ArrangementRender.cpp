@@ -27,7 +27,7 @@ struct Selection
 
 auto contiguous(Part a, Part b) -> bool
 {
-    return a.gain == b.gain && a.clip == b.clip && a.lane == b.lane &&
+    return a.gain == b.gain && a.clip == b.clip && a.lane == b.lane && a.semitones == b.semitones &&
            a.start + a.length == b.start && a.offset + a.length == b.offset;
 }
 
@@ -213,7 +213,7 @@ struct MixRange
     }
 };
 
-void mix(Track &output, const Selection &selection, Part part, TakeSource &source)
+void mixOriginal(Track &output, const Selection &selection, Part part, TakeSource &source)
 {
     const auto &clip = source.clip;
     const auto &input = source.samples;
@@ -242,7 +242,7 @@ void mix(Track &output, const Selection &selection, Part part, TakeSource &sourc
     {
         // Warm up from the original run boundary even for a partial export.
         detail::TakePitch take(input, offset, limit - offset);
-        take.fit(output.sampleRateHz, partEnd - start);
+        take.fit(output.sampleRateHz, partEnd - start, part.semitones != 0);
         range.addTo(output, [&](std::size_t frame) { return take.read(frame - start); });
         return;
     }
@@ -270,6 +270,53 @@ void mix(Track &output, const Selection &selection, Part part, TakeSource &sourc
         output.right[frame - origin] +=
             gain * std::lerp(input.right[first], input.right[second], fraction);
     }
+}
+
+auto prepareNote(const Selection &run, Part part, TakeSource &source, std::size_t frames)
+    -> detail::TakePitch
+{
+    const auto offset = clipFrame(source.clip, part.offset, run.bpm100);
+    const auto limit = clipFrame(source.clip, part.offset + part.length, run.bpm100);
+    if (source.clip.rate == run.rate && limit - offset == frames && limit <= source.clip.frames)
+        return {source.samples, offset, frames};
+
+    // Reuse the neutral key's grid, crop rounding and pitch-lock policy.
+    // Release this temporary before allocating the stretched run.
+    Track base;
+    base.sampleRateHz = run.rate;
+    base.left.resize(frames);
+    base.right.resize(frames);
+    part.gain = 10000;
+    mixOriginal(base, run, part, source);
+    return {base, 0, frames};
+}
+
+void mix(Track &output, const Selection &selection, Part part, TakeSource &source)
+{
+    if (part.semitones == 0)
+        return mixOriginal(output, selection, part, source);
+
+    // Start at the original run boundary even for partial exports.
+    const auto start = selection.frame(part.start);
+    const auto end = selection.frame(part.start + part.length);
+    const auto origin = selection.frame(selection.begin);
+    const MixRange range{std::max(start, origin), std::min(end, origin + output.left.size()),
+                         origin, static_cast<float>(part.gain) / 10000.F};
+    const auto frames = end - start;
+    const Selection run{part.start, part.start + part.length, selection.bpm100, selection.rate};
+    auto take = prepareNote(run, part, source, frames);
+
+    // Stretch at constant pitch, then resample back to exactly the same
+    // timeline. Map both endpoints to retain attacks on the last frame.
+    const auto ratio = std::exp2(static_cast<double>(part.semitones) / kOctave);
+    const auto intervals = static_cast<double>(frames - 1);
+    const auto stretched = static_cast<std::size_t>(std::llround(intervals * ratio)) + 1;
+    take.fit(output.sampleRateHz, stretched, true);
+    const auto step = static_cast<double>(stretched - 1) / intervals;
+    source.filter.prepare(step, stretched);
+    range.addTo(
+        output, [&](std::size_t frame)
+        { return take.readFiltered(source.filter, static_cast<double>(frame - start) * step); });
 }
 
 void attenuate(Track &output)

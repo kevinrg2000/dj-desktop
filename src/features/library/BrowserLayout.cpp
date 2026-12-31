@@ -37,6 +37,18 @@ void TrackBrowser::configureControls()
     historyToggle.onClick = [this] { toggleHistory(); };
     configure(clearSearch, "library-clear-search", tr("Limpiar búsqueda"));
     configure(filters, "library-filters", tr("Filtros y orden"));
+    configure(fifthsToggle, "library-fifths-toggle", tr("Mostrar círculo de quintas"));
+    fifthsToggle.setToggleable(true);
+    configure(clearTone, "library-fifths-clear", tr("Quitar filtro tonal"));
+    clearTone.setButtonText(tr("Quitar filtro"));
+    clearTone.onClick = [this]
+    {
+        setTone({});
+        if (fifthsToggle.isShowing())
+            fifthsToggle.grabKeyboardFocus();
+    };
+    fifthsToggle.onClick = [this] { toggleFifths(); };
+    fifths.onFilter = [this](auto tone) { setTone(tone); };
     configure(manage, "library-manage", tr("Editar lista o guardar carpeta"));
     configure(options, "library-track-actions", tr("Acciones de la pista seleccionada"));
     configure(locate, "library-locate", tr("Localizar referencia"), style::kText, style::kWell);
@@ -155,6 +167,9 @@ void TrackBrowser::configureControls()
     for (auto *child : children)
         addAndMakeVisible(*child);
     addChildComponent(reanalysisLabel);
+    addChildComponent(fifths);
+    addChildComponent(fifthsToggle);
+    addChildComponent(clearTone);
 }
 
 auto TrackBrowser::SearchBox::keyPressed(const juce::KeyPress &key) -> bool
@@ -214,6 +229,7 @@ void TrackBrowser::updateFooter()
         : unavailable && temporary ? tr("Carpeta no disponible")
         : !temporary && !libraryModel.ready
             ? tr("Biblioteca no disponible. Puedes explorar una carpeta.")
+        : query.tone ? tr("No hay pistas con este tono")
         : search.getText().isNotEmpty() || (!temporary && (!query.genre.empty() || query.available))
             ? tr("Sin coincidencias")
         : historyView
@@ -290,6 +306,9 @@ void TrackBrowser::updateFooter()
     historyToggle.setEnabled(libraryModel.ready && !libraryModel.startingHistory());
     for (auto *component : std::array<juce::Component *, 3>{&sources, &search, &filters})
         show(*component, open);
+    show(fifthsToggle, open);
+    show(fifths, open && fifthsOpen);
+    show(clearTone, direct && query.tone.has_value());
     show(heading, open && !(historyView && historySelection));
     show(historySelect, open && historyView && historySelection != 0);
     show(historyToggle, open && historyView);
@@ -308,15 +327,16 @@ void TrackBrowser::updateFooter()
                            track->status != library::Status::pending;
     show(locate, direct && canLocate);
     show(favorite, direct && track && !canLocate);
-    show(up, direct && query.playlist != 0 && track);
-    show(down, direct && query.playlist != 0 && track);
+    show(up, direct && query.playlist != 0 && track && !query.tone);
+    show(down, direct && query.playlist != 0 && track && !query.tone);
     show(append, direct && !canLocate);
     show(previousPage, open && !temporary && total > 100);
     show(nextPage, previousPage.isVisible());
-    show(savedSession, open && !historyView && (!docked || getWidth() >= 1100));
+    if (!docked)
+        show(savedSession, open && !historyView);
     const auto moveAllowed = !libraryModel.queueEditing() && !query.playlistSort &&
                              !query.descending && query.text.empty() && query.genre.empty() &&
-                             !query.available;
+                             !query.available && !query.tone;
     up.setEnabled(moveAllowed && table.selected() + query.offset > 0);
     down.setEnabled(moveAllowed && table.selected() + query.offset + 1 < total);
     previousPage.setEnabled(!busy && query.offset > 0);
@@ -355,6 +375,7 @@ void TrackBrowser::updateFooter()
     if (layoutChanged || noticeLayoutChanged)
         resized();
     updateReanalysis();
+    updateWheel();
 }
 
 void TrackBrowser::paint(juce::Graphics &graphics)
@@ -402,6 +423,7 @@ void TrackBrowser::resized()
     lay(footer, favorite, 114);
     lay(footer, down, 57);
     lay(footer, up, 55);
+    lay(footer, clearTone, 104);
     selection.setBounds(footer.reduced(6, 0));
 
     if (!expanded())
@@ -411,6 +433,7 @@ void TrackBrowser::resized()
     lay(toolbar, savedSession, slim ? 128 : 139);
     lay(toolbar, manage, slim ? 104 : 134);
     lay(toolbar, filters, 74);
+    lay(toolbar, fifthsToggle, 80);
     lay(toolbar, clearSearch, 63);
     lay(toolbar, heading, slim ? 110 : 154, false);
     lay(toolbar, historySelect, slim ? 112 : 148, false);
@@ -429,6 +452,7 @@ void TrackBrowser::resized()
         count.setBounds(countArea);
         notice.setBounds(notice.getBounds().withTrimmedRight(109));
     }
+    layoutWheel(area);
     table.setBounds(area);
     empty.setBounds(area.reduced(15, 10));
 }

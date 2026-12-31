@@ -91,6 +91,8 @@ void TrackBrowser::setExpanded(bool opened)
     updateToggle();
     if (opened && changed && !docked)
         searchPage(false);
+    if (!opened)
+        fifthsOpen = false;
     if (changed && onLayout)
         onLayout();
     updateFooter();
@@ -161,7 +163,10 @@ void TrackBrowser::searchPage(bool reset)
     else if (libraryModel.ready && (source.kind != Origin::history || query.history > 0))
     {
         auto request = query;
-        if (ordering)
+        request.countTones = fifthsOpen;
+        if (restoreToneRow)
+            request.anchor = restoreToneRow;
+        else if (ordering)
             request.anchor = table.selectionKey();
         libraryModel.search(std::move(request));
     }
@@ -192,7 +197,13 @@ void TrackBrowser::rebuildList(bool preserve)
     }
     const auto preserveOnly = std::exchange(ordering, false);
     const juce::ScopedValueSetter updating{updatingRows, true};
+    const auto restored =
+        std::ranges::find(rows, std::exchange(restoreToneRow, 0), &BrowserRow::key);
+    const auto restoredIndex =
+        restored == rows.end() ? -1 : static_cast<int>(restored - rows.begin());
     table.show(std::move(rows), preserve && !moving, !moving && !preserveOnly);
+    if (restoredIndex >= 0)
+        table.select(restoredIndex);
     if (moveRow >= 0)
         table.select(moveRow);
     if (!libraryModel.searching && pendingRow >= 0)
@@ -252,6 +263,8 @@ void TrackBrowser::show(const app::ViewState &view)
     if (drag.token.isEmpty() || !container || !container->isDragAndDropActive())
         updatePage(view);
     updateHistory(view);
+    if (fifthsOpen)
+        updateWheelDecks(view);
     applySuggestion();
     updateFooter();
 }

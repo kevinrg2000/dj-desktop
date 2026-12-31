@@ -140,10 +140,92 @@ void history(BankCabin &cabin, const juce::File &silence)
               studio.wave(2) == laterWave && studio.project().clips.back().name == "Toma posterior",
           "redo removes original selection and preserves both subsequent captures");
 }
+void noteHistory(BankCabin &cabin, const std::filesystem::path &path)
+{
+    auto &studio = cabin.studio;
+    auto project = studio.project();
+    project.laneNames = {"Platillos", "Voz", "Bajo", "Percusión"};
+    project.parts.front().semitones = -12;
+    project.others.front().parts.front().semitones = 12;
+    check(studio.edit(std::move(project)), "save labels and note edits");
+    cabin.settle();
+    check(!studio.setRootNote(0, 11) && !studio.setRootNote(1, 116) &&
+              !studio.setRootNote(-1, 60) && !studio.setRootNote(0, 128),
+          "reject references outside the range of notes in all patterns");
+    auto db = library::sql::open(path / "clips.sqlite3");
+    library::sql::execute(db.get(), "CREATE TRIGGER reject_note BEFORE DELETE ON recordings "
+                                    "BEGIN SELECT RAISE(ABORT, 'fixture'); END");
+    check(studio.setRootNote(0, 52), "submit reference update");
+    cabin.settle();
+    check(studio.project().clips[0].rootNote == 60, "failed reference save retains previous value");
+    library::sql::execute(db.get(), "DROP TRIGGER reject_note");
+    const auto *wave = studio.wave(0);
+    check(studio.setRootNote(0, 52), "retry reference update");
+    cabin.settle();
+    check(studio.project().clips[0].rootNote == 52 && studio.wave(0) == wave,
+          "reference updates do not replace take data");
+    studio.undo();
+    cabin.settle();
+    check(studio.project().clips[0].rootNote == 60 && studio.project().parts[0].semitones == -12,
+          "undo only reference");
+    studio.redo();
+    cabin.settle();
+    check(studio.project().clips[0].rootNote == 52, "redo reference");
+}
+
+void noteDestinations(BankCabin &cabin, const std::filesystem::path &path)
+{
+    auto &studio = cabin.studio;
+    check(studio.project().laneNames[2] == "Bajo" && studio.project().clips[0].rootNote == 52 &&
+              studio.project().parts[0].semitones == -12 &&
+              studio.project().others[0].parts[0].semitones == 12,
+          "reopen note edit");
+    std::unique_ptr<audio::Track> sample;
+    check(studio.renderSampler(1, 1, false, [&](auto result, auto) { sample = std::move(result); }),
+          "render pitched silent sample");
+    cabin.settle();
+    check(sample && sample->left.size() == 96000 &&
+              std::ranges::all_of(sample->left, [](float value) { return value == 0.0F; }),
+          "sampler preserves silence and bar duration");
+    const auto target = path / "silence.wav";
+    studio.exportWav(target, 1, 1, false);
+    cabin.settle();
+    check(std::filesystem::file_size(target) > 96000, "export pitched bar");
+    studio.send(audio::Deck::a, 1, 1);
+    const auto a = cabin.settle().engine.decks[0];
+    check(a.state == audio::State::paused && a.durationSeconds == 2.0 && !a.playRequested,
+          "send active piano pattern to A without autoplay");
+    studio.send(audio::Deck::a, 1, 1);
+    check(!studio.busy(), "protect occupied deck");
+    studio.send(audio::Deck::b, 9, 9, true);
+    const auto b = cabin.settle().engine.decks[1];
+    check(b.state == audio::State::paused && b.durationSeconds == 2.0 && !b.playRequested,
+          "send inactive pattern from sequence to B without autoplay");
+}
+
+void verifyNoteProject()
+{
+    const BankWorkspace box;
+    const auto files = seed(box.path());
+    {
+        BankCabin cabin(box.path());
+        noteHistory(cabin, box.path());
+    }
+    {
+        BankCabin reopened(box.path());
+        noteDestinations(reopened, box.path());
+    }
+    check(std::filesystem::remove(files.front()), "disconnect test recording");
+    BankCabin missing(box.path());
+    check(!missing.studio.wave(0) && !missing.studio.renderSampler(1, 1, false, [](auto, auto) {}),
+          "refuse rendering a missing piano source");
+    std::cout << "PASS: piano reference rollback, undo, reopen, sampler, export and paused A/B\n";
+}
 } // namespace
 
 void checkBankHistory()
 {
+    verifyNoteProject();
     const BankWorkspace box;
     const SilentFile source(box.folder, "Original silencio", 48000, 16);
     const auto files = seed(box.path());

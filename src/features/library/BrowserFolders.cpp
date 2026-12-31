@@ -61,6 +61,9 @@ void TrackBrowser::openLocation(const juce::File &path, const juce::File &select
     folders.clear();
     const auto previous = query;
     query = {};
+    query.tone = previous.tone;
+    restoreToneRow = 0;
+    toneReturn.reset();
     if (multiple)
     {
         query.sort = previous.sort;
@@ -212,6 +215,7 @@ void TrackBrowser::rebuildFolder(bool preserve)
     const auto text = juce::String::fromUTF8(query.text.c_str());
     visible.clear();
     visibleFolders.clear();
+    folderTones = {};
     const bool canAscend = canGoUp() && !scanning;
     int target = -1;
     for (std::size_t i = 0; i < tracks.size(); ++i)
@@ -219,7 +223,12 @@ void TrackBrowser::rebuildFolder(bool preserve)
         const auto &file = tracks[i];
         if (matchesName(file.getFileName(), text))
         {
-            rows.push_back(makeRow(file, folderTrack(file), static_cast<std::int64_t>(i + 1)));
+            const auto *record = folderTrack(file);
+            const auto tone = trackTone(record);
+            folderTones.add(tone);
+            if (query.tone && *query.tone != tone)
+                continue;
+            rows.push_back(makeRow(file, record, static_cast<std::int64_t>(i + 1)));
             rows.back().markPath = file.getFullPathName();
         }
     }

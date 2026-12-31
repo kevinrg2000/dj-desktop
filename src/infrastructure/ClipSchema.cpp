@@ -9,7 +9,7 @@ namespace
 namespace fs = std::filesystem;
 namespace sql = library::sql;
 constexpr std::int64_t kApplicationId = 0x444a434c;
-constexpr std::int64_t kVersion = 6;
+constexpr std::int64_t kVersion = 7;
 constexpr auto kDatabase = "clips.sqlite3";
 constexpr auto kProjects = R"SQL(
     PRAGMA application_id=1145717580;
@@ -215,13 +215,27 @@ void addSyncedColumn(sqlite3 *db)
     )SQL");
 }
 
-void finishSchema(sqlite3 *db)
+void addPreservePitchColumn(sqlite3 *db)
 {
     sql::execute(db, R"SQL(
         ALTER TABLE recordings ADD COLUMN preserve_pitch INTEGER NOT NULL DEFAULT 0
             CHECK(preserve_pitch=0 OR (preserve_pitch=1 AND synced=1));
+    )SQL");
+}
+
+void addPianoColumns(sqlite3 *db)
+{
+    sql::execute(db, R"SQL(
+        ALTER TABLE projects ADD COLUMN lane_a TEXT NOT NULL DEFAULT 'Carril 1';
+        ALTER TABLE projects ADD COLUMN lane_b TEXT NOT NULL DEFAULT 'Carril 2';
+        ALTER TABLE projects ADD COLUMN lane_c TEXT NOT NULL DEFAULT 'Carril 3';
+        ALTER TABLE projects ADD COLUMN lane_d TEXT NOT NULL DEFAULT 'Carril 4';
+        ALTER TABLE recordings ADD COLUMN root_note INTEGER NOT NULL DEFAULT 60
+            CHECK(root_note BETWEEN 0 AND 127);
+        ALTER TABLE parts ADD COLUMN semitones INTEGER NOT NULL DEFAULT 0
+            CHECK(semitones BETWEEN -12 AND 12);
         CREATE INDEX IF NOT EXISTS parts_recording ON parts(project,clip);
-        PRAGMA user_version=6;
+        PRAGMA user_version=7;
     )SQL");
 }
 
@@ -232,7 +246,8 @@ void createSchema(sqlite3 *db)
     sql::execute(db, kPatterns);
     sql::execute(db, kParts);
     addSyncedColumn(db);
-    finishSchema(db);
+    addPreservePitchColumn(db);
+    addPianoColumns(db);
 }
 
 void verifyStore(sqlite3 *db)
@@ -266,7 +281,9 @@ try
             migrate(db.get(), version);
         if (version < 5)
             addSyncedColumn(db.get());
-        finishSchema(db.get());
+        if (version < 6)
+            addPreservePitchColumn(db.get());
+        addPianoColumns(db.get());
         verifyStore(db.get());
         // SQL constraints alone cannot detect overlapping clips or invalid source offsets.
         validateProjects(db.get());

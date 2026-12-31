@@ -22,9 +22,10 @@ class TakePitch
     audio::Track current;
     double peak{1.};
 
-    static auto padded(double rate, std::size_t frames) -> audio::Track
+    static auto padded(double rate, std::size_t frames, unsigned seconds = kMaxCaptureSeconds)
+        -> audio::Track
     {
-        if (frames < 2 || frames > 48000U * kMaxCaptureSeconds)
+        if (frames < 2 || frames > 48000U * seconds)
             throw std::runtime_error("Duración no válida para conservar el tono.");
         audio::Track result;
         result.sampleRateHz = rate;
@@ -38,9 +39,70 @@ class TakePitch
         return static_cast<double>(current.left.size() - kHead - kTail);
     }
 
-    auto pass(double rate, std::size_t frames) const -> audio::Track
+    // Offline alignment can reach beyond a crop by one hop plus its search
+    // radius. Reflect sustained edges within the trim, but never mirror an
+    // isolated attack (the same 5x crest threshold as KeyLock).
+    auto extendEdge(bool tail) -> bool
     {
-        auto result = padded(rate, frames);
+        const auto frames = current.left.size() - kHead - kTail;
+        const auto width = std::min(kHead, frames - 1);
+        const auto edge = tail ? kHead + frames - 1 : kHead;
+        double sum{}, largest{};
+        for (std::size_t i = 0; i <= width; ++i)
+        {
+            const auto index = tail ? edge - i : edge + i;
+            const auto l = current.left[index], r = current.right[index];
+            const double power = l * l + r * r;
+            sum += power;
+            largest = std::max(largest, power);
+        }
+        if (width == 0 || largest * static_cast<double>(width + 1) >= 25. * sum)
+            return false;
+        // Synced notes can have less than one grain of source material.
+        for (std::size_t i = 1; i <= kHead; ++i)
+        {
+            const auto phase = i % (2 * width);
+            const auto distance = std::min(phase, 2 * width - phase);
+            const auto from = tail ? edge - distance : edge + distance;
+            const auto to = tail ? edge + i : edge - i;
+            current.left[to] = current.left[from];
+            current.right[to] = current.right[from];
+        }
+        return true;
+    }
+
+    // A phase-matched grain need not end at the original boundary. Anchor
+    // both channels to that boundary before the rate-changing FIR.
+    void anchorEdge(audio::Track &result, bool tail) const
+    {
+        const auto available = std::min(current.left.size(), result.left.size()) - kHead - kTail;
+        const auto width =
+            std::min(available / 2, static_cast<std::size_t>(result.sampleRateHz * .003));
+        const auto ratio = current.sampleRateHz / result.sampleRateHz;
+        for (std::size_t i = 0; i < width; ++i)
+        {
+            const auto position = static_cast<double>(i) * ratio;
+            const auto index = static_cast<std::size_t>(position);
+            const auto from = tail ? current.left.size() - kTail - 1 - index : kHead + index;
+            const auto next = tail ? from - 1 : from + 1;
+            const auto fraction = static_cast<float>(position - static_cast<double>(index));
+            const auto to = tail ? result.left.size() - kTail - 1 - i : kHead + i;
+            const auto x = static_cast<float>(i) / static_cast<float>(width);
+            const auto w = x * x * (3.F - 2.F * x);
+            const auto l = std::lerp(current.left[from], current.left[next], fraction);
+            const auto r = std::lerp(current.right[from], current.right[next], fraction);
+            result.left[to] = std::lerp(l, result.left[to], w);
+            result.right[to] = std::lerp(r, result.right[to], w);
+        }
+    }
+
+    auto pass(double rate, std::size_t frames, bool note) -> audio::Track
+    {
+        // Only the intermediate for a +12 semitone note can reach twice
+        // the capture limit, before resampling to the original duration.
+        auto result = padded(rate, frames, 2U * kMaxCaptureSeconds);
+        const auto head = note && extendEdge(false);
+        const auto tail = note && extendEdge(true);
         const double ratio = current.sampleRateHz / rate;
         // Align the actual endpoints. At exactly 2x the last attack would
         // otherwise round to the first frame beyond the destination.
@@ -50,7 +112,7 @@ class TakePitch
         // past 2x. Bound the grain speed but keep the exact transport step.
         const double speed = std::min(2., step / ratio);
         auto lock = audio::detail::KeyLock::forOfflineTake();
-        // Advance one complete grain in silence so the first real attack
+        // Advance one complete grain in the guard so the first real attack
         // can be aligned instead of snapping it to the start of the track.
         const auto preRoll = static_cast<std::size_t>(rate * kPreRollSeconds);
         for (std::size_t i = preRoll; i > 0; --i)
@@ -64,6 +126,10 @@ class TakePitch
             result.left[kHead + i] = sample.left;
             result.right[kHead + i] = sample.right;
         }
+        if (head)
+            anchorEdge(result, false);
+        if (tail)
+            anchorEdge(result, true);
         return result;
     }
 
@@ -84,16 +150,16 @@ class TakePitch
         }
     }
 
-    void fit(double rate, std::size_t frames)
+    void fit(double rate, std::size_t frames, bool note)
     {
         const auto native = length() * rate / current.sampleRateHz;
         const auto speed = native / static_cast<double>(frames);
         if (speed < .5 || speed > 2.)
         {
             const auto middle = static_cast<std::size_t>(std::llround(native / std::sqrt(speed)));
-            current = pass(rate, middle);
+            current = pass(rate, middle, note);
         }
-        current = pass(rate, frames);
+        current = pass(rate, frames, note);
     }
 
     struct Stereo
@@ -104,6 +170,14 @@ class TakePitch
     auto read(std::size_t frame) const -> Stereo
     {
         return {peak * current.left[kHead + frame], peak * current.right[kHead + frame]};
+    }
+
+    auto readFiltered(const auto &filter, double position) const -> Stereo
+    {
+        const auto frames = current.left.size() - kHead - kTail;
+        const auto value = filter.read(std::span{current.left}.subspan(kHead, frames),
+                                       std::span{current.right}.subspan(kHead, frames), position);
+        return {peak * value.left, peak * value.right};
     }
 };
 } // namespace dj::clips::detail

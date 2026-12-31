@@ -85,7 +85,9 @@ void TrackBrowser::openItems(std::vector<juce::File> items)
     batch = std::move(picked);
     multiple = seen.size() > 1;
     rootFolder = multiple ? juce::File{} : first.getParentDirectory();
+    const auto activeTone = query.tone;
     query = {};
+    query.tone = activeTone;
     openLocation(rootFolder, multiple ? juce::File{} : first, !multiple);
     beginPreview();
 }

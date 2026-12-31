@@ -31,7 +31,23 @@ auto ClipStudio::renameClip(int bankIndex, juce::String name) -> bool
         return true;
     auto next = project();
     next.clips[index].name = value;
-    return impl->start({ClipJob::rename, std::move(next), {}}, "Guardando nombre…");
+    return impl->start({ClipJob::metadata, std::move(next), {}}, "Guardando nombre…");
+}
+
+auto ClipStudio::setRootNote(int bankIndex, int note) -> bool
+{
+    if (!ready() || busy() || !clips::validNote(note) ||
+        !juce::isPositiveAndBelow(bankIndex, static_cast<int>(project().clips.size())))
+        return false;
+    const auto index = static_cast<std::size_t>(bankIndex);
+    if (project().clips[index].rootNote == note)
+        return false;
+    auto next = project();
+    next.clips[index].rootNote = note;
+    if (!clips::valid(next))
+        return impl->say(tr("Esa referencia deja notas fuera del piano. Elige otra octava."));
+    // Like a take name, this is metadata shared by all patterns. Leave playback intact.
+    return impl->start({ClipJob::metadata, std::move(next), {}}, "Guardando nota de referencia…");
 }
 
 auto ClipStudio::setPreservePitch(int bankIndex, bool enabled) -> bool

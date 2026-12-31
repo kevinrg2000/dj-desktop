@@ -2,6 +2,7 @@
 
 #include "audio/engine/Capture.h"
 #include "features/clips/ClipTimeline.h"
+#include "features/clips/PianoEditor.h"
 
 namespace dj::app
 {
@@ -44,6 +45,10 @@ class ClipPanel final : public juce::Component,
     void repeatPattern();
     void patternForm(int mode);
     void layoutStudio(juce::Rectangle<int>, bool compact);
+    void layoutOutput(juce::Rectangle<int>, bool compact);
+    void configurePiano();
+    void showPiano(bool);
+    void refreshPianoVisibility();
     void paint(juce::Graphics &) override;
     void resized() override;
     void layoutHeader(juce::Rectangle<int>, bool compact);
@@ -106,6 +111,9 @@ class ClipPanel final : public juce::Component,
     CabinLookAndFeel look;
     app::DeckColours deckColours;
     ClipTimeline timeline;
+    PianoEditor piano;
+    CabinButton openPiano;
+    int pianoEntryBar{};
     class BankList final : public juce::ListBox
     {
       public:

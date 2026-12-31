@@ -24,6 +24,12 @@ class Library final
     auto saveGrid(std::size_t, const Track &, std::optional<grid::BeatGrid>) -> std::uint64_t;
     std::array<GridReceipt, 2> receipts{};
     bool identifying{};
+    struct DeckTone
+    {
+        int key{-1};
+        bool between{};
+    };
+    [[nodiscard]] auto deckTone(const app::ViewState &, std::size_t) const -> DeckTone;
     void search(Query);
     void setLiveControls(const app::LiveControls &controls) { live = &controls; }
     [[nodiscard]] auto canSuggest(audio::Deck) const -> bool;

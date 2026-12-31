@@ -54,6 +54,7 @@ void ClipPanel::configureControls()
     configureCapture();
     configureEditor();
     configureStudio();
+    configurePiano();
     int order = 1;
     const auto tabOrder = std::to_array<juce::Component *>({&projects,      &newProject,
                                                             &helpButton,    &play[0],
@@ -65,6 +66,7 @@ void ClipPanel::configureControls()
                                                             &empty[1],      &snap,
                                                             &deleteBank,    &bank,
                                                             &preservePitch, &timeline,
+                                                            &openPiano,     &piano,
                                                             &split,         &duplicate,
                                                             &trim,          &remove,
                                                             &undo,          &redo,
@@ -284,16 +286,17 @@ void ClipPanel::resized()
     const auto compact = getWidth() < 1120 || getHeight() < 510;
     auto area = getLocalBounds().reduced(inset, 0);
     layoutHeader(area.removeFromTop(compact ? 36 : headerHeight(getWidth())), compact);
-    layoutCapture(area.removeFromTop(compact ? 37 : 45), compact);
+    if (!piano.isVisible())
+        layoutCapture(area.removeFromTop(compact ? 37 : 45), compact);
     auto status = area.removeFromBottom(compact ? 23 : 30);
+    if (piano.isVisible() && compact)
+        putRight(samplerSend, status, 158);
     notice.setBounds(status);
     layoutStudio(area, compact);
 }
 
-void ClipPanel::layoutStudio(juce::Rectangle<int> area, bool compact)
+void ClipPanel::layoutOutput(juce::Rectangle<int> output, bool compact)
 {
-    const int h = compact ? 30 : 38;
-    auto output = area.removeFromBottom(h + 4).reduced(0, 3);
     put(scope, output, 125);
     put(previewDestination, output, compact ? 118 : 158);
     put(listen, output, compact ? 88 : 104);
@@ -310,6 +313,17 @@ void ClipPanel::layoutStudio(juce::Rectangle<int> area, bool compact)
     }
     else
         route.setBounds(output);
+}
+
+void ClipPanel::layoutStudio(juce::Rectangle<int> area, bool compact)
+{
+    const int h = compact ? 30 : 38;
+    layoutOutput(area.removeFromBottom(h + 4).reduced(0, 3), compact);
+    if (piano.isVisible())
+    {
+        piano.setBounds(area);
+        return;
+    }
     auto scenes =
         area.removeFromBottom(std::clamp(area.getHeight() - 3 * h - 150, 36, 62)).reduced(0, 3);
     put(duration, scenes, compact ? 125 : 160);
@@ -333,6 +347,7 @@ void ClipPanel::layoutStudio(juce::Rectangle<int> area, bool compact)
     layoutBank(bankArea, compact, h);
     auto modes = area.removeFromTop(h).reduced(0, 2);
     put(visibleBar, modes, compact ? 148 : 187);
+    put(openPiano, modes, 76);
     put(summary, modes, compact ? 122 : 180, 4);
     hint.setBounds(modes);
     timeline.setBounds(area);

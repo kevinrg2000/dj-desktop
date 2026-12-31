@@ -1,5 +1,6 @@
 #include "audio/engine/ArrangementRender.h"
 #include "domain/Arrangement.h"
+#include "domain/Sequence.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -38,6 +39,63 @@ auto indices(const Clip &clip) -> std::unique_ptr<audio::Track>
     return track;
 }
 } // namespace
+
+TEST_CASE("Piano pitch and lane labels survive group edits, slices and sequence assembly",
+          "[clips][piano]")
+{
+    auto project = example();
+    project.laneNames = {"Platillos", "Voz", "Bajo", "Percusión"};
+    project.clips[0].rootNote = 48;
+    REQUIRE(place(project, {0, 2, 14, 0, 8, 83, -7}));
+    REQUIRE(place(project, {0, 0, 14, 0, 8, 92, 12}));
+    CHECK_FALSE(place(project, {0, 2, 15, 0, 1, 100, 4}));
+    REQUIRE(duplicateParts(project, std::array{0, 1}, 24, 1));
+    REQUIRE(moveParts(project, std::array{2, 3}, 1, 0));
+    CHECK(project.parts[2].semitones == -7);
+    CHECK(project.parts[3].semitones == 12);
+    REQUIRE(cut(project, 0, 16, 17));
+    CHECK(project.parts[0].semitones == -7);
+    CHECK(project.parts[1] == Part{0, 2, 17, 3, 5, 83, -7});
+    REQUIRE(addPattern(project, "Corte", BarRange{2, 2}, 0));
+    REQUIRE(switchPattern(project, 1));
+    REQUIRE(project.parts.size() == 2);
+    CHECK(project.parts.front() == Part{0, 2, 1, 3, 5, 83, -7});
+    CHECK(project.parts.back().semitones == 12);
+    CHECK(project.laneNames[2] == "Bajo");
+    const auto sequence = arrange(project, true);
+    REQUIRE(sequence.regions.size() == 7);
+    CHECK(sequence.regions.back().part.semitones == 12);
+    CHECK(sequence.regions.back().part.start == kEnd);
+}
+
+TEST_CASE("Piano rejects out-of-range notes and invalid lane names in every pattern",
+          "[clips][piano]")
+{
+    auto project = example();
+    CHECK(project.clips.front().rootNote == 60);
+    for (const int delta :
+         {std::numeric_limits<int>::min(), -13, 13, std::numeric_limits<int>::max()})
+        CHECK_FALSE(fits(project, {0, 0, 0, 0, 1, 100, delta}));
+    for (const int root :
+         {std::numeric_limits<int>::min(), -1, 128, std::numeric_limits<int>::max()})
+    {
+        project.clips.front().rootNote = root;
+        CHECK_FALSE(valid(project));
+    }
+    project.clips.front().rootNote = 0;
+    CHECK_FALSE(fits(project, {0, 0, 0, 0, 1, 100, -1}));
+    REQUIRE(place(project, {0, 0, 0, 0, 1, 100, 12}));
+    REQUIRE(addPattern(project, "Otra", std::nullopt, 0));
+    REQUIRE(switchPattern(project, 1));
+    project.clips.front().rootNote = 116;
+    CHECK_FALSE(valid(project));
+    project.clips.front().rootNote = 115;
+    REQUIRE(valid(project));
+    project.laneNames[3] = "  ";
+    CHECK_FALSE(valid(project));
+    project.laneNames[3] = "Voz\nprincipal";
+    CHECK_FALSE(valid(project));
+}
 
 TEST_CASE("Grid rounds once from the capture anchor, including half-frame ties")
 {

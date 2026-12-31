@@ -12,6 +12,8 @@ namespace dj::clips
 inline constexpr int kBar = 16, kMaxBars = 8, kEnd = kBar * kMaxBars;
 inline constexpr int kLanes = 4, kMaxPatterns = 16, kMaxBlocks = 4, kMaxBankSize = 256;
 inline constexpr int kMaxCaptureSeconds = 32;
+inline constexpr int kMaxNote = 127, kOctave = 12;
+constexpr auto validNote(int note) noexcept -> bool { return note >= 0 && note <= kMaxNote; }
 constexpr auto validSteps(int steps, bool fromDeck) noexcept -> bool
 {
     return steps > 0 && (fromDeck ? steps <= kEnd : steps <= kBar && (steps & (steps - 1)) == 0);
@@ -24,12 +26,14 @@ struct Clip
     int steps{};
     bool synced{}; // Source frames follow the deck's grid.
     bool preservePitch{};
+    int rootNote{60}; // MIDI note at the take's original pitch.
 
     [[nodiscard]] auto ticks() const -> int { return steps ? steps : bars * kBar; }
 };
 struct Part
 {
     int clip{}, lane{}, start{}, offset{}, length{}, gain{100};
+    int semitones{}; // Relative to the take, unchanged by recalibrating its reference.
     bool operator==(const Part &) const = default;
 };
 struct Pattern
@@ -55,6 +59,7 @@ struct Project
     int patternId{};
     std::vector<Pattern> others{};
     std::vector<int> sequence{0};
+    std::array<std::string, kLanes> laneNames{"Carril 1", "Carril 2", "Carril 3", "Carril 4"};
 };
 struct BarRange
 {

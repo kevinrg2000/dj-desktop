@@ -77,7 +77,10 @@ void ClipPanel::PatternBlock::paintButton(juce::Graphics &g, bool hovered, bool 
 void ClipPanel::visibilityChanged()
 {
     if (!isVisible())
+    {
+        piano.cancel();
         studio.cancelSamplerRender();
+    }
     previewDestination.setSelectedId(1, juce::dontSendNotification);
     clearPlaybackRange();
     refreshPlaybackRange();
@@ -270,7 +273,7 @@ void ClipPanel::refreshPatterns()
     for (int i = 0; i < 4; ++i)
     {
         auto &button = blocks[static_cast<size_t>(i)];
-        button.setVisible(i <= size);
+        button.setVisible(!piano.isVisible() && i <= size);
         button.setEnabled(enabled);
         if (i >= size)
         {

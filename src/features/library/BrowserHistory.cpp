@@ -37,6 +37,8 @@ void TrackBrowser::chooseHistory(library::Id id)
     if (source.kind != Origin::history)
         return;
     query.history = id;
+    restoreToneRow = 0;
+    toneReturn.reset();
     drag.token.clear();
     table.show({}, false);
     searchPage();

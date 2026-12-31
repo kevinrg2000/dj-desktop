@@ -40,6 +40,7 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
     [[nodiscard]] auto hiddenSelectionCount() const -> int;
     [[nodiscard]] auto gestureHint() const -> juce::String;
     void setBar(int oneBased);
+    void returnFromPiano(int lane, std::optional<int> changedBar, std::optional<clips::Part>);
     [[nodiscard]] auto visibleBar() const -> int { return bar; }
     void refreshPlayhead();
     void moveCursor(int steps);
@@ -150,6 +151,7 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
     [[nodiscard]] auto partAt(juce::Point<int>) const -> int;
     [[nodiscard]] auto selectionStatus() const -> juce::String;
     void refreshSelection();
+    void updateLaneNames();
     void preview(juce::Point<int> pointer);
     void cancelDrag(const juce::String &message = {}, bool error = false);
     void finishDrag();
@@ -181,7 +183,8 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
     [[nodiscard]] auto brushCell(juce::Point<int>) const -> std::optional<BrushCell>;
     void updateVisibleBar(int oneBased);
 
-    static constexpr int kGutter{111}, kRuler{25}, kLanes{clips::kLanes};
+    static constexpr int kLaneButtonWidth{24}, kRuler{25}, kLanes{clips::kLanes};
+    [[nodiscard]] auto gutter() const -> int { return 87 + laneButtonWidth; }
 
     app::DeckColours deckColours;
     app::ClipStudio &studio;
@@ -189,7 +192,7 @@ class ClipTimeline final : public juce::Component, public juce::DragAndDropTarge
                                           CabinButton{"4"}};
     std::array<CabinButton, kLanes> levels, mutes;
     CabinButton hitLevel;
-    int cursor{}, currentLane{}, step{2};
+    int cursor{}, currentLane{}, step{2}, laneButtonWidth{kLaneButtonWidth};
     int bar{}, pattern{-1}, playhead{-1};
     // The pair (lane, start) is unique within a pattern even if bank indices change.
     std::optional<clips::Part> selectionAnchor;

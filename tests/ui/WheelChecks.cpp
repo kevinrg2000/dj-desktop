@@ -1,0 +1,321 @@
+#include "SilentCabin.h"
+#include "app/LiveControls.h"
+#include "features/library/TrackBrowser.h"
+#include "infrastructure/MediaInfo.h"
+#include "infrastructure/catalog/Catalog.h"
+
+namespace
+{
+using namespace dj;
+using fixture::check;
+
+template <class Component> auto find(juce::Component &parent, const juce::String &id) -> Component &
+{
+    const auto visit = [&](const auto &self, juce::Component &component) -> juce::Component *
+    {
+        if (component.getComponentID() == id)
+            return &component;
+        for (auto *child : component.getChildren())
+            if (auto *match = self(self, *child))
+                return match;
+        return nullptr;
+    };
+    auto *result = dynamic_cast<Component *>(visit(visit, parent));
+    check(result != nullptr, "find JUCE fifths control");
+    return *result;
+}
+
+struct WheelFixture
+{
+    juce::File directory = juce::File::getCurrentWorkingDirectory().getNonexistentChildFile(
+        "fifths-wheel-fixture", {});
+    WheelFixture() { check(directory.createDirectory().wasOk(), "create fifths fixtures"); }
+    ~WheelFixture() { directory.deleteRecursively(); }
+};
+
+struct Seeds
+{
+    library::Track major;
+    library::Id list{}, history{};
+};
+
+auto seed(const std::filesystem::path &path, const std::array<juce::File, 3> &files) -> Seeds
+{
+    library::Catalog catalog(path);
+    std::vector<library::Track> tracks;
+    for (const auto &file : files)
+        tracks.push_back(library::inspect(file.getFullPathName().toStdString(), true));
+    check(catalog.add(tracks) == 3, "store local fifths fixtures");
+    constexpr std::array keys{0, 21, -1};
+    for (std::size_t i = 0; i < tracks.size(); ++i)
+    {
+        tracks[i] = catalog.find(tracks[i].path).value();
+        catalog.saveAnalysis(tracks[i],
+                             {.frames = 2880000, .rate = 48000, .bpm100 = 12000, .key = keys[i]});
+    }
+    const auto list = catalog.create("Prueba de quintas");
+    const auto history = catalog.startHistory(1000);
+    for (int i = 0; i < 101; ++i)
+        catalog.append(list, tracks[0].id);
+    for (const auto &track : tracks)
+        catalog.append(list, track.id);
+    catalog.appendHistory(history, {tracks[0].id, tracks[0].revision}, 0, 2000);
+    catalog.appendHistory(history, {tracks[0].id, tracks[0].revision}, 1, 3000);
+    catalog.appendHistory(history, {tracks[2].id, tracks[2].revision}, 1, 4000);
+    return {catalog.find(tracks[0].path).value(), list, history};
+}
+
+struct Rig
+{
+    std::unique_ptr<audio::test::TestBackend> backend =
+        std::make_unique<audio::test::TestBackend>();
+    const audio::test::Hardware &hardware = backend->hw;
+    app::Session session{std::move(backend)};
+    app::LiveControls live{session};
+    ui::TrackBrowser browser;
+    library::Library &model = browser.library();
+    juce::TableListBox &table = find<juce::TableListBox>(browser, "library-results");
+    juce::ListBox &origins = find<juce::ListBox>(browser, "library-sources");
+    juce::TextEditor &search = find<juce::TextEditor>(browser, "library-search");
+    ui::FifthsWheel &wheel = find<ui::FifthsWheel>(browser, "library-fifths-wheel");
+
+    explicit Rig(const std::filesystem::path &database) : browser(session, database)
+    {
+        model.setLiveControls(live);
+        browser.setSize(960, 570);
+        browser.setDocked(true);
+    }
+
+    auto key(int tone) -> juce::Button &
+    {
+        return find<juce::Button>(wheel, "library-fifths-key-" + juce::String(tone));
+    }
+
+    void wait(const auto &condition, const char *action)
+    {
+        fixture::waitFor(
+            &hardware, session,
+            [&](const auto &view)
+            {
+                live.update(view);
+                browser.show(view);
+                return !model.searching && condition();
+            },
+            action);
+    }
+
+    void source(const juce::String &name)
+    {
+        auto *data = origins.getListBoxModel();
+        for (int row = 0; row < data->getNumRows(); ++row)
+        {
+            if (data->getNameForRow(row).contains(name))
+            {
+                origins.selectRow(row);
+                return;
+            }
+        }
+        throw std::runtime_error("find fifths source");
+    }
+};
+
+void checkToneColumn(const Rig &rig)
+{
+    const auto &header = rig.table.getHeader();
+    const auto index = header.getIndexOfColumnId(ui::BrowserTable::key, true);
+    check(index >= 0 && header.getColumnPosition(index).getRight() <= rig.table.getWidth(),
+          "show the entire tone column alongside the fifths wheel");
+}
+
+void checkPlacement(Rig &rig)
+{
+    checkToneColumn(rig);
+    check(ui::toneName(1) == juce::String::fromUTF8("Re♭ mayor") &&
+              ui::toneName(22) == juce::String::fromUTF8("Si♭ menor") &&
+              ui::toneName(15) == juce::String::fromUTF8("Re♯ menor") &&
+              ui::toneName(20) == juce::String::fromUTF8("Sol♯ menor"),
+          "spell tonalities as drawn in the approved fifths diagram");
+    for (int note = 0; note < 24; ++note)
+    {
+        const auto position = library::fifthsPosition(note);
+        check(position && library::keyAtFifthsPosition(*position) == note,
+              "all twenty-four fifths positions invert");
+        auto &sector = rig.key(note);
+        const auto centre = sector.getBounds().getCentre();
+        check(rig.wheel.getComponentAt(centre) == &sector &&
+                  sector.getTitle().startsWith(ui::toneName(note)),
+              "JUCE wedge is identifiable and clickable near its centre");
+    }
+    check(!library::fifthsPosition(-1) && !library::fifthsPosition(24),
+          "invalid key never maps to Do mayor");
+    juce::Component &top = rig.key(0);
+    check(top.keyPressed(juce::KeyPress{juce::KeyPress::rightKey}) &&
+              rig.key(7).getWantsKeyboardFocus(),
+          "keyboard walks clockwise by fifths");
+    juce::Component &next = rig.key(7);
+    check(next.keyPressed(juce::KeyPress{juce::KeyPress::downKey}) &&
+              rig.key(16).getWantsKeyboardFocus(),
+          "keyboard changes to the relative minor");
+}
+
+void checkCatalogue(Rig &rig)
+{
+    rig.source("Prueba de quintas");
+    rig.wait([&] { return rig.model.page.total == 104; }, "load duplicated playlist");
+    find<juce::Button>(rig.browser, "library-fifths-toggle").onClick();
+    rig.wait([&] { return rig.model.page.tones.keys[0] == 102; },
+             "count every playlist occurrence");
+    checkPlacement(rig);
+    rig.browser.browse(101);
+    rig.wait([&] { return rig.model.page.offset == 100; }, "go to second playlist page");
+    const auto occurrence = rig.model.page.rows.at(1).item;
+    juce::Component &minor = rig.key(21);
+    check(minor.keyPressed(juce::KeyPress{juce::KeyPress::returnKey}),
+          "activate a fifths sector with Return");
+    rig.wait([&] { return rig.model.page.total == 1; }, "filter only the exact relative minor");
+    check(rig.key(21).getToggleState() && rig.model.page.tones.keys[0] == 102,
+          "retain full origin counts after filtering");
+    auto &selected = find<juce::Label>(rig.wheel, "library-fifths-selection");
+    check(selected.getText() == ui::toneName(21), "show focused song in wheel centre");
+    check(!find<juce::Button>(rig.browser, "library-item-up").isVisible(),
+          "filtered list omits reorder action");
+    rig.browser.keyPressed(juce::KeyPress{juce::KeyPress::escapeKey});
+    rig.wait([&] { return rig.model.page.offset == 100 && rig.model.page.total == 104; },
+             "clearing tone restores original page");
+    check(rig.model.page.rows.at(static_cast<std::size_t>(rig.table.getSelectedRow())).item ==
+              occurrence,
+          "clearing tone restores the exact original occurrence");
+
+    rig.search.setText("Alfa", false);
+    rig.search.onTextChange();
+    rig.wait([] { return true; }, "publish text search matches");
+    if (rig.model.page.total != 102 || rig.model.page.tones.keys[0] != 102)
+        throw std::runtime_error(
+            ("count only text search matches: " + juce::String(rig.model.page.total) +
+             " results, " + juce::String(rig.model.page.tones.keys[0]) + " Do mayor, " +
+             rig.model.notice)
+                .toStdString());
+    juce::Component &empty = rig.key(7);
+    check(empty.keyPressed(juce::KeyPress{juce::KeyPress::spaceKey}),
+          "activate a zero-count fifths sector with Space");
+    rig.wait([&] { return rig.model.page.total == 0; }, "zero-count wedge filters to no results");
+    find<juce::Button>(rig.wheel, "library-fifths-all").onClick();
+    rig.wait([&] { return rig.model.page.total == 102; }, "all tones preserve search text");
+    check(rig.search.getText() == "Alfa", "clearing tone leaves search intact");
+    for (const int width : {1100, 1120, 1199, 1280, 960})
+    {
+        rig.browser.setSize(width, 570);
+        const auto &manage = find<juce::Button>(rig.browser, "library-manage");
+        check(manage.isVisible() && manage.getWidth() >= 128 && rig.search.getWidth() >= 76,
+              "playlist management and search fit together with fifths open");
+    }
+    rig.source("Historial");
+    rig.wait([&] { return rig.model.page.total == 3; }, "switch to stored play history");
+    checkToneColumn(rig);
+    check(rig.table.getHeader().getColumnWidth(ui::BrowserTable::historyTime) >= 78,
+          "full history timestamp fits beside the tone column");
+    rig.search.setText("Alfa", false);
+    rig.search.onTextChange();
+    rig.wait([&] { return rig.model.page.total == 2; }, "filter history by text");
+    const auto &history = find<juce::Button>(rig.browser, "library-history-toggle");
+    check(history.isVisible() && history.getWidth() >= 157,
+          "session history control fits with fifths at minimum width");
+    rig.search.clear();
+    rig.search.onTextChange();
+    rig.wait([&] { return rig.model.page.total == 3; }, "restore all history rows");
+    check(rig.model.page.tones.keys[0] == 2 && rig.model.page.tones.unknown == 1,
+          "count repeated history appearances and unknown key separately");
+    find<juce::Button>(rig.wheel, "library-fifths-unknown").onClick();
+    rig.wait([&] { return rig.model.page.total == 1; }, "filter history by unknown key");
+    rig.source("Todas");
+    rig.wait([&] { return rig.model.page.total == 1 && rig.model.page.tones.keys[21] == 1; },
+             "carry the selected tone to a new origin");
+    find<juce::Button>(rig.wheel, "library-fifths-all").onClick();
+    rig.wait([&] { return rig.model.page.total == 3; }, "clear and count all catalogue tracks");
+}
+
+void checkDecks(Rig &rig, const Seeds &seeds, const juce::File &file)
+{
+    auto &status = find<juce::Label>(rig.wheel, "library-fifths-deck-b");
+    check(status.getText().contains(juce::String::fromUTF8("Vacío")) &&
+              !rig.key(0).getTitle().contains("Deck B"),
+          "an empty deck has no effective tone or fallback marker");
+    const auto a = rig.session.load(audio::Deck::a, file, seeds.major);
+    const auto b = rig.session.load(audio::Deck::b, file, seeds.major);
+    check(a && b, "load fixture into both real deck models");
+    rig.wait(
+        [&]
+        {
+            return rig.key(0).getTitle().contains("Deck A") &&
+                   rig.key(0).getTitle().contains("Deck B");
+        },
+        "show independent markers in same sector");
+    if (rig.live.decks[1].sound.keyLock)
+    {
+        rig.live.dispatch("b.keyLock", 1.F);
+        rig.live.dispatch("b.keyLock", 0.F);
+    }
+    rig.live.dispatch("b.pitch", .875F);
+    rig.wait([&] { return rig.key(1).getTitle().contains("Deck B"); },
+             "move effective deck key up one semitone");
+    rig.live.dispatch("b.pitch", .625F);
+    rig.wait([&] { return status.getText().contains("Entre tonos"); }, "mark uncertain pitch");
+    check(!rig.key(0).getTitle().contains("Deck B") && !rig.key(1).getTitle().contains("Deck B"),
+          "do not mark an exact sector for uncertain pitch");
+    rig.live.dispatch("b.keyLock", 1.F);
+    rig.live.dispatch("b.keyLock", 0.F);
+    rig.wait([&] { return rig.key(0).getTitle().contains("Deck B"); }, "respect key lock");
+    rig.browser.setDeckColours({4, 2});
+    const auto after = rig.session.snapshot();
+    check(after.decks[0].loadGeneration == a && after.decks[1].loadGeneration == b &&
+              !after.decks[0].playRequested && !after.decks[1].playRequested &&
+              after.decks[0].positionSeconds == 0. && after.decks[1].positionSeconds == 0.,
+          "wheel and theme exploration leave transport unchanged");
+}
+
+void checkTemporary(Rig &rig, const juce::File &directory)
+{
+    rig.browser.openFolder(directory);
+    rig.wait([&]
+             { return rig.table.getNumRows() == 3 && rig.key(0).getTitle().contains("1 pista"); },
+             "read tonal counts only for the temporary folder");
+    rig.key(21).onClick();
+    rig.wait([&] { return rig.table.getNumRows() == 1; }, "filter temporary tracks by exact tone");
+    rig.search.setText("Alfa", false);
+    rig.search.onTextChange();
+    rig.wait([&] { return rig.table.getNumRows() == 0; },
+             "combine text and tone in temporary scope");
+    find<juce::Button>(rig.wheel, "library-fifths-all").onClick();
+    rig.wait([&] { return rig.table.getNumRows() == 1; }, "return to temporary text results");
+}
+} // namespace
+
+void checkFifthsWheel()
+{
+    const WheelFixture isolated;
+    const fixture::SilentFile major(isolated.directory, "Alfa", 48000, 16);
+    const fixture::SilentFile minor(isolated.directory, "Beta", 48000, 16);
+    const fixture::SilentFile unknown(isolated.directory, "Gamma", 48000, 16);
+    const auto path =
+        isolated.directory.getChildFile("catalog.sqlite3").getFullPathName().toStdString();
+    const auto seeds = seed(path, {major.file, minor.file, unknown.file});
+    Rig rig(path);
+    rig.wait([&] { return rig.model.ready; }, "open fifths catalogue");
+    checkCatalogue(rig);
+    checkDecks(rig, seeds, major.file);
+    rig.browser.setDeckColours({});
+    rig.table.selectRow(1);
+    check(find<juce::Label>(rig.wheel, "library-fifths-selection").getText() == ui::toneName(21),
+          "capture the current tonal selection in the default palette");
+    const auto gallery =
+        juce::File::getCurrentWorkingDirectory().getChildFile("fifths-wheel-screens");
+    check(gallery.createDirectory().wasOk(), "create fifths screenshots");
+    fixture::capture(rig.browser, gallery, "quintas-960");
+    rig.browser.setSize(960, 494);
+    fixture::capture(rig.browser, gallery, "quintas-compacta");
+    rig.browser.setSize(1280, 690);
+    fixture::capture(rig.browser, gallery, "quintas-1280");
+    rig.browser.setSize(1920, 920);
+    fixture::capture(rig.browser, gallery, "quintas-1920", 2);
+    checkTemporary(rig, isolated.directory);
+}

@@ -97,9 +97,9 @@ void ClipStudio::Impl::remember(std::vector<EditSnapshot> &history, EditSnapshot
 
 void ClipStudio::Impl::applyEdit(ClipJob job, clips::Project next)
 {
-    bool nameOnly = job == ClipJob::rename;
+    bool metadataOnly = job == ClipJob::metadata;
     ClipWaves nextWaves;
-    if (job == ClipJob::rename || job == ClipJob::edit)
+    if (job == ClipJob::metadata || job == ClipJob::edit)
     {
         nextWaves = remapWaves(current(), waves, next);
         future.clear();
@@ -107,18 +107,18 @@ void ClipStudio::Impl::applyEdit(ClipJob job, clips::Project next)
     else
     {
         auto &history = job == ClipJob::undo ? past : future;
-        nameOnly = history.back().nameOnly;
+        metadataOnly = history.back().metadataOnly;
         nextWaves = std::move(history.back().waves);
         history.pop_back();
     }
     if (current().patternId != next.patternId)
         stopListening();
     remember(job == ClipJob::undo ? future : past,
-             {std::move(current()), std::move(waves), nameOnly});
+             {std::move(current()), std::move(waves), metadataOnly});
     current() = std::move(next);
     waves = std::move(nextWaves);
     say(tr("Montaje guardado en este equipo."));
-    if (!nameOnly)
+    if (!metadataOnly)
         refreshLoop();
 }
 
@@ -185,7 +185,7 @@ void ClipStudio::Impl::accept(ClipResult result)
         return deliver(std::move(result.rendered));
     if (job == ClipJob::capture)
         return acceptCapture(std::move(result));
-    if (job == ClipJob::rename || job == ClipJob::edit || job == ClipJob::undo ||
+    if (job == ClipJob::metadata || job == ClipJob::edit || job == ClipJob::undo ||
         job == ClipJob::redo)
         return applyEdit(job, std::move(result.projects.front()));
     if (job == ClipJob::open)
@@ -363,7 +363,7 @@ void ClipStudio::Impl::restore(ClipJob job)
         say(tr("El banco recuperado no cabe junto a las tomas nuevas."));
         return;
     }
-    if (!entry.nameOnly || current().patternId != next.patternId)
+    if (!entry.metadataOnly || current().patternId != next.patternId)
         stopListening();
     start({job, next, {}}, undoing ? "Deshaciendo…" : "Rehaciendo…");
 }

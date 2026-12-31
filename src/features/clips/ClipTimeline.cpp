@@ -52,6 +52,7 @@ ClipTimeline::ClipTimeline(app::ClipStudio &model)
             editLevel(currentLane, part);
     };
     addChildComponent(hitLevel);
+    updateLaneNames();
     refreshSelection();
 }
 
@@ -60,7 +61,7 @@ auto ClipTimeline::laneRect(int laneIndex) const -> juce::Rectangle<int>
     const auto height = std::max(0, getHeight() - kRuler);
     const auto top = height * laneIndex / kLanes;
     const auto bottom = height * (laneIndex + 1) / kLanes;
-    return {kGutter, kRuler + top, std::max(0, getWidth() - kGutter - 3), bottom - top};
+    return {gutter(), kRuler + top, std::max(0, getWidth() - gutter() - 3), bottom - top};
 }
 
 auto ClipTimeline::laneAt(int y) const -> int
@@ -78,11 +79,11 @@ void ClipTimeline::resized()
         const auto lane = laneRect(static_cast<int>(i));
         const auto height = std::clamp(lane.getHeight() - 4, 0, 30);
         const auto y = lane.getCentreY() - height / 2;
-        lanes[i].setBounds(4, y, 24, height);
-        levels[i].setBounds(32, y, 44, height);
-        mutes[i].setBounds(80, y, 27, height);
+        lanes[i].setBounds(4, y, laneButtonWidth, height);
+        levels[i].setBounds(laneButtonWidth + 8, y, 44, height);
+        mutes[i].setBounds(laneButtonWidth + 56, y, 27, height);
     }
-    hitLevel.setBounds(4, 2, kGutter - 8, kRuler - 4);
+    hitLevel.setBounds(4, 2, gutter() - 8, kRuler - 4);
 }
 
 auto ClipTimeline::trackEnd() const -> int { return studio.project().bars * clips::kBar; }
@@ -91,14 +92,14 @@ auto ClipTimeline::viewEnd() const -> int { return bar > 0 ? bar * clips::kBar :
 
 auto ClipTimeline::xAt(int tick) const -> float
 {
-    return static_cast<float>(kGutter) +
+    return static_cast<float>(gutter()) +
            static_cast<float>((tick - viewStart()) * laneRect(0).getWidth()) /
                static_cast<float>(viewEnd() - viewStart());
 }
 
 auto ClipTimeline::tickAt(int x) const -> int
 {
-    return viewStart() + std::clamp((x - kGutter) * (viewEnd() - viewStart()) /
+    return viewStart() + std::clamp((x - gutter()) * (viewEnd() - viewStart()) /
                                         std::max(1, laneRect(0).getWidth()),
                                     0, viewEnd() - viewStart());
 }
@@ -106,6 +107,30 @@ auto ClipTimeline::tickAt(int x) const -> int
 auto ClipTimeline::quantize(int tick) const -> int
 {
     return std::clamp((tick + step / 2) / step * step, 0, trackEnd());
+}
+
+void ClipTimeline::updateLaneNames()
+{
+    int width = kLaneButtonWidth;
+    for (std::size_t i = 0; i < lanes.size(); ++i)
+    {
+        const auto name = clipText(studio.project().laneNames[i]);
+        const auto number = juce::String(static_cast<int>(i + 1));
+        const auto display = name == "Carril " + number ? number : name;
+        lanes[i].setButtonText(display);
+        lanes[i].setTitle(tr("Seleccionar carril ") + name);
+        lanes[i].setTooltip(name);
+        if (display != number)
+            width = std::max(
+                width,
+                juce::GlyphArrangement::getStringWidthInt(style::font(13.F, true), display) + 16);
+    }
+    width = std::min(width, 126);
+    if (width != laneButtonWidth)
+    {
+        laneButtonWidth = width;
+        resized();
+    }
 }
 
 void ClipTimeline::refreshSelection()
@@ -133,6 +158,7 @@ void ClipTimeline::refreshSelection()
 
 void ClipTimeline::updateProject(bool changedProject)
 {
+    updateLaneNames();
     const auto previousPattern = pattern;
     pattern = studio.project().patternId;
     const auto differentPattern = previousPattern != pattern;
@@ -218,6 +244,23 @@ void ClipTimeline::setBar(int oneBased)
     updateVisibleBar(std::clamp(oneBased, 0, studio.project().bars));
     if (cursor < viewStart() || (cursor >= viewEnd() && cursor < trackEnd()))
         cursor = viewStart();
+    refreshSelection();
+}
+
+void ClipTimeline::returnFromPiano(int lane, std::optional<int> changedBar,
+                                   std::optional<clips::Part> part)
+{
+    int position = cursor;
+    if (part && selectionCount() < 2 && (chosen.empty() || chosen.front() != *part))
+    {
+        chosen = {*part};
+        selectionAnchor = *part;
+        position = part->start;
+    }
+    currentLane = lane;
+    if (changedBar)
+        updateVisibleBar(*changedBar);
+    cursor = std::clamp(position, viewStart(), viewEnd());
     refreshSelection();
 }
 

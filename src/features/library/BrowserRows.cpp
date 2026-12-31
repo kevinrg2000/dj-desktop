@@ -261,7 +261,7 @@ void TrackBrowser::movePlaylist(int delta)
     const auto target = query.offset + table.selected() + delta;
     if (libraryModel.queueEditing() || !track || !track->item ||
         (query.playlistSort || query.descending) || !query.text.empty() || !query.genre.empty() ||
-        query.available || target < 0 || target >= libraryModel.page.total)
+        query.available || query.tone || target < 0 || target >= libraryModel.page.total)
         return;
     movingItem = track->item;
     moveOrigin = query.offset;

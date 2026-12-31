@@ -214,6 +214,8 @@ void TrackBrowser::changeSource(int index)
     libraryModel.preview({});
     discovering = false;
     source = next;
+    restoreToneRow = 0;
+    toneReturn.reset();
     query.sort = library::Sort::bpm;
     query.descending = false;
     query.playlistSort = false;

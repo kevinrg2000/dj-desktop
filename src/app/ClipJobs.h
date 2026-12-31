@@ -15,7 +15,7 @@ enum class ClipJob
     capture,
     preservePitch,
     edit,
-    rename,
+    metadata,
     undo,
     redo,
     render,
@@ -71,7 +71,7 @@ struct ClipStudio::Impl
     {
         clips::Project project;
         ClipWaves waves;
-        bool nameOnly{};
+        bool metadataOnly{};
     };
     std::vector<EditSnapshot> past, future;
     std::array<std::optional<Anchor>, 3> anchors;

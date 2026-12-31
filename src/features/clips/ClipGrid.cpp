@@ -51,7 +51,7 @@ void ClipTimeline::paintGrid(juce::Graphics &g)
     g.setFont(style::numberFont(13));
     g.setColour(style::kSecondary);
     if (!hitLevel.isVisible())
-        g.drawText("4/4", 4, 0, kGutter - 6, kRuler, juce::Justification::centred);
+        g.drawText("4/4", 4, 0, gutter() - 6, kRuler, juce::Justification::centred);
     for (int i = 0; i < kLanes; ++i)
     {
         const auto area = laneRect(i);

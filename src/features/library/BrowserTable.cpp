@@ -215,6 +215,7 @@ void BrowserTable::resized()
     const auto width = std::max(0, table.getWidth() - 16);
     const auto compact = width < 900;
     const auto wide = width >= 1250;
+    const auto narrowFifths = fifthsVisible && width < 550;
     table.setHeaderHeight(docked ? (compact ? 22 : wide ? 29 : 25) : kHeaderHeight);
     table.setRowHeight(docked ? (compact ? 27 : wide ? 34 : 30) : (compact ? 33 : wide ? 41 : 37));
     for (const auto &column : kColumns)
@@ -225,10 +226,20 @@ void BrowserTable::resized()
                 ? (column.id == deck || column.id == title || column.id == bpm || column.id == key)
                 : !column.secondary || wide ||
                       (!compact && (column.id == album || column.id == format)));
-    header.setColumnWidth(artist, std::clamp(width / 6, 92, 230));
+    header.setColumnWidth(deck, narrowFifths ? 38 : 48);
+    header.setColumnWidth(historyDeck, narrowFifths ? 40 : 48);
+    header.setColumnWidth(bpm, narrowFifths ? 65 : 78);
+    header.setColumnWidth(key, narrowFifths ? 63 : 70);
+    header.setColumnWidth(artist, std::clamp(width / 6, narrowFifths ? 64 : 92, 230));
     const auto fixed = header.getTotalWidth() - header.getColumnWidth(title);
-    header.setColumnWidth(title, std::max(150, width - fixed));
+    header.setColumnWidth(title, std::max(narrowFifths ? 96 : 150, width - fixed));
     table.setMinimumContentWidth(header.getTotalWidth());
+}
+
+void BrowserTable::setFifthsVisible(bool visible)
+{
+    if (visible != std::exchange(fifthsVisible, visible))
+        resized();
 }
 
 void BrowserTable::setHistory(bool enabled)

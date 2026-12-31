@@ -42,7 +42,8 @@ auto validSyncedTake(const Clip &clip) -> bool
 
 auto validClip(const Clip &clip, int bpm100) -> bool
 {
-    if (!validId(clip.id) || !validName(clip.name) || clip.source < 0 || clip.source > 3)
+    if (!validNote(clip.rootNote) || !validId(clip.id) || !validName(clip.name) ||
+        clip.source < 0 || clip.source > 3)
         return false;
     if (clip.preservePitch)
         return canPreservePitch(clip, bpm100);
@@ -88,6 +89,9 @@ auto inBounds(const std::vector<Clip> &clips, int bars, const Part &part) -> boo
         part.lane >= kLanes || part.length <= 0 || part.length > end || !validLevel(part.gain))
         return false;
     const auto &clip = clips[static_cast<std::size_t>(part.clip)];
+    if (part.semitones < -kOctave || part.semitones > kOctave ||
+        !validNote(clip.rootNote + part.semitones))
+        return false;
     return part.start >= 0 && part.start <= end - part.length && part.offset >= 0 &&
            part.offset <= clip.ticks() - part.length;
 }
@@ -195,6 +199,7 @@ auto canPreservePitch(const Clip &clip, int bpm100) -> bool
 auto valid(const Project &project) -> bool
 {
     if (!validTempo(project.bpm100) || !validId(project.id) || !validName(project.name) ||
+        !std::ranges::all_of(project.laneNames, validSoundName) ||
         project.clips.size() > kMaxBankSize || !validBank(project) ||
         project.others.size() >= kMaxPatterns || project.sequence.empty() ||
         project.sequence.size() > kMaxBlocks ||
@@ -291,8 +296,9 @@ auto cut(Project &project, int index, int from, int to) -> bool
     if (from < original.start || to > end || from > to || from == end || to == original.start)
         return false;
 
-    const Part right{original.clip, original.lane, to, original.offset + (to - original.start),
-                     end - to,      original.gain};
+    const Part right{
+        original.clip, original.lane,     to, original.offset + (to - original.start), end - to,
+        original.gain, original.semitones};
     if (from == original.start)
     {
         if (to == end)

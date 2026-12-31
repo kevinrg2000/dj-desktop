@@ -27,7 +27,7 @@ auto integer(sql::Statement &statement, int column) -> int
 void readClips(sqlite3 *db, Project &project)
 {
     sql::Statement rows(
-        db, "SELECT ordinal,id,name,source,bars,rate,frames,steps,synced,preserve_pitch "
+        db, "SELECT ordinal,id,name,source,bars,rate,frames,steps,synced,preserve_pitch,root_note "
             "FROM recordings "
             "WHERE project=? ORDER BY ordinal");
     rows.bind(1, project.id);
@@ -41,14 +41,15 @@ void readClips(sqlite3 *db, Project &project)
             throw std::runtime_error("No se pudo reconstruir el banco de clips.");
         project.clips.push_back({rows.text(1), rows.text(2), integer(rows, 3), integer(rows, 4),
                                  integer(rows, 5), static_cast<std::uint64_t>(rows.integer(6)),
-                                 integer(rows, 7), synced == 1, preservePitch == 1});
+                                 integer(rows, 7), synced == 1, preservePitch == 1,
+                                 integer(rows, 10)});
     }
 }
 
 void readParts(sqlite3 *db, std::string_view project, Pattern &pattern)
 {
-    sql::Statement rows(db, "SELECT ordinal,clip,lane,position,offset,duration,gain FROM parts "
-                            "WHERE project=? AND pattern=? ORDER BY ordinal");
+    sql::Statement rows(db, "SELECT ordinal,clip,lane,position,offset,duration,gain,semitones "
+                            "FROM parts WHERE project=? AND pattern=? ORDER BY ordinal");
     rows.bind(1, project);
     rows.bind(2, static_cast<std::int64_t>(pattern.id));
     while (rows.step())
@@ -57,7 +58,8 @@ void readParts(sqlite3 *db, std::string_view project, Pattern &pattern)
             rows.integer(0) != static_cast<std::int64_t>(pattern.parts.size()))
             throw std::runtime_error("No se pudo reconstruir el montaje de Compases.");
         pattern.parts.push_back({integer(rows, 1), integer(rows, 2), integer(rows, 3),
-                                 integer(rows, 4), integer(rows, 5), integer(rows, 6)});
+                                 integer(rows, 4), integer(rows, 5), integer(rows, 6),
+                                 integer(rows, 7)});
     }
 }
 
@@ -120,13 +122,16 @@ void readSequence(sqlite3 *db, Project &project)
 
 auto readProjects(sqlite3 *db) -> std::vector<Project>
 {
-    sql::Statement rows(db, "SELECT id,name,bpm FROM projects ORDER BY revision DESC");
+    sql::Statement rows(db, "SELECT id,name,bpm,lane_a,lane_b,lane_c,lane_d FROM projects "
+                            "ORDER BY revision DESC");
     std::vector<Project> result;
     while (rows.step())
     {
         if (result.size() >= kMaxProjects)
             throw std::runtime_error("El almacén supera el límite de proyectos de Compases.");
         Project project{rows.text(0), rows.text(1), integer(rows, 2), {}, {}};
+        for (int lane = 0; lane < kLanes; ++lane)
+            project.laneNames[static_cast<std::size_t>(lane)] = rows.text(3 + lane);
         readClips(db, project);
         readPatterns(db, project);
         readSequence(db, project);
@@ -152,13 +157,18 @@ void saveHeader(sqlite3 *db, const Project &project)
         throw std::runtime_error("El contador de proyectos de Compases está lleno.");
     limit.finish();
 
-    sql::Statement insert(
-        db, "INSERT INTO projects(id,name,bpm,revision) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE "
-            "SET name=excluded.name,bpm=excluded.bpm,revision=excluded.revision");
+    sql::Statement insert(db,
+                          "INSERT INTO projects(id,name,bpm,revision,lane_a,lane_b,lane_c,lane_d) "
+                          "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                          "name=excluded.name,bpm=excluded.bpm,revision=excluded.revision,"
+                          "lane_a=excluded.lane_a,lane_b=excluded.lane_b,"
+                          "lane_c=excluded.lane_c,lane_d=excluded.lane_d");
     insert.bind(1, project.id);
     insert.bind(2, project.name);
     insert.bind(3, static_cast<std::int64_t>(project.bpm100));
     insert.bind(4, nextRevision + 1);
+    for (int lane = 0; lane < kLanes; ++lane)
+        insert.bind(5 + lane, project.laneNames[static_cast<std::size_t>(lane)]);
     insert.finish();
 }
 
@@ -166,7 +176,7 @@ void saveClips(sqlite3 *db, const Project &project)
 {
     sql::Statement add(
         db, "INSERT INTO recordings(project,ordinal,id,name,source,bars,rate,frames,steps,synced,"
-            "preserve_pitch) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
+            "preserve_pitch,root_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
     std::int64_t ordinal{};
     for (const auto &clip : project.clips)
     {
@@ -181,6 +191,7 @@ void saveClips(sqlite3 *db, const Project &project)
         add.bind(9, static_cast<std::int64_t>(clip.steps));
         add.bind(10, static_cast<std::int64_t>(clip.synced));
         add.bind(11, static_cast<std::int64_t>(clip.preservePitch));
+        add.bind(12, static_cast<std::int64_t>(clip.rootNote));
         add.finish();
         add.reset();
     }
@@ -199,7 +210,7 @@ void removeRows(sqlite3 *db, const Project &project)
 void saveParts(sqlite3 *db, const Project &project, const Pattern &pattern)
 {
     sql::Statement add(db, "INSERT INTO parts(project,pattern,ordinal,clip,lane,position,offset,"
-                           "duration,gain) VALUES(?,?,?,?,?,?,?,?,?)");
+                           "duration,gain,semitones) VALUES(?,?,?,?,?,?,?,?,?,?)");
     std::int64_t ordinal{};
     const auto id = static_cast<std::int64_t>(pattern.id);
     for (const auto &part : pattern.parts)
@@ -213,6 +224,7 @@ void saveParts(sqlite3 *db, const Project &project, const Pattern &pattern)
         add.bind(7, static_cast<std::int64_t>(part.offset));
         add.bind(8, static_cast<std::int64_t>(part.length));
         add.bind(9, static_cast<std::int64_t>(part.gain));
+        add.bind(10, static_cast<std::int64_t>(part.semitones));
         add.finish();
         add.reset();
     }

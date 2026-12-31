@@ -41,6 +41,23 @@ auto Library::referenceKey(std::size_t i) const -> int
                : -1;
 }
 
+auto Library::deckTone(const app::ViewState &view, std::size_t index) const -> DeckTone
+{
+    const auto &track = view.tracks[index];
+    if (!live || !track.source || !track.source->analysis || track.loading ||
+        track.generation == 0 || track.generation != view.engine.decks[index].loadGeneration)
+        return {};
+    const auto &side = live->decks[index];
+    if (side.generation != track.generation || !side.trackReady)
+        return {};
+    const auto key = track.source->analysis->key;
+    const auto speed = side.speed();
+    if (!validKey(key) || !std::isfinite(speed) || speed <= 0.F)
+        return {};
+    const auto pitched = pitchedKey(key, speed, side.sound.keyLock);
+    return {pitched, pitched < 0};
+}
+
 void Library::validateSuggestion()
 {
     if (!suggestionTicket)

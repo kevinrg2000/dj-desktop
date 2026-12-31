@@ -18,6 +18,15 @@ En **Compases** puedes combinar tus propios sonidos y fragmentos autorizados de 
 5. Para **duplicar**, mantén ⌘ y arrastra desde un clip. Para **pintar**, elige una toma del Banco, mantén ⌘ y arrastra desde un hueco. ⌥ + arrastrar borra las apariciones que atravieses. Esc cancela antes de soltar. Deshacer revierte el gesto completo. El selector de compás cambia la vista sin modificar los clips.
 6. En el Banco, selecciona varias tomas y arrástralas a la rejilla o pulsa Intro para insertarlas en orden. Eliminar abre una confirmación. Si alguna toma se usa en un patrón, se indica dónde y se conserva toda la selección. Quita primero las apariciones en la rejilla. Borrar una toma del Banco conserva el WAV original.
 
+## Editar notas en un carril
+
+1. Abre **Piano** en el carril que quieras editar. En **Nombre del carril**, escribe por ejemplo «Voz» y pulsa **Guardar**. El nombre se comparte entre los patrones de ese proyecto.
+2. Elige la toma del **Banco** que usarás para las notas nuevas. En **Nota de referencia**, elige la tecla que corresponde al sonido original. Si tienes una voz aislada que canta un La, indica ese La. Para percusión puedes dejar la referencia por defecto. Cambiarla actualiza las etiquetas de todas las apariciones de esa toma y conserva cómo suenan.
+3. Haz clic en un hueco de la rejilla o mueve el cursor con las flechas y pulsa **Intro**. Un compás tiene 16 pasos. Para desplazar una nota, arrástrala o usa las flechas. Puedes subir o bajar hasta una octava respecto a la referencia. Al cambiar la altura se conserva la duración en la rejilla. En sonidos complejos pueden aparecer cambios de textura, sobre todo en los extremos.
+4. Arrastra los bordes para recortar o recuperar audio. También puedes elegir **Duración** o usar **Mayús + ←/→**. La duración llega hasta la siguiente nota del carril, el final de la toma o el final del patrón, lo que ocurra primero. Para repetir un sonido corto, selecciona la nota y usa **⌘ + D**. **Borrar** quita la nota seleccionada, **Esc** cancela el gesto y **Deshacer** recupera la edición.
+5. Pulsa **Ver carriles** para volver al montaje. Puedes superponer hasta cuatro líneas, con una nota o clip a la vez en cada línea. Para combinar platillos, voz y bajo necesitas una toma de cada uno. Escribir el nombre del instrumento no lo aísla de una canción.
+6. Escucha el montaje con **Play** y revisa la salida elegida. Usa **Enviar a A…** o **Enviar a B…** para cargar la mezcla en pausa en un deck libre. También puedes usarla en Sampler o exportarla a WAV.
+
 ## Variar y ordenar
 
 **Repetir** crea otro bloque vinculado al mismo patrón. Los bloques marcados con ↔ se actualizan juntos. **Duplicar patrón…** crea una copia independiente y permite elegir solo algunos compases. **Nuevo patrón…** empieza en blanco. Se pueden conservar hasta 16 patrones por proyecto.
@@ -78,7 +87,7 @@ Con un proyecto de 120 BPM, coloca dos compases en el primer carril, seleccióna
 
 ## Guardado y recuperación
 
-Estudio de Compases migra el almacén de las versiones 1, 2 y 3 a la 4 al abrir el editor. Antes de confirmar, crea un respaldo local de la base anterior en una carpeta con prefijo `respaldo-v`. Las tomas WAV se conservan por separado. Las aplicaciones anteriores no pueden abrir directamente la versión 4. Para conservar la opción de volver a una versión anterior, guarda previamente una copia privada de la carpeta de Compases con la aplicación cerrada. Si vienes de una edición anterior a Análisis 9, conserva también la carpeta de Biblioteca.
+Al abrir el almacén de Compases, la app migra las versiones 1 a 6 al formato 7. Los clips anteriores conservan la afinación original. Cada toma parte de Do4 como referencia editable y los carriles reciben nombres del 1 al 4. Antes de confirmar, crea un respaldo local de la base anterior en una carpeta con prefijo `respaldo-v`. Las tomas WAV se conservan por separado. Las aplicaciones anteriores no pueden abrir directamente la versión 7. Para conservar la opción de volver a una versión anterior, guarda previamente una copia privada de la carpeta de Compases con la aplicación cerrada. Si vienes de una edición anterior a Análisis 9, conserva también la carpeta de Biblioteca.
 
 Los proyectos y las tomas se guardan en la carpeta privada `~/Library/Application Support/DJ Desktop/Compases/`. La base `clips.sqlite3` contiene el montaje y las referencias a las tomas WAV. No se modifican las pistas originales. Evita mover o editar estos archivos mientras la aplicación está abierta y conserva una copia de seguridad de la carpeta si necesitas trasladar el trabajo.
 

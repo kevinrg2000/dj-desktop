@@ -103,7 +103,7 @@ void ClipTimeline::mouseExit(const juce::MouseEvent &)
 
 void ClipTimeline::mouseDown(const juce::MouseEvent &event)
 {
-    if (event.x < kGutter || event.x >= laneRect(0).getRight())
+    if (event.x < gutter() || event.x >= laneRect(0).getRight())
         return;
     if (isShowing())
         grabKeyboardFocus();

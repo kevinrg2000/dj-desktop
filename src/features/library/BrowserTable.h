@@ -73,6 +73,7 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
     void focusSelection();
     void setDocked(bool);
     void setHistory(bool);
+    void setFifthsVisible(bool);
     void setReanalysis(const library::ReanalysisProgress *);
     void setSuggestion(library::Id, const juce::String &);
     void setSort(library::Sort sort, bool descending, bool manualPlaylist = false);
@@ -90,7 +91,7 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
     std::function<juce::var(int)> onDrag;
 
   private:
-    bool historyView{};
+    bool historyView{}, fifthsVisible{};
     app::DeckColours deckColours;
     class NamedTable final : public juce::TableListBox
     {

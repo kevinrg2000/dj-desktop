@@ -20,7 +20,7 @@ namespace sql = library::sql;
 struct Sandbox
 {
     fs::path root =
-        fs::temp_directory_path() /
+        fs::canonical(fs::temp_directory_path()) /
         ("dj-clips-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 
     Sandbox()
@@ -157,9 +157,24 @@ void createLegacyV3(const fs::path &folder)
     )SQL");
 }
 
+void downgradeToV6(const fs::path &folder)
+{
+    const auto db = sql::open(folder / "clips.sqlite3");
+    sql::execute(db.get(), R"SQL(
+        ALTER TABLE projects DROP COLUMN lane_a;
+        ALTER TABLE projects DROP COLUMN lane_b;
+        ALTER TABLE projects DROP COLUMN lane_c;
+        ALTER TABLE projects DROP COLUMN lane_d;
+        ALTER TABLE recordings DROP COLUMN root_note;
+        ALTER TABLE parts DROP COLUMN semitones;
+        PRAGMA user_version=6;
+    )SQL");
+}
+
 void removeSyncColumn(const fs::path &folder)
 {
     // Reproduce the preceding schema, where every recording was a manual take or sample.
+    downgradeToV6(folder);
     const auto db = sql::open(folder / "clips.sqlite3");
     sql::execute(db.get(), "ALTER TABLE recordings DROP COLUMN preserve_pitch; "
                            "ALTER TABLE recordings DROP COLUMN synced; PRAGMA user_version=4");
@@ -262,7 +277,9 @@ TEST_CASE("Compases migrates projects and old takes without modifying WAV bytes"
     const auto db = sql::open(folder / "clips.sqlite3");
     sql::Statement version(db.get(), "PRAGMA user_version");
     REQUIRE(version.step());
-    CHECK(version.integer(0) == 6);
+    CHECK(version.integer(0) == 7);
+    CHECK(saved.laneNames == Project{}.laneNames);
+    CHECK(saved.clips.front().rootNote == 60);
     CHECK(saved.patternId == 0);
     CHECK(saved.title == "Base");
     CHECK(saved.bars == 8);
@@ -491,6 +508,7 @@ TEST_CASE("Compases migrates v5 and saves pitch settings per take without rewrit
         wave = store.write(take.id, silence(take));
     }
     const auto original = bytes(wave);
+    downgradeToV6(folder);
     {
         const auto db = sql::open(folder / "clips.sqlite3");
         sql::execute(db.get(),
@@ -570,6 +588,124 @@ TEST_CASE("Compases preserves the saved tempo when a marked take exceeds the new
     CHECK(store.projects().at(0).bpm100 == mix.bpm100);
 }
 
+TEST_CASE("Compases migrates the v6 piano defaults and keeps a snapshot and immutable take",
+          "[clips]")
+{
+    const Sandbox data;
+    const auto folder = data.userData();
+    auto mix = project();
+    auto &clip = mix.clips.front();
+    clip.synced = true;
+    clip.preservePitch = true;
+    Pattern variation{.id = 9, .title = "Variación"};
+    variation.parts = {{1, 3, 24, 0, 8, 73}};
+    mix.others.push_back(variation);
+    mix.sequence = {0, 9, 0};
+    fs::path wave;
+    {
+        ClipStore store(folder);
+        wave = store.write(clip.id, silence(clip));
+        store.save(mix);
+    }
+    const auto original = bytes(wave);
+    downgradeToV6(folder);
+    const auto writer = sql::open(folder / "clips.sqlite3");
+    sql::execute(writer.get(), "PRAGMA journal_mode=WAL; UPDATE projects SET name='Desde WAL'");
+    {
+        ClipStore store(folder);
+        auto restored = store.projects().at(0);
+        CHECK(restored.name == "Desde WAL");
+        CHECK(restored.laneNames == Project{}.laneNames);
+        CHECK(restored.parts == mix.parts);
+        CHECK(restored.others == mix.others);
+        CHECK(restored.sequence == mix.sequence);
+        CHECK(restored.clips.at(0).rootNote == 60);
+        CHECK(restored.clips.at(1).rootNote == 60);
+        CHECK(restored.clips.at(0).preservePitch);
+        CHECK(store.read(restored.clips.at(0))->left.size() == clip.frames);
+
+        restored.laneNames = {"Voz ñ", "Bajo", "Platillos", "用户"};
+        restored.clips.at(0).rootNote = 0;
+        restored.clips.at(1).rootNote = 127;
+        restored.parts.at(0).semitones = 12;
+        restored.parts.at(1).semitones = -12;
+        restored.others.at(0).parts.at(0).semitones = -5;
+        store.save(restored);
+        mix = std::move(restored);
+    }
+    ClipStore reopened(folder);
+    const auto restored = reopened.projects().at(0);
+    CHECK(restored.laneNames == mix.laneNames);
+    CHECK(restored.parts == mix.parts);
+    CHECK(restored.others == mix.others);
+    CHECK(restored.sequence == mix.sequence);
+    CHECK(restored.clips.at(0).rootNote == 0);
+    CHECK(restored.clips.at(1).rootNote == 127);
+    CHECK(bytes(wave) == original);
+
+    const auto backupPath = folder / "respaldo-v6-1" / "clips.sqlite3";
+    REQUIRE(fs::is_regular_file(backupPath));
+    const auto backup = sql::open(backupPath);
+    sql::Statement version(backup.get(), "PRAGMA user_version");
+    REQUIRE(version.step());
+    CHECK(version.integer(0) == 6);
+    sql::Statement row(backup.get(), "SELECT projects.name,preserve_pitch FROM projects "
+                                     "JOIN recordings ON recordings.project=projects.id "
+                                     "WHERE recordings.ordinal=0");
+    REQUIRE(row.step());
+    CHECK(row.text(0) == "Desde WAL");
+    CHECK(row.integer(1) == 1);
+    CHECK_FALSE(fs::exists(folder / "respaldo-v6-2"));
+}
+
+TEST_CASE("Compases rejects out-of-range piano data without changing the saved project", "[clips]")
+{
+    const Sandbox data;
+    const auto folder = data.userData();
+    auto mix = project();
+    ClipStore store(folder);
+    store.save(mix);
+    SECTION("blank lane name") { mix.laneNames.at(2) = "  "; }
+    SECTION("invalid reference note") { mix.clips.at(0).rootNote = 128; }
+    SECTION("invalid transposition") { mix.parts.at(0).semitones = -13; }
+    SECTION("resulting note below MIDI range")
+    {
+        mix.clips.at(0).rootNote = 0;
+        mix.parts.at(0).semitones = -1;
+    }
+    SECTION("resulting note above MIDI range in an inactive pattern")
+    {
+        mix.clips.at(0).rootNote = 127;
+        Pattern variation{.id = 9, .title = "Variación"};
+        variation.parts = {{0, 0, 0, 0, 16, 100, 1}};
+        mix.others.push_back(variation);
+    }
+    CHECK_THROWS_AS(store.save(mix), std::runtime_error);
+    const auto saved = store.projects().at(0);
+    CHECK(saved.laneNames == Project{}.laneNames);
+    CHECK(saved.clips.at(0).rootNote == 60);
+    CHECK(saved.parts == project().parts);
+    CHECK(saved.others.empty());
+}
+
+TEST_CASE("Compases validates persisted piano data", "[clips]")
+{
+    const Sandbox data;
+    const auto folder = data.userData();
+    ClipStore store(folder);
+    store.save(project());
+    const auto db = sql::open(folder / "clips.sqlite3");
+    CHECK_THROWS_AS(sql::execute(db.get(), "UPDATE recordings SET root_note=-1"),
+                    std::runtime_error);
+    CHECK_THROWS_AS(sql::execute(db.get(), "UPDATE parts SET semitones=13"), std::runtime_error);
+    SECTION("invalid lane name") { sql::execute(db.get(), "UPDATE projects SET lane_b=' '"); }
+    SECTION("invalid resulting note")
+    {
+        sql::execute(db.get(), "UPDATE recordings SET root_note=127; UPDATE parts SET semitones=1");
+    }
+    CHECK_THROWS_AS(store.projects(), std::runtime_error);
+}
+
 TEST_CASE("Compases rejects an invalid sync designation without changing saved takes", "[clips]")
 {
     const Sandbox data;
@@ -612,6 +748,26 @@ TEST_CASE("Compases rolls back the v4 migration when an old take is invalid", "[
     CHECK_THROWS_AS(ClipStore(folder), std::runtime_error);
     CHECK(bytes(database) == before);
     CHECK_FALSE(fs::exists(folder / "respaldo-v4-1"));
+}
+
+TEST_CASE("Compases rolls back the v6 migration when a saved pattern is invalid", "[clips]")
+{
+    const Sandbox data;
+    const auto folder = data.userData();
+    {
+        ClipStore store(folder);
+        store.save(project());
+    }
+    downgradeToV6(folder);
+    const auto database = folder / "clips.sqlite3";
+    {
+        const auto db = sql::open(database);
+        sql::execute(db.get(), "UPDATE parts SET offset=127");
+    }
+    const auto before = bytes(database);
+    CHECK_THROWS_AS(ClipStore(folder), std::runtime_error);
+    CHECK(bytes(database) == before);
+    CHECK_FALSE(fs::exists(folder / "respaldo-v6-1"));
 }
 
 TEST_CASE("Compases rolls back a v3 migration with an invalid clip offset", "[clips]")
@@ -718,15 +874,19 @@ TEST_CASE("Compases rolls back all edits when a row cannot be stored", "[clips]"
                                    "WHEN NEW.position=8 BEGIN SELECT Raise(ABORT,'fixture'); END");
     auto edit = before;
     edit.name = "Cambio";
-    edit.parts.front() = {0, 0, 8, 0, 16};
+    edit.laneNames.front() = "Voz";
+    edit.clips.front().rootNote = 63;
+    edit.parts.front() = {0, 0, 8, 0, 16, 100, -2};
     REQUIRE(valid(edit));
     REQUIRE_THROWS_AS(store.save(edit), std::runtime_error);
 
     const auto after = store.projects();
     REQUIRE(after.size() == 1);
     CHECK(after.front().name == before.name);
+    CHECK(after.front().laneNames == before.laneNames);
     CHECK(after.front().parts == before.parts);
-    CHECK(after.front().clips.size() == 2);
+    REQUIRE(after.front().clips.size() == 2);
+    CHECK(after.front().clips.front().rootNote == before.clips.front().rootNote);
 }
 
 TEST_CASE("Compases writes immutable stereo float WAV recognized by the deck reader", "[clips]")
@@ -810,7 +970,7 @@ TEST_CASE("Compases preserves unsupported and damaged databases", "[clips]")
             store.save(project());
         }
         auto connection = sql::open(database);
-        sql::execute(connection.get(), "PRAGMA user_version=7");
+        sql::execute(connection.get(), "PRAGMA user_version=8");
     }
     SECTION("corruption")
     {

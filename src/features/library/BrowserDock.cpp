@@ -5,6 +5,8 @@
 #include "infrastructure/MediaInfo.h"
 
 #include <algorithm>
+#include <array>
+#include <utility>
 
 namespace dj::ui
 {
@@ -52,6 +54,11 @@ auto TrackBrowser::keyPressed(const juce::KeyPress &key) -> bool
         (key.getTextCharacter() == 'f' || key.getTextCharacter() == 'F'))
     {
         focusSearch();
+        return true;
+    }
+    if (key.isKeyCode(juce::KeyPress::escapeKey) && query.tone)
+    {
+        setTone({});
         return true;
     }
     if (key.isKeyCode(juce::KeyPress::escapeKey) && !table.marks().empty())
@@ -102,20 +109,38 @@ void TrackBrowser::resizedDocked()
     const auto edge = compact ? 7 : wide ? 16 : 10;
     const auto toolbarHeight = compact ? 38 : wide ? 46 : 41;
     auto toolbar = area.removeFromTop(toolbarHeight).reduced(edge, 4);
-    const auto sourceBounds = toolbar.removeFromLeft(sidebarWidth - edge);
-    heading.setBounds(sourceBounds);
-    historySelect.setBounds(sourceBounds.reduced(3, 0));
-    savedSession.setVisible(!compact && source.kind != Origin::history);
     dockButton(toolbar, toggle, 36, true);
     dockButton(toolbar, loadB, compact ? 70 : 82, true);
     dockButton(toolbar, loadA, compact ? 70 : 82, true);
-    search.setBounds(toolbar.removeFromLeft(std::clamp(width * 21 / 100, 80, 500)).reduced(2, 1));
-    dockButton(toolbar, clearSearch, 63);
-    dockButton(toolbar, filters, 82);
-    dockButton(toolbar, options, 92);
-    dockButton(toolbar, savedSession, 123);
-    dockButton(toolbar, historyToggle, 157);
-    dockButton(toolbar, manage, 128);
+    dockButton(toolbar, fifthsToggle, 80, true);
+
+    constexpr int kMinSearchWidth = 80, kSessionWidth = 123;
+    const std::array controls{std::pair{&clearSearch, 63}, std::pair{&filters, 82},
+                              std::pair{&options, 92}, std::pair{&historyToggle, 164},
+                              std::pair{&manage, 128}};
+    int controlsWidth = 0;
+    for (const auto &[button, buttonWidth] : controls)
+        if (button->isVisible())
+            controlsWidth += buttonWidth;
+    const auto sourceWidth =
+        std::clamp(toolbar.getWidth() - controlsWidth - kMinSearchWidth, 0, sidebarWidth - edge);
+    const auto sourceBounds = toolbar.removeFromLeft(sourceWidth);
+    heading.setBounds(sourceBounds);
+    historySelect.setBounds(sourceBounds.reduced(3, 0));
+
+    const auto availableForSearch = std::max(0, toolbar.getWidth() - controlsWidth);
+    const auto preferredSearch = std::clamp(width * 21 / 100, kMinSearchWidth, 500);
+    savedSession.setVisible(!compact && source.kind != Origin::history &&
+                            availableForSearch >= preferredSearch + kSessionWidth);
+    const auto searchWidth = std::min(
+        preferredSearch, availableForSearch - (savedSession.isVisible() ? kSessionWidth : 0));
+    search.setBounds(toolbar.removeFromLeft(searchWidth).reduced(2, 1));
+    for (const auto &[button, buttonWidth] : controls)
+    {
+        dockButton(toolbar, *button, buttonWidth);
+        if (button == &options)
+            dockButton(toolbar, savedSession, kSessionWidth);
+    }
 
     if (expanded())
     {
@@ -126,6 +151,7 @@ void TrackBrowser::resizedDocked()
         dockButton(actions, append, 123);
         dockButton(actions, up, 55);
         dockButton(actions, down, 55);
+        dockButton(actions, clearTone, 104, true);
         selection.setBounds(actions.reduced(8, 0));
     }
 
@@ -141,6 +167,7 @@ void TrackBrowser::resizedDocked()
     if (notice.isVisible() && !wideNotice)
         notice.setBounds(sidebar.removeFromBottom(22).reduced(8, 0));
     sources.setBounds(sidebar);
+    layoutWheel(area);
     table.setBounds(area);
     empty.setBounds(area.reduced(8, 0));
     repaint();
@@ -231,7 +258,7 @@ void TrackBrowser::actionsMenu()
     menu.addItem(9, append.getButtonText(), append.isEnabled() && !canLocate);
     menu.addItem(10, tr("Gestionar pista…"),
                  track || (source.kind == Origin::temporary && selectedFile() != juce::File{}));
-    if (track && track->item)
+    if (track && track->item && !query.tone)
     {
         menu.addItem(11, tr("Subir"), up.isEnabled());
         menu.addItem(12, tr("Bajar"), down.isEnabled());

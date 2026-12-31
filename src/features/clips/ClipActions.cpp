@@ -172,4 +172,43 @@ void ClipPanel::help()
            "Eliminar actúa sobre la colección enfocada. ⌘ + Z deshace."),
         tr("Entendido"), {});
 }
+void ClipPanel::showNotice(const juce::String &text, bool error)
+{
+    localNotice = text;
+    localError = error;
+    refreshNotice();
+    if (isShowing())
+        juce::AccessibilityHandler::postAnnouncement(
+            text, juce::AccessibilityHandler::AnnouncementPriority::medium);
+}
+
+void ClipPanel::showDragNotice(const juce::String &text, bool error)
+{
+    dragNotice = text;
+    dragError = error;
+    refreshNotice();
+}
+
+void ClipPanel::refreshNotice()
+{
+    const auto preview = dragNotice.isNotEmpty();
+    const auto local = localNotice.isNotEmpty();
+    const auto showCaptureNotice =
+        !piano.isVisible() && captureNotice.isNotEmpty() &&
+        (studioNotice.isEmpty() || studioNotice == captureNoticeBaseline);
+    const auto showStudioNotice =
+        studioNotice.isNotEmpty() &&
+        (!piano.isVisible() ||
+         studioNotice != tr("Selecciona la fuente en marcha y marca el primer tiempo."));
+    const auto editorHelp = piano.isVisible() ? piano.help() : selectionNotice;
+    const auto text = preview             ? dragNotice
+                      : local             ? localNotice
+                      : showCaptureNotice ? captureNotice
+                      : showStudioNotice  ? studioNotice
+                                          : editorHelp;
+    notice.setColour(juce::Label::textColourId,
+                     (preview ? dragError : local && localError) ? style::kDanger : style::kFocus);
+    notice.setText(text, juce::dontSendNotification);
+    notice.setTooltip(text);
+}
 } // namespace dj::ui

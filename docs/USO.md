@@ -145,6 +145,15 @@ El rango inicial es ±8 %. El botón de rango permite ±16 % y ±50 %. Un movimi
 
 En Biblioteca haz clic derecho en una canción guardada y elige **Añadir a continuación**. En **Orígenes → A continuación** puedes cambiar su orden, quitar una aparición o cargar la fila seleccionada en A o B. La cola se conserva al cerrar y cada carga es manual. Consulta [Cómo cambiar el orden y quitar pistas](BIBLIOTECA.md#la-cola-a-continuación).
 
+## Ubicar canciones en el círculo de quintas
+
+En Biblioteca, pulsa **Quintas**. Selecciona una canción en la tabla para ver su posición. El círculo muestra Do mayor arriba y avanza por quintas en sentido horario. Cada sector exterior es un tono mayor. En el mismo ángulo, el anillo interior muestra su relativo menor. Por ejemplo, Do mayor y La menor comparten las mismas notas.
+
+- Los números cuentan las pistas que coinciden con tu búsqueda en el origen actual, antes de aplicar el filtro de tono. Pulsa un sector para ver solo sus canciones. Pulsa de nuevo o usa **Todos los tonos** para quitar ese filtro. **Sin tono** agrupa las pistas para las que aún no hay una estimación.
+- Con foco en el círculo, recorre los sectores con ← y →. Cambia de anillo con ↑ y ↓. Usa Intro o espacio para elegir.
+- La letra A o B señala el tono estimado del deck. Con **Key** desactivado, cambiar la velocidad puede desplazar la marca o dejarla entre notas. La canción en Biblioteca conserva su tono analizado. No necesitas reanalizar las pistas que ya tienen tonalidad.
+- Explorar el círculo no carga canciones ni cambia la reproducción. Usa la preescucha para comprobar cómo encajan.
+
 ## Elegir la siguiente pista
 
 Con una pista con tempo en un deck, entra en la biblioteca guardada y elige **Acciones → Sugerir siguiente con A** o **con B**. Repite la misma acción para recorrer hasta tres canciones distintas. **Con A · 2/3** indica que estás viendo la segunda de las tres opciones para A. Después de la última vuelves a la primera.

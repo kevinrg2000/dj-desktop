@@ -3,6 +3,7 @@
 #include "app/Library.h"
 #include "features/library/BrowserSources.h"
 #include "features/library/BrowserTable.h"
+#include "features/library/FifthsWheel.h"
 #include "features/library/FolderAnalysis.h"
 
 namespace dj::library
@@ -29,6 +30,7 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
             button->setColour(juce::TextButton::textColourOffId, style::textOnDeckColour(colour));
         }
         table.setDeckColours(pair);
+        fifths.setDeckColours(pair);
     }
 
     auto library() -> library::Library & { return libraryModel; }
@@ -156,6 +158,20 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     void movePlaylist(int delta);
     auto resolveMove() -> int;
     void updateFooter();
+    void toggleFifths();
+    void setTone(std::optional<int>);
+    void updateWheel();
+    void updateWheelDecks(const app::ViewState &);
+    void layoutWheel(juce::Rectangle<int> &);
+    [[nodiscard]] static auto trackTone(const library::Track *) -> int;
+    struct ToneReturn
+    {
+        Source origin;
+        std::string text;
+        library::Id row{};
+        juce::File file;
+        library::Id history{};
+    };
     void updateHistory(const app::ViewState &);
     auto finishPendingLoad(audio::Deck, const app::ViewState &, bool confirmed) -> bool;
     void loadSelected(audio::Deck, LoadInput, std::optional<double> receivedMs = {});
@@ -244,6 +260,12 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     TrackDrag drag;
     BrowserSources sources;
     BrowserTable table;
+    FifthsWheel fifths;
+    CabinButton fifthsToggle{""}, clearTone{""};
+    library::ToneCounts folderTones;
+    std::optional<ToneReturn> toneReturn;
+    library::Id restoreToneRow{};
+    bool fifthsOpen{};
     juce::Label selection, count, heading, notice, empty, reanalysisLabel;
     juce::Rectangle<int> reanalysisBar;
     void layoutReanalysis(juce::Rectangle<int> &area);

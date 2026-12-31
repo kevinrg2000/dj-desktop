@@ -38,7 +38,8 @@ auto gridCaptureNotice(const app::GridTake &take, double projectBpm, const juce:
 } // namespace
 
 ClipPanel::ClipPanel(app::ClipStudio &model, app::Session &target)
-    : studio(model), session(target), timeline(studio), bank({}, this), progressBar(progress)
+    : studio(model), session(target), timeline(studio), piano(studio), bank({}, this),
+      progressBar(progress)
 {
     setComponentID("clips-panel");
     setTitle(tr("Compases"));
@@ -74,6 +75,8 @@ void ClipPanel::update(const app::ViewState &view)
     }
     refreshCapture();
     timeline.refreshPlayhead();
+    if (piano.isVisible())
+        piano.refreshPlayhead();
     refreshOutput();
     refreshNotice();
 }
@@ -95,6 +98,11 @@ void ClipPanel::refreshProject()
     activeProject = studio.active();
     if (switched)
     {
+        if (piano.isVisible())
+        {
+            piano.setVisible(false);
+            refreshPianoVisibility();
+        }
         blockIndex = 0;
         previewDestination.setSelectedId(1, juce::dontSendNotification);
         resized();
@@ -108,8 +116,10 @@ void ClipPanel::refreshProject()
     refreshPatterns();
     tempo.setText(tempoCaption(studio.project().bpm100 / 100.) + tr(" · 4/4"),
                   juce::dontSendNotification);
-    bankEmpty.setVisible(getNumRows() == 0);
+    bankEmpty.setVisible(!piano.isVisible() && getNumRows() == 0);
     timeline.updateProject(switched);
+    if (piano.isVisible())
+        piano.refresh();
     refreshEditor();
 }
 
@@ -129,7 +139,10 @@ void ClipPanel::refreshEditor()
     hint.setText(gesture, juce::dontSendNotification);
     hint.setTooltip(gesture);
     const auto at = timeline.tick();
-    const auto row = tr("carril ") + juce::String{timeline.lane() + 1};
+    const auto row = clipText(project.laneNames[static_cast<std::size_t>(timeline.lane())]);
+    openPiano.setTooltip(tr("Abrir piano de ") + row);
+    openPiano.setTitle(openPiano.getTooltip());
+    openPiano.setEnabled(studio.ready());
     const auto position = row + tr(" · ") + clipPosition(at);
     cursorValue.setText(tr("Cursor · ") + position, juce::dontSendNotification);
     selectionNotice = tr("Sin clip seleccionado");
@@ -257,7 +270,7 @@ void ClipPanel::refreshCaptureTiming(const audio::CaptureStatus &status,
         juce::ProgressBar::foregroundColourId,
         index < 2 ? style::deckColour(static_cast<audio::Deck>(index), deckColours) : style::kText);
     next.setText(duration, juce::dontSendNotification);
-    progressBar.setVisible(active);
+    progressBar.setVisible(active && !piano.isVisible());
 }
 
 void ClipPanel::captureSelectionChanged()
@@ -362,38 +375,4 @@ void ClipPanel::triggerCapture()
         showNotice(tr("Reproduce la fuente y marca el primer tiempo antes de grabar."));
 }
 
-void ClipPanel::showNotice(const juce::String &text, bool error)
-{
-    localNotice = text;
-    localError = error;
-    refreshNotice();
-    if (isShowing())
-        juce::AccessibilityHandler::postAnnouncement(
-            text, juce::AccessibilityHandler::AnnouncementPriority::medium);
-}
-
-void ClipPanel::showDragNotice(const juce::String &text, bool error)
-{
-    dragNotice = text;
-    dragError = error;
-    refreshNotice();
-}
-
-void ClipPanel::refreshNotice()
-{
-    const auto preview = dragNotice.isNotEmpty();
-    const auto local = localNotice.isNotEmpty();
-    const auto showCaptureNotice =
-        captureNotice.isNotEmpty() &&
-        (studioNotice.isEmpty() || studioNotice == captureNoticeBaseline);
-    const auto text = preview                     ? dragNotice
-                      : local                     ? localNotice
-                      : showCaptureNotice         ? captureNotice
-                      : studioNotice.isNotEmpty() ? studioNotice
-                                                  : selectionNotice;
-    notice.setColour(juce::Label::textColourId,
-                     (preview ? dragError : local && localError) ? style::kDanger : style::kFocus);
-    notice.setText(text, juce::dontSendNotification);
-    notice.setTooltip(text);
-}
 } // namespace dj::ui

@@ -18,6 +18,8 @@ void checkFollowTempo();
 void checkLibrary();
 void checkClips();
 void checkGridCapture();
+void checkFifthsWheel();
+void checkPiano();
 void checkBankHistory();
 void checkStudio();
 void checkTrim();
@@ -317,6 +319,8 @@ auto main(int argc, char **argv) -> int
             checkLibrary();
             checkClips();
             checkGridCapture();
+            checkFifthsWheel();
+            checkPiano();
             checkBankHistory();
             checkStudio();
             checkTrim();
