@@ -81,16 +81,13 @@ class LockedBuffer
 
 struct Layout
 {
-    UINT32 rate{}, channels{};
+    UINT32 rate{}, channels{}, bits{};
     bool floatingPoint{};
 
-    [[nodiscard]] auto frameSize() const noexcept -> std::size_t
-    {
-        return channels * (floatingPoint ? sizeof(float) : sizeof(std::int16_t));
-    }
+    [[nodiscard]] auto frameSize() const noexcept -> std::size_t { return channels * (bits / 8U); }
 };
 
-auto acceptsInput(IMFSourceReader &reader, TrackFormat format) -> bool
+auto acceptsInput(IMFSourceReader &reader, TrackFormat format, UINT32 &sourceBits) -> bool
 {
     ComPtr<IMFMediaType> type;
     GUID major{}, subtype{};
@@ -100,13 +97,21 @@ auto acceptsInput(IMFSourceReader &reader, TrackFormat format) -> bool
         return false;
     if (format == TrackFormat::mp3)
         return subtype == MFAudioFormat_MP3;
+    if (format == TrackFormat::flac)
+    {
+        if (subtype != MFAudioFormat_FLAC)
+            return false;
+        if (FAILED(type->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, &sourceBits)))
+            sourceBits = 0;
+        return true;
+    }
     return format == TrackFormat::m4a && subtype == MFAudioFormat_AAC;
 }
 
-auto negotiatedLayout(IMFSourceReader &reader, bool floatingPoint, Layout &output) -> bool
+auto negotiatedLayout(IMFSourceReader &reader, bool floatingPoint, UINT32 bits, Layout &output)
+    -> bool
 {
     const auto &subtype = floatingPoint ? MFAudioFormat_Float : MFAudioFormat_PCM;
-    const auto bits = floatingPoint ? 32U : 16U;
     ComPtr<IMFMediaType> requested;
     if (FAILED(MFCreateMediaType(requested.GetAddressOf())) ||
         FAILED(requested->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio)) ||
@@ -120,6 +125,7 @@ auto negotiatedLayout(IMFSourceReader &reader, bool floatingPoint, Layout &outpu
     UINT32 actualBits{}, align{};
     Layout candidate;
     candidate.floatingPoint = floatingPoint;
+    candidate.bits = bits;
     if (FAILED(reader.GetCurrentMediaType(kAudioStream, actual.GetAddressOf())) ||
         FAILED(actual->GetGUID(MF_MT_MAJOR_TYPE, &outputType)) || outputType != MFMediaType_Audio ||
         FAILED(actual->GetGUID(MF_MT_SUBTYPE, &actualSubtype)) || actualSubtype != subtype ||
@@ -135,6 +141,23 @@ auto negotiatedLayout(IMFSourceReader &reader, bool floatingPoint, Layout &outpu
     return true;
 }
 
+auto prepareLayout(IMFSourceReader &reader, TrackFormat format, UINT32 sourceBits, Layout &layout)
+    -> bool
+{
+    if (negotiatedLayout(reader, true, 32, layout))
+        return true;
+    if (format != TrackFormat::flac)
+        return negotiatedLayout(reader, false, 16, layout);
+    // Keep the source precision when the native FLAC decoder only offers integer PCM.
+    for (const auto bits : {16U, 24U, 32U})
+    {
+        if ((sourceBits != 0 ? bits >= sourceBits : bits == 32U) &&
+            negotiatedLayout(reader, false, bits, layout))
+            return true;
+    }
+    return false;
+}
+
 auto readValue(std::span<const BYTE> data, bool floatingPoint) noexcept -> float
 {
     if (floatingPoint)
@@ -143,9 +166,23 @@ auto readValue(std::span<const BYTE> data, bool floatingPoint) noexcept -> float
         std::memcpy(&value, data.data(), sizeof value);
         return value;
     }
-    std::int16_t value{};
+    if (data.size() == sizeof(std::int16_t))
+    {
+        std::int16_t value{};
+        std::memcpy(&value, data.data(), sizeof value);
+        return static_cast<float>(value) / 32768.0F;
+    }
+    if (data.size() == 3)
+    {
+        const auto value = static_cast<std::int32_t>(data[0]) |
+                           (static_cast<std::int32_t>(data[1]) << 8U) |
+                           (static_cast<std::int32_t>(data[2]) << 16U);
+        const auto signedValue = value >= 0x800000 ? value - 0x1000000 : value;
+        return static_cast<float>(signedValue) / 8388608.0F;
+    }
+    std::int32_t value{};
     std::memcpy(&value, data.data(), sizeof value);
-    return static_cast<float>(value) / 32768.0F;
+    return static_cast<float>(value) / 2147483648.0F;
 }
 
 void reserveFrames(audio::Track &track, std::size_t frames)
@@ -201,11 +238,12 @@ auto decode(IMFSourceReader &reader, TrackFormat format, const Cancelled &cancel
 {
     if (protectedAudio(reader))
         return {ReadError::protectedContent};
-    if (!acceptsInput(reader, format))
+    UINT32 sourceBits{};
+    if (!acceptsInput(reader, format, sourceBits))
         return {ReadError::unsupported};
 
     Layout layout;
-    if (!negotiatedLayout(reader, true, layout) && !negotiatedLayout(reader, false, layout))
+    if (!prepareLayout(reader, format, sourceBits, layout))
         return {ReadError::unsupported};
 
     auto track = std::make_unique<audio::Track>();
@@ -238,7 +276,7 @@ auto decode(IMFSourceReader &reader, TrackFormat format, const Cancelled &cancel
         return {ReadError::cancelled};
     if (track->left.empty())
         return {ReadError::damaged};
-    return {ReadError::none, std::move(track), 0, layout.channels, format};
+    return {ReadError::none, std::move(track), sourceBits, layout.channels, format};
 }
 } // namespace
 
@@ -247,7 +285,7 @@ auto readNative(const std::filesystem::path &path, TrackFormat format, const Can
 {
     if (cancelled())
         return {ReadError::cancelled};
-    if (format != TrackFormat::mp3 && format != TrackFormat::m4a)
+    if (format != TrackFormat::mp3 && format != TrackFormat::m4a && format != TrackFormat::flac)
         return {ReadError::unsupported};
     const MediaFoundation platform;
     if (!platform.ready())
@@ -262,7 +300,11 @@ auto readNative(const std::filesystem::path &path, TrackFormat format, const Can
     ComPtr<IMFAttributes> streamAttributes;
     if (SUCCEEDED(stream.As(&streamAttributes)))
     {
-        const auto *mediaType = format == TrackFormat::mp3 ? L"audio/mpeg" : L"audio/mp4";
+        const auto *mediaType = L"audio/mp4";
+        if (format == TrackFormat::mp3)
+            mediaType = L"audio/mpeg";
+        if (format == TrackFormat::flac)
+            mediaType = L"audio/flac";
         if (FAILED(streamAttributes->SetString(MF_BYTESTREAM_CONTENT_TYPE, mediaType)))
             return {ReadError::unsupported};
     }

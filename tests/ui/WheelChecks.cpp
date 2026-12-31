@@ -303,6 +303,11 @@ void checkFifthsWheel()
     rig.wait([&] { return rig.model.ready; }, "open fifths catalogue");
     checkCatalogue(rig);
     checkDecks(rig, seeds, major.file);
+    const auto mark = juce::String::fromUTF8("Analizada por DJ Desktop");
+    auto *rows = rig.table.getTableListBoxModel();
+    check(rows && rig.table.getListBoxModel()->getNameForRow(1).contains(mark) &&
+              rows->getCellTooltip(1, ui::BrowserTable::title).contains(mark),
+          "measurement is accessible by name and tooltip after reopening");
     rig.browser.setDeckColours({});
     rig.table.selectRow(1);
     check(find<juce::Label>(rig.wheel, "library-fifths-selection").getText() == ui::toneName(21),

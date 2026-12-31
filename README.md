@@ -2,6 +2,7 @@
 
 Native offline DJ application in Phase 0, with a local macOS build and a pending Windows x64 hardware and build gate. Uses C++20, JUCE, CoreAudio and WASAPI.
 
+- [FLAC, fuentes de análisis, tres barras y color por bandas](docs/BIBLIOTECA.md#datos-del-archivo-y-análisis-de-dj-desktop)
 - [Copia y recuperación de la biblioteca](docs/BIBLIOTECA.md#copiar-la-biblioteca-o-recuperar-una-copia)
 - [Benchmark de 21 tareas y próximos pasos](docs/BENCHMARK.md)
 - [Guía de uso en español, Numark y audífonos USB](docs/USO.md)
@@ -39,7 +40,7 @@ Native offline DJ application in Phase 0, with a local macOS build and a pending
 
 ## Build and test
 
-Phase 0 builds a two-deck application with stereo output, local MP3, M4A and WAV import, independent transport and seek, channel faders and a crossfader. The local Mac build also includes dual waveforms, temporary folder browsing, a persistent local catalog, playlists and opt-in paused session restore, a Mixtrack Pro FX MIDI input and provisional LED feedback with editable bindings, effects, four-channel monitoring, an eight-bar clip editor with two lanes and continuous stereo master recording to WAV, and beat-grid editing. Hardware mapping remains provisional. The [Phase 0 plan](docs/PHASE_0.md) specifies the physical validation and platform acceptance criteria.
+Phase 0 builds a two-deck application with stereo output, local MP3, M4A, WAV and FLAC import, independent transport and seek, channel faders and a crossfader. The local Mac build also includes dual waveforms, temporary folder browsing, a persistent local catalog, playlists and opt-in paused session restore, a Mixtrack Pro FX MIDI input and provisional LED feedback with editable bindings, effects, four-channel monitoring, an eight-bar clip editor with two lanes and continuous stereo master recording to WAV, and beat-grid editing. Hardware mapping remains provisional. The [Phase 0 plan](docs/PHASE_0.md) specifies the physical validation and platform acceptance criteria.
 
 Use CMake 3.25 or newer and Ninja. Use Apple Clang on Apple Silicon and an x64 Visual Studio Developer PowerShell or Developer Command Prompt on Windows. From the repository root, prepare the pinned SQLite 3.55.0, Catch2 3.8.1 and JUCE 8.0.8 sources before configuring the app. See the [build guide](docs/BUILD.md) for platform tool setup and offline preparation.
 
@@ -60,11 +61,11 @@ On Windows, use `py -3 scripts/bootstrap.py Catch2 JUCE SQLite` if Python is ava
 ## Package and run locally
 
 ```sh
-cmake --install build/release --prefix build/package/Piano
+cmake --install build/release --prefix build/package/Preanalisis
 python3 scripts/source_package.py
 ```
 
-The Mac app is installed at `build/package/Piano/DJ Desktop.app`. The source ZIP is in the same folder. Previous packages remain separate. Do not open another instance over an active session. Windows x64 builds use the same source and install commands on Windows, producing `build/package/Piano/DJ Desktop.exe`. Windows execution and physical controller validation remain pending. See [Windows verification](docs/WINDOWS.md) and [the checkpoint](CHECKPOINT.md) for actual results.
+The Mac app is installed at `build/package/Preanalisis/DJ Desktop.app`. The source ZIP is in the same folder. Previous packages remain separate. Do not open another instance over an active session. Windows x64 builds use the same source and install commands on Windows, producing `build/package/Preanalisis/DJ Desktop.exe`. Windows execution and physical controller validation remain pending. See [Windows verification](docs/WINDOWS.md) and [the checkpoint](CHECKPOINT.md) for actual results.
 
 ## Quality checks
 

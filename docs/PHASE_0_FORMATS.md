@@ -2,6 +2,10 @@
 
 Kevin aprobó el 24 de diciembre ampliar el importador local a MP3, M4A y WAV de 32 bits. La carpeta elegida incluye MP3, M4A con AAC y WAV estéreo Float32. Se mantiene la selección explícita de un archivo por deck, sin explorar en segundo plano, crear copias, convertir la biblioteca en disco ni enviar medios a otros servicios.
 
+## FLAC y etiquetas incrustadas
+
+En Mac, el lector FLAC comprueba el número de muestras declarado en STREAMINFO y exige que la decodificación entregue esa longitud. Rechaza la duración desconocida y los enlaces simbólicos finales. Se han probado 16 y 24 bits con silencio. Windows usa Media Foundation y requiere verificación nativa. El [preanálisis](PLAN_PREANALISIS.md) admite campos ID3v2 y comentarios Vorbis compatibles en MP3, WAV y FLAC. M4A conserva su análisis local. El lector limita el tamaño de las etiquetas y salta las carátulas. No importa bases ni archivos auxiliares de otras aplicaciones.
+
 ## Contrato
 
 - WAV RIFF PCM de 16 y 24 bits, PCM de 32 bits y IEEE Float32 mediante el lector acotado existente. Para MP3 y M4A sin DRM usar los decodificadores nativos disponibles, AudioToolbox en macOS y Media Foundation en Windows. Ningún instalador, plugin ni licencia adicional. No habilitar red o resolución de URL remota.

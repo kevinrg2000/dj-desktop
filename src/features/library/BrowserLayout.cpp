@@ -208,7 +208,7 @@ void TrackBrowser::updateFooter()
                       : open ? title
                              : tr("Biblioteca local"),
                       juce::dontSendNotification);
-    selection.setTooltip(selection.getText());
+    describeSelection(marked ? nullptr : temporary ? folderTrack(file) : track);
     const auto countText = marked ? juce::String(marked) + tr(" marc.")
                                   : juce::String{total} + (limited && temporary ? "+" : "");
     heading.setText(sourceCursor ? tr("Elegir origen")
@@ -263,7 +263,8 @@ void TrackBrowser::updateFooter()
                                 : tr("⌘ / Ctrl + F para buscar · Flechas para seleccionar");
     const auto queueFeedback =
         (libraryModel.queueMessage.isNotEmpty() && status == libraryModel.queueMessage) ||
-        (libraryModel.suggestion.failed && status == recommendation);
+        (libraryModel.suggestion.failed && status == recommendation) ||
+        status.startsWith(tr("No se pudo guardar la fuente"));
     const auto noticeLayoutChanged = std::exchange(wideNotice, queueFeedback) != queueFeedback;
     notice.setText(status, juce::dontSendNotification);
     const auto summary =

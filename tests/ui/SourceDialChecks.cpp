@@ -115,8 +115,8 @@ void checkSavedFolderFlow(Rig &rig, juce::ListBox &sources, juce::TableListBox &
           "navigation alone has not loaded either deck");
     rig.browser.browse(1);
     rig.browser.pressBrowse();
-    check(table.getTableListBoxModel()->getCellTooltip(
-              table.getSelectedRow(), dj::ui::BrowserTable::title) == onlyLocal.getFileName(),
+    check(dj::fixture::trackTitle(table.getTableListBoxModel()->getCellTooltip(
+              table.getSelectedRow(), dj::ui::BrowserTable::title)) == onlyLocal.getFileName(),
           "Browse press on a track leaves it selected");
     check(rig.session.loadGeneration(Deck::b) == 0, "Browse press on a track leaves deck empty");
     rig.browser.load(Deck::b);

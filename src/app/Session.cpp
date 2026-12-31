@@ -52,6 +52,7 @@ struct Session::Impl
     std::array<std::uint64_t, 2> activity{};
     std::uint64_t generation{};
     bool automaticGain{true};
+    bool preferFile{preferences.preferFileAnalysis()};
     juce::String rejected;
     juce::uint32 rejectedAt{};
 
@@ -85,7 +86,7 @@ struct Session::Impl
     {
         const auto path = file.getFullPathName().toStdString();
         loaders[i].request(std::u8string(path.begin(), path.end()), std::move(expected),
-                           automaticGain);
+                           automaticGain, preferFile);
     }
 
     auto start(std::size_t i, Pending request, std::optional<library::Track> expected = {})
@@ -385,6 +386,16 @@ auto Session::replacementReceipt(Deck deck) const -> ReplacementReceipt
 {
     const auto i = static_cast<std::size_t>(deck);
     return i < impl->live.size() ? impl->live[i].receipt() : ReplacementReceipt{};
+}
+
+auto Session::preferFileAnalysis() const -> bool { return impl->preferFile; }
+
+auto Session::setPreferFileAnalysis(bool enabled) -> bool
+{
+    if (!impl->preferences.saveAnalysisSource(enabled))
+        return false;
+    impl->preferFile = enabled;
+    return true;
 }
 
 void Session::setAutomaticGain(bool enabled) { impl->automaticGain = enabled; }

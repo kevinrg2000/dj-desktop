@@ -1,7 +1,10 @@
 #pragma once
 
 #include "domain/BeatGrid.h"
+#include "domain/FileAnalysis.h"
 #include "domain/TrackAnalysis.h"
+#include <map>
+#include <memory>
 
 #include <array>
 #include <cstdint>
@@ -50,6 +53,7 @@ struct Track
     int analysisVersion{};
     Id playedAt{}; // Unix milliseconds, only populated in history.
     int playedDeck{-1};
+    std::shared_ptr<const FileAnalysis> fileTags{}; // Only attached to a decoded deck.
     bool damagedGrid{}; // Transient read failure, distinct from an honest partial analysis.
 };
 struct TrackRef
@@ -132,6 +136,7 @@ struct Page
     int total{};
     int offset{};
     ToneCounts tones{};
+    std::map<Id, Analysis> offlineDetails{}; // Display only. Never a loadable analysis.
 };
 struct Saved
 {

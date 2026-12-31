@@ -11,7 +11,7 @@ namespace dj::io
 {
 auto mergeAnalysis(const library::Track &, const library::Analysis &) -> library::Analysis;
 auto prepareFile(const std::filesystem::path &, const std::optional<library::Track> &,
-                 const Cancelled &, bool automaticGain) -> DecodeResult;
+                 const Cancelled &, bool automaticGain, bool preferFile = true) -> DecodeResult;
 // One worker per deck. The message thread owns requests and takes completed results.
 class DeckLoader final
 {
@@ -19,7 +19,7 @@ class DeckLoader final
     explicit DeckLoader(std::function<void()> ready = {});
     ~DeckLoader();
     void request(std::filesystem::path path, std::optional<library::Track> expected = {},
-                 bool automaticGain = true);
+                 bool automaticGain = true, bool preferFile = true);
     void cancel();
     auto take() -> std::optional<DecodeResult>;
 
@@ -31,7 +31,7 @@ class DeckLoader final
     {
         std::filesystem::path path;
         std::optional<library::Track> expected;
-        bool automaticGain{};
+        bool automaticGain{}, preferFile{true};
     };
     std::optional<Request> pending;
     std::optional<DecodeResult> result;

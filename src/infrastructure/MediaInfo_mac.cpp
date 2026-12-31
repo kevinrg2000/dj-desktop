@@ -1,3 +1,4 @@
+#include "MacAudioInput.h"
 #include "MediaInfo.h"
 #include "ProtectedAudio.h"
 
@@ -35,44 +36,6 @@ auto modifiedNs(const timespec &value) -> std::int64_t
     return seconds * kNanosecondsPerSecond + value.tv_nsec;
 }
 
-struct LocalInput
-{
-    explicit LocalInput(const std::filesystem::path &path)
-        : fd(open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK))
-    {
-    }
-    ~LocalInput()
-    {
-        if (fd >= 0)
-            close(fd);
-    }
-    LocalInput(const LocalInput &) = delete;
-    auto operator=(const LocalInput &) -> LocalInput & = delete;
-    int fd;
-    SInt64 size{};
-    SInt64 remaining{kReadBudgetBytes};
-};
-
-auto readBytes(void *context, SInt64 offset, UInt32 requested, void *buffer, UInt32 *actual)
-    -> OSStatus
-{
-    auto &input = *static_cast<LocalInput *>(context);
-    *actual = 0;
-    if (offset < 0 || input.remaining <= 0)
-        return kAudioFileUnspecifiedError;
-    if (offset >= input.size)
-        return noErr;
-    const auto count = std::min<SInt64>(requested, std::min(input.remaining, input.size - offset));
-    const auto read = pread(input.fd, buffer, static_cast<std::size_t>(count), offset);
-    if (read < 0)
-        return kAudioFileUnspecifiedError;
-    input.remaining -= read;
-    *actual = static_cast<UInt32>(read);
-    return noErr;
-}
-
-auto sizeBytes(void *context) -> SInt64 { return static_cast<LocalInput *>(context)->size; }
-
 template <typename T> auto property(AudioFileID file, AudioFilePropertyID key, T &value) -> bool
 {
     UInt32 size = sizeof(T);
@@ -89,6 +52,8 @@ auto typeHint(Format format) -> AudioFileTypeID
         return kAudioFileMP3Type;
     case Format::m4a:
         return kAudioFileM4AType;
+    case Format::flac:
+        return kAudioFileFLACType;
     case Format::unknown:
         return 0;
     }
@@ -104,6 +69,8 @@ auto supportedFormat(Format format, AudioFileTypeID container,
         return false;
     if (format == Format::mp3)
         return container == kAudioFileMP3Type && description.mFormatID == kAudioFormatMPEGLayer3;
+    if (format == Format::flac)
+        return container == kAudioFileFLACType && description.mFormatID == kAudioFormatFLAC;
     if (format != Format::m4a ||
         (container != kAudioFileM4AType && container != kAudioFileMPEG4Type))
         return false;
@@ -176,16 +143,18 @@ auto stamp(const std::filesystem::path &path, Track &track) -> Status
 
 auto probe(const std::filesystem::path &path, Format format, Track &track) -> Status
 {
-    LocalInput input(path);
+    io::MacAudioInput input(path, O_NOFOLLOW, kReadBudgetBytes);
     if (input.fd < 0)
         return fileError(errno);
     struct stat info{};
     if (fstat(input.fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size != track.size)
         return Status::changed;
     input.size = info.st_size;
+    const auto flacFrames = format == Format::flac ? io::declaredFlacFrames(input) : 0;
+    if (format == Format::flac && flacFrames == 0)
+        return Status::incompatible;
     AudioFileID opened{};
-    const auto status = AudioFileOpenWithCallbacks(&input, readBytes, nullptr, sizeBytes, nullptr,
-                                                   typeHint(format), &opened);
+    const auto status = input.openAudioFile(typeHint(format), opened);
     const std::unique_ptr<std::remove_pointer_t<AudioFileID>, decltype(&AudioFileClose)> file(
         opened, AudioFileClose);
     if (format == Format::wav)
@@ -206,7 +175,9 @@ auto probe(const std::filesystem::path &path, Format format, Track &track) -> St
     if (!supportedFormat(format, container, description))
         return Status::incompatible;
 
-    const auto seconds = duration(file.get(), format, description.mSampleRate);
+    const auto seconds = format == Format::flac
+                             ? static_cast<double>(flacFrames) / description.mSampleRate
+                             : duration(file.get(), format, description.mSampleRate);
     // Match the PCM rate returned by the Mac decoder without changing duration.
     const auto decodedRate = description.mSampleRate == 32000.0 ? 48000.0 : description.mSampleRate;
     if (!std::isfinite(seconds) || seconds <= 0 ||

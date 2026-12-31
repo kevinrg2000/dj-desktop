@@ -67,6 +67,7 @@ void describeAnalysis(BrowserRow &row, const library::Track &track)
         row.bpm = row.keyName = row.gain = tr("Error");
         return;
     }
+    row.measured = track.status == library::Status::available && library::currentAnalysis(track);
     const auto bpm = tempo(track);
     row.bpm = bpm > 0          ? juce::String(bpm / 100., 2).replaceCharacter('.', ',')
               : track.analysis ? tr("—")

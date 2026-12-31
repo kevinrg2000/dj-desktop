@@ -5,7 +5,7 @@ namespace dj::app
 {
 struct WaveOptions
 {
-    bool bands{}, savedLoops{true};
+    bool bands{true}, savedLoops{true};
     auto operator==(const WaveOptions &) const -> bool = default;
 };
 

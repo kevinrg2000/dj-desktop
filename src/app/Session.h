@@ -114,6 +114,8 @@ class Session final
     void setAdaptiveEq(bool enabled);
     [[nodiscard]] auto adaptiveEq() const -> bool;
     void setAutomaticGain(bool);
+    [[nodiscard]] auto preferFileAnalysis() const -> bool;
+    [[nodiscard]] auto setPreferFileAnalysis(bool enabled) -> bool;
     [[nodiscard]] auto automaticGain() const -> bool;
     auto loadGeneration(audio::Deck deck) const -> std::uint64_t;
     void protectPlatter(audio::Deck deck, bool held)

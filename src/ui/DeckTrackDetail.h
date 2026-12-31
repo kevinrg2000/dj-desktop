@@ -44,7 +44,7 @@ inline void showTrackDetail(juce::Label &label, const app::TrackInfo &track, boo
     auto caption = error                       ? tr("Error de carga. Revisa la unidad.")
                    : track.loading             ? tr("Cargando")
                    : track.detail.isNotEmpty() ? track.detail
-                                               : tr("MP3 · M4A · WAV");
+                                               : tr("MP3 · M4A · WAV · FLAC");
     auto accessible = error ? track.error : caption;
     if (adaptive && !error)
     {

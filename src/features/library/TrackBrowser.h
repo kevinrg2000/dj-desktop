@@ -187,6 +187,9 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     void setExpanded(bool);
     void updateToggle();
     void actionsMenu();
+    void setAnalysisSource(bool prefer);
+    void showAnalysisDetails(const juce::File &);
+    void describeSelection(const library::Track *);
     [[nodiscard]] auto canSuggest(audio::Deck) const -> bool;
     void suggestNext(audio::Deck);
     void applySuggestion();

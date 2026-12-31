@@ -24,6 +24,7 @@ struct NamedLoop
 struct TrackMarks
 {
     static constexpr std::size_t kCueCount = 8, kNamedLoopCount = 4;
+    static constexpr unsigned kCueMask = (1U << kCueCount) - 1U;
     static constexpr unsigned kTransitionMask = 1U << 13;
     static constexpr auto namedLoopBit(std::size_t slot) noexcept -> unsigned
     {
@@ -33,6 +34,7 @@ struct TrackMarks
     std::optional<std::pair<double, double>> loop{};
     std::array<std::optional<NamedLoop>, kNamedLoopCount> named{};
     std::optional<double> entry{}, exit{};
+    unsigned importedCues{};
     auto operator==(const TrackMarks &) const -> bool = default;
 };
 
@@ -50,7 +52,8 @@ class TrackMemory final
     auto edit(const library::Track &, double duration, const TrackMarks &, unsigned dirty)
         -> TrackMarks;
     auto readMarks(const library::Track &, double duration) -> TrackMarks;
-    void writeMarks(const library::Track &, const TrackMarks &);
+    auto readSuppressedCues(const library::Track &) -> unsigned;
+    void writeMarks(const library::Track &, const TrackMarks &, unsigned suppressedCues);
     library::sql::Connection db;
 };
 // One producer (controls), one consumer (SQLite). Each accepted request

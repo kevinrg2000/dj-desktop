@@ -1,8 +1,25 @@
 # Biblioteca local
 
-Arrastra una o varias carpetas y canciones a Biblioteca. También puedes elegir **Acciones… → Carpetas…** o **Abrir pistas…**. Con varios elementos verás **Lote temporal**. Las canciones elegidas por separado aparecen arriba y las carpetas debajo. Se analizan las pistas WAV, MP3 y M4A de todas las carpetas y sus descendientes aunque no entres. Si eliges archivos sueltos, se analizan solo esos archivos. Una pista suelta abre su propia carpeta y la deja seleccionada.
+Arrastra una o varias carpetas y canciones a Biblioteca. También puedes elegir **Acciones… → Carpetas…** o **Abrir pistas…**. Con varios elementos verás **Lote temporal**. Las canciones elegidas por separado aparecen arriba y las carpetas debajo. Se analizan las pistas WAV, MP3, FLAC y M4A de todas las carpetas y sus descendientes aunque no entres. Si eliges archivos sueltos, se analizan solo esos archivos. Una pista suelta abre su propia carpeta y la deja seleccionada.
 
 El pie de Orígenes muestra la búsqueda, el avance y los errores. La tabla muestra BPM, tono y ganancia cuando están disponibles. Las mediciones de una ubicación temporal se conservan mientras navegas por sus subcarpetas. Cambiar de origen o abrir otro grupo reemplaza el trabajo temporal. La importación y el análisis de la biblioteca guardada tienen prioridad. Si falla el catálogo aún puedes explorar y analizar temporalmente.
+
+## Datos del archivo y análisis de DJ Desktop
+
+Las **tres barras** al final del título indican que DJ Desktop completó una medición para esa versión del archivo. Pueden aparecer aunque la pista no tenga una tonalidad fiable o sus BPM procedan de una etiqueta. En una carpeta temporal se conservan mientras esté abierta. Guarda la selección o la carpeta para conservar los resultados.
+
+En **Biblioteca → Acciones… → Fuente de análisis** puedes elegir una de estas opciones.
+
+- **Preferir datos del archivo** viene seleccionada de inicio. La app lee las etiquetas que reconoce en MP3, WAV y FLAC. Da prioridad a la rejilla válida del archivo sobre un BPM suelto. Completa los campos ausentes cuando hay evidencia suficiente. Los cambios manuales de Rejilla siguen teniendo prioridad.
+- **Usar análisis de DJ Desktop** calcula tempo, tono y rejilla localmente. En los dos modos, DJ Desktop mide ganancia, EQ y energía rítmica. La energía de Mixed In Key se muestra por separado, en una escala de 1 a 10.
+
+La opción queda guardada para próximas cargas y análisis. El lote en curso y los decks cargados conservan sus datos. La tabla muestra el último análisis guardado. Para incorporar etiquetas de pistas medidas antes de esta versión, usa **Reanalizar esta pista** en el menú contextual o **Acciones… → Reanalizar toda la biblioteca** una vez. No hace falta hacerlo para ver las ondas por bandas.
+
+Con clic derecho o Mayús + F10, abre **Datos de la pista**. Compara los valores medidos con los del archivo. Si se desconectó una unidad, los datos guardados se presentan solo para consulta. Un tempo sin fase fiable permite una guía estimada. El primer tiempo del compás necesita evidencia adicional.
+
+Las marcas compatibles de Serato y Mixed In Key ocupan pads libres del 1 al 8. El detalle muestra la posición, el nombre y el RGB disponible. Con la pista cargada y las marcas recuperadas también muestra cambios manuales y borrados locales. **Shift + pad** suprime ese cue para la revisión del archivo. Los dos modos respetan las marcas locales.
+
+DJ Desktop abre la música en modo lectura. Guarda el análisis en el catálogo SQLite privado y los cambios de pads en la base de marcas. No crea archivos junto a tus pistas. Mantén privadas las copias de ambas bases, que pueden incluir nombres y rutas. Las versiones anteriores de la app necesitan sus copias anteriores del catálogo y de las marcas.
 
 ## La cola A continuación
 
@@ -56,7 +73,7 @@ Para revisar únicamente resultados incompletos, abre **Acciones… → Reanaliz
 
 El analizador v5 revisa una vez los resultados anteriores para recuperar pulsos débiles cuando tres tramos coinciden. Solo completa posiciones ausentes compatibles con el tempo y las marcas conocidas. Mantiene el balance de bandas válido de v4 y los BPM, el tono y la fase válidos desde v3. Los análisis v1 y v2 también reciben la actualización de tempo y tono. Conserva la rejilla manual y los niveles compatibles. Cuando hay silencio, ruido o evidencia ambigua pueden quedar campos vacíos. El resultado se guarda para evitar repetir el cálculo en cada arranque. Puedes reintentarlo desde el menú. La estimación de BPM por sí sola no fija el primer tiempo.
 
-El catálogo usa el esquema 12. Añade energía rítmica opcional y conserva los análisis, historial, cola y listas anteriores. El analizador sigue en la versión 9. Guarda las posiciones individuales de los golpes de las pistas con tempo variable. Guarda la marca de protección por archivo y conserva los tres campos de EQ de la versión 7. Las pistas que el sistema identifica como protegidas se muestran con DRM y se excluyen de los reanálisis. Las bases anteriores se migran al abrir. Al migrar desde los esquemas 9, 10 u 11 se conserva el catálogo anterior en una carpeta privada. Las migraciones de versiones previas utilizan una copia temporal. EstudioCompases y los paquetes anteriores no pueden abrir el esquema 10. Las versiones anteriores no reconocen análisis posteriores a su versión. Si necesitas volver a una versión anterior, conserva antes una copia privada de la carpeta Library con la aplicación cerrada.
+El catálogo usa el esquema 13. Añade la procedencia de los datos y las marcas del archivo y conserva los análisis, historial, cola y listas anteriores. El analizador sigue en la versión 9. Guarda las posiciones individuales de los golpes de las pistas con tempo variable. Guarda la marca de protección por archivo y conserva los tres campos de EQ de la versión 7. Las pistas que el sistema identifica como protegidas se muestran con DRM y se excluyen de los reanálisis. Las bases anteriores se migran al abrir. Al migrar desde los esquemas 9, 10 u 11 se conserva el catálogo anterior en una carpeta privada. Las migraciones de versiones previas utilizan una copia temporal. EstudioCompases y los paquetes anteriores no pueden abrir el esquema 10. Las versiones anteriores no reconocen análisis posteriores a su versión. Si necesitas volver a una versión anterior, conserva antes una copia privada de la carpeta Library con la aplicación cerrada.
 
 ## Navegar por ubicaciones
 
@@ -79,7 +96,7 @@ La vista de una playlist parte de su orden manual. Pulsa **#** para volver a ese
 - Usa **Favorita** para marcar pistas. Pulsa **Nueva lista…**, escribe el nombre y guárdala. Elige una pista de la biblioteca y usa **Añadir a lista…** para seleccionar el destino. Abre la lista y usa **Editar lista…** para renombrarla o eliminarla. Una pista puede aparecer varias veces. **Subir** y **Bajar** cambian el orden de la aparición seleccionada.
 - **Acciones…** permite quitar una aparición o retirar la referencia de la biblioteca. Revisa la confirmación. Los archivos originales permanecen intactos.
 
-La extensión solo identifica candidatos. WAV, MP3 y M4A deben cumplir los límites del [lector](PHASE_0_FORMATS.md). Se admiten archivos locales mono o estéreo de 44,1 o 48 kHz, hasta 24 millones de frames. En macOS también puedes cargar MP3 de 32 kHz. La app los procesa a 48 kHz en memoria. Los códecs de MP3 y M4A dependen del sistema. Un archivo dañado o incompatible puede fallar al cargar.
+La extensión solo identifica candidatos. WAV, MP3, FLAC y M4A deben cumplir los límites del [lector](PHASE_0_FORMATS.md). Se admiten archivos locales mono o estéreo de 44,1 o 48 kHz, hasta 24 millones de frames. En macOS también puedes cargar MP3 de 32 kHz. La app los procesa a 48 kHz en memoria. Los códecs de MP3 y M4A dependen del sistema. Un archivo dañado o incompatible puede fallar al cargar.
 
 Al abrir la versión 9 del analizador, la biblioteca revisa los MP3 antes rechazados sin frecuencia conocida y vuelve a medir las pistas incompletas de las versiones 5 a 8 una sola vez. Se incluye la falta de pulso o de primer tiempo aunque haya BPM y tono. Las referencias deben seguir disponibles y sin cambios. Se conservan los valores válidos, las rejillas manuales, las listas y las favoritas. Las mediciones completas de las versiones 5 a 8 se reutilizan. No necesitas importar de nuevo ni solicitar un reanálisis completo. Si falta evidencia suficiente, el campo queda vacío.
 
@@ -114,9 +131,9 @@ La base pertenece a la cuenta del sistema. En macOS su ubicación base es `~/Lib
 
 Si la base está ocupada, cierra la otra operación y vuelve a abrir DJ Desktop cuando termines tu sesión. Si no hay espacio, libera espacio antes de reintentar. Si el catálogo no abre, todavía puedes usar **Carpeta…**. Ante un aviso de migración o corrupción, no borres la base ni la carpeta de respaldo `catalog.sqlite3.before-migration`. Con la aplicación cerrada, conserva una copia privada del directorio completo antes de revisar el problema. La aplicación no reemplaza automáticamente una base dañada.
 
-### Copia automática al actualizar desde el esquema 11
+### Copia automática al actualizar desde el esquema 12
 
-Junto a `catalog.sqlite3` queda `catalog.sqlite3.before-v12/library.sqlite3`. Si el nombre está ocupado se utiliza un sufijo numérico. La copia se crea una vez y contiene el catálogo anterior a la actualización. No se actualiza cuando guardas más pistas. **Vaciar biblioteca no borra ese respaldo privado.** Conserva títulos y rutas de las referencias antiguas. No incluye audio.
+Junto a `catalog.sqlite3` queda `catalog.sqlite3.before-v13/library.sqlite3`. Si el nombre está ocupado se utiliza un sufijo numérico. La copia se crea una vez y contiene el catálogo anterior a la actualización. No se actualiza cuando guardas más pistas. **Vaciar biblioteca no borra ese respaldo privado.** Conserva títulos y rutas de las referencias antiguas. No incluye audio.
 
 Se requiere un volumen con enlaces duros. Si se interrumpe la actualización y queda `catalog.sqlite3.before-migration`, cierra la aplicación y conserva esa carpeta por separado antes de reintentar. No sustituyas el catálogo activo con una copia más antigua.
 
@@ -130,22 +147,22 @@ Un mapa de pulsos dañado queda pendiente de medición al volver a abrir la bibl
 
 ## Copiar la biblioteca o recuperar una copia
 
-En Mac, el paquete SyncTono incluye `dj_catalog_copy` al lado de la aplicación. Esta herramienta de Terminal crea un catálogo independiente dentro de **una carpeta que aún no exista**. Elige un destino privado en un disco local compatible con enlaces duros. El respaldo conserva el esquema 9, 10, 11 o 12 del original.
+En Mac, el paquete Preanalisis incluye `dj_catalog_copy` al lado de la aplicación. Esta herramienta de Terminal crea un catálogo independiente dentro de **una carpeta que aún no exista**. Elige un destino privado en un disco local compatible con enlaces duros. El respaldo conserva el esquema 9, 10, 11, 12 o 13 del original.
 
 Para guardar el estado de tu biblioteca, ejecuta el siguiente ejemplo desde la raíz del proyecto. Puedes cambiar el nombre de la carpeta de destino en cada ocasión.
 
 ```sh
 base="$HOME/Library/Application Support/DJ Desktop"
-build/package/SyncTono/dj_catalog_copy "$base/Library/catalog.sqlite3" "$base/Respaldo 01"
+build/package/Preanalisis/dj_catalog_copy "$base/Library/catalog.sqlite3" "$base/Respaldo 01"
 ```
 
 Para recuperar ese respaldo en una carpeta nueva y comprobarlo sin reemplazar la biblioteca activa, usa el mismo programa con el archivo de la copia como origen.
 
 ```sh
-build/package/SyncTono/dj_catalog_copy "$base/Respaldo 01/catalog.sqlite3" "$base/Library recuperada"
+build/package/Preanalisis/dj_catalog_copy "$base/Respaldo 01/catalog.sqlite3" "$base/Library recuperada"
 ```
 
-Para recuperar el estado anterior a la actualización, puedes usar el archivo `library.sqlite3` de `catalog.sqlite3.before-v12` como origen. El resultado se llama `catalog.sqlite3`. La herramienta comprueba la estructura, las referencias y la integridad de SQLite. No activa la copia por sí sola. Si decides cambiar de biblioteca, cierra DJ Desktop, conserva la carpeta Library actual completa con otro nombre y solo entonces cambia el nombre de la carpeta recuperada a Library. Al abrir, una base antigua se actualizará al esquema actual.
+Para recuperar el estado anterior a la actualización, puedes usar el archivo `library.sqlite3` de `catalog.sqlite3.before-v13` como origen. El resultado se llama `catalog.sqlite3`. La herramienta comprueba la estructura, las referencias y la integridad de SQLite. No activa la copia por sí sola. Si decides cambiar de biblioteca, cierra DJ Desktop, conserva la carpeta Library actual completa con otro nombre y solo entonces cambia el nombre de la carpeta recuperada a Library. Al abrir, una base antigua se actualizará al esquema actual.
 
 Se conservan las referencias, metadatos, análisis, rejillas, listas, favoritas, cola y sesión guardada. No se incluyen archivos de audio, Hot Cues, preferencias, mapas de la consola o proyectos de Compases. Si trasladas la copia a otro Mac, los archivos referenciados deben seguir en las mismas ubicaciones o volver a vincularse. Los títulos y rutas de tu catálogo son privados.
 
@@ -159,13 +176,13 @@ Para que todos los archivos correspondan al mismo momento, termina tu sesión y 
 
 ```sh
 base="$HOME/Library/Application Support/DJ Desktop"
-build/package/SyncTono/dj_catalog_copy --settings "$base/Settings" "$base/Ajustes 01"
+build/package/Preanalisis/dj_catalog_copy --settings "$base/Settings" "$base/Ajustes 01"
 ```
 
 Para comprobar y recuperar el respaldo en otra carpeta sin tocar el perfil actual, usa la copia como origen.
 
 ```sh
-build/package/SyncTono/dj_catalog_copy --settings "$base/Ajustes 01" "$base/Ajustes recuperados"
+build/package/Preanalisis/dj_catalog_copy --settings "$base/Ajustes 01" "$base/Ajustes recuperados"
 ```
 
 La carpeta recuperada queda separada. Para usarla en un perfil nuevo que aún no tenga una carpeta `Settings`, elige esa ruta como destino. Si ya existe, la herramienta se detiene y la conserva. Nunca fusiona perfiles ni reemplaza ajustes existentes. Si detecta preferencias dañadas o una base incompatible, la operación falla en conjunto.

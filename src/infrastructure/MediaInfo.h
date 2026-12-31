@@ -16,6 +16,7 @@ enum class Format
     wav,
     mp3,
     m4a,
+    flac,
     unknown
 };
 

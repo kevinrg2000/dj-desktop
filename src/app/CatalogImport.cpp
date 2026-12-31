@@ -49,6 +49,7 @@ auto CatalogWorker::addSelection(ImportSelection items) -> bool
         return false;
     incoming.emplace();
     incoming->token = ++cancellation;
+    incoming->useFile = preferFile.load();
     incoming->selection = std::move(items);
     busy = true;
     wake.notify_one();
@@ -98,10 +99,10 @@ void CatalogWorker::importBatch(Catalog &db)
                        " repetidas · " +
                        std::to_string(work.failed + (work.scan ? work.scan->skipped() : 0)) +
                        " sin acceso";
-        const auto token = work.token;
+        const AnalysisPass pass{work.token, AnalysisMode::automatic, 0, work.useFile};
         job.reset();
         if (!canceled)
-            beginAnalysis(db, {token});
+            beginAnalysis(db, pass);
     }
 }
 

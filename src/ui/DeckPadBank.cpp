@@ -69,6 +69,46 @@ void DeckPads::ActionButton::showSelected(bool active, const DeckPads &parent, b
     setToggleState(active, juce::dontSendNotification);
 }
 
+void DeckPads::ActionButton::showCueDetails(const juce::String &title, const library::FileCue *cue)
+{
+    setTitle(title);
+    if (!cue)
+    {
+        setDescription({});
+        setTooltip(title);
+        showCueColour({});
+        return;
+    }
+    auto details = tr("Archivo") + tr(" · ") + app::transitionTime(cue->seconds);
+    if (!cue->name.empty())
+        details += tr(" · ") +
+                   juce::String::fromUTF8(cue->name.data(), static_cast<int>(cue->name.size()));
+    setDescription(details);
+    setTooltip(title + tr(" · ") + details);
+    showCueColour(cue->colour ? std::optional{juce::Colour{0xFF000000U | *cue->colour}}
+                              : std::nullopt);
+}
+
+void DeckPads::ActionButton::showCueColour(std::optional<juce::Colour> colour)
+{
+    if (cueColour == colour)
+        return;
+    cueColour = colour;
+    repaint();
+}
+
+void DeckPads::ActionButton::paintOverChildren(juce::Graphics &graphics)
+{
+    if (!cueColour || !isEnabled() || getWidth() < 26 || getHeight() < 14)
+        return;
+    const auto centre = getLocalBounds().toFloat().getCentre();
+    const juce::Rectangle<float> swatch{centre.x - 12.F, centre.y - 4.5F, 4.F, 9.F};
+    graphics.setColour(*cueColour);
+    graphics.fillRoundedRectangle(swatch, 1.F);
+    graphics.setColour(style::kText.withAlpha(0.45F));
+    graphics.drawRoundedRectangle(swatch, 1.F, 0.6F);
+}
+
 void DeckPads::show(bool hasTrack, const audio::DeckSnapshot &snapshot, const juce::String &caption)
 {
     const auto &state = controls.decks[static_cast<std::size_t>(deck)];
@@ -134,6 +174,11 @@ void DeckPads::showBank(const app::DeckControls &state, bool hasTrack,
                         const audio::DeckSnapshot &snapshot)
 {
     refreshPadModes(state);
+    const auto showImportedCues = state.mode == app::PadMode::hot && hasTrack && state.trackReady &&
+                                  state.generation == snapshot.loadGeneration;
+    if (!showImportedCues)
+        for (auto &pad : pads)
+            pad.showCueColour({});
     if (state.mode == app::PadMode::sampler)
         return showSamplerPads(hasTrack, snapshot);
     for (auto &pad : pads)
@@ -160,9 +205,7 @@ void DeckPads::showBank(const app::DeckControls &state, bool hasTrack,
         const auto operation = label == number ? mode.getText() : mode.getText() + " · " + label;
         const auto padTitle = tr("Pad") + " " + number + " · " + operation + tr(" · Deck") + " " +
                               style::deckLetter(deck);
-        pads[i].setTitle(padTitle);
-        pads[i].setDescription({});
-        pads[i].setTooltip(padTitle);
+        pads[i].showCueDetails(padTitle, showImportedCues ? state.importedCue(i) : nullptr);
         pads[i].showSelected(state.activePad(i), *this);
         pads[i].setEnabled(hasTrack);
     }

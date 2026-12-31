@@ -304,6 +304,21 @@ auto OutputPreferences::saveCurve(audio::CrossfaderCurve value) const -> bool
     return file == juce::File{} || store(file.getSiblingFile("crossfader-v1.txt"), text);
 }
 
+auto OutputPreferences::preferFileAnalysis() const -> bool
+{
+    if (file == juce::File{})
+        return true;
+    const auto pref = file.getSiblingFile("analysis-source-v1.txt");
+    return pref.isSymbolicLink() || !pref.existsAsFile() || pref.getSize() != 7 ||
+           pref.loadFileAsString() != "desktop";
+}
+
+auto OutputPreferences::saveAnalysisSource(bool enabled) const -> bool
+{
+    return file == juce::File{} ||
+           store(file.getSiblingFile("analysis-source-v1.txt"), enabled ? "file" : "desktop");
+}
+
 auto OutputPreferences::adaptiveEq() const -> bool
 {
     if (file == juce::File{})

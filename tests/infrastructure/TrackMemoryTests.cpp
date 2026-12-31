@@ -1,5 +1,7 @@
 #include "infrastructure/TrackMemory.h"
 
+#include "domain/FileAnalysis.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
@@ -204,11 +206,11 @@ TEST_CASE("Track memory refuses existing files with another schema", "[track-mem
         TrackMemory memory(file);
         memory.save(source, kDuration, kFirst);
         const auto connection = sql::open(file);
-        sql::execute(connection.get(), "PRAGMA user_version=5");
+        sql::execute(connection.get(), "PRAGMA user_version=6");
         CHECK_THROWS_AS(TrackMemory(file), std::runtime_error);
         sql::Statement row(connection.get(), "PRAGMA user_version");
         REQUIRE(row.step());
-        CHECK(row.integer(0) == 5);
+        CHECK(row.integer(0) == 6);
         CHECK(memory.read(source, kDuration) == kFirst);
     }
     SECTION("damaged or non database bytes")
@@ -261,7 +263,7 @@ TEST_CASE("Track memory upgrades legacy marks once and rolls back an incomplete 
         CHECK(reopened.read(source, kDuration) == kFirst);
         sql::Statement version(connection.get(), "PRAGMA user_version");
         REQUIRE(version.step());
-        CHECK(version.integer(0) == 4);
+        CHECK(version.integer(0) == 5);
     }
     SECTION("a failed schema change leaves the previous schema and data available")
     {
@@ -443,6 +445,7 @@ TEST_CASE("Version 2 marks migration keeps a backup with committed WAL data", "[
     }
     const auto legacy = sql::open(files.path());
     sql::execute(legacy.get(), "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; "
+                               "ALTER TABLE track_marks DROP COLUMN suppressed_cues;"
                                "ALTER TABLE track_marks DROP COLUMN transition_exit;"
                                "ALTER TABLE track_marks DROP COLUMN transition_entry;"
                                "DROP TABLE named_loops; PRAGMA user_version=2; "
@@ -454,7 +457,7 @@ TEST_CASE("Version 2 marks migration keeps a backup with committed WAL data", "[
         CHECK(migrated.read(source, kDuration) == expected);
     }
     auto backupDirectory = files.path();
-    backupDirectory += ".before-v4";
+    backupDirectory += ".before-v5";
     const auto old = sql::openReadOnly(backupDirectory / files.path().filename());
     sql::Statement version(old.get(), "PRAGMA user_version");
     REQUIRE(version.step());
@@ -532,14 +535,15 @@ TEST_CASE("Version 3 marks migration preserves named loops and legacy cues", "[t
     }
     {
         const auto legacy = sql::open(files.path());
-        sql::execute(legacy.get(), "ALTER TABLE track_marks DROP COLUMN transition_exit;"
+        sql::execute(legacy.get(), "ALTER TABLE track_marks DROP COLUMN suppressed_cues;"
+                                   "ALTER TABLE track_marks DROP COLUMN transition_exit;"
                                    "ALTER TABLE track_marks DROP COLUMN transition_entry;"
                                    "PRAGMA user_version=3");
     }
     TrackMemory migrated(files.path());
     CHECK(migrated.read(source, kDuration) == expected);
     auto archived = files.path();
-    archived += ".before-v4";
+    archived += ".before-v5";
     const auto backup = sql::openReadOnly(archived / files.path().filename());
     sql::Statement version(backup.get(), "PRAGMA user_version");
     REQUIRE(version.step());
@@ -569,5 +573,79 @@ TEST_CASE("An isolated transition mark survives without other marks", "[track-me
     sql::Statement rows(db.get(), "SELECT count(*) FROM track_marks");
     REQUIRE(rows.step());
     CHECK(rows.integer(0) == 0);
+}
+
+TEST_CASE("File cues fill only empty slots with positions inside the track", "[track-memory]")
+{
+    TrackMemory memory(":memory:");
+    auto source = track();
+    auto tags = std::make_shared<library::FileAnalysis>();
+    tags->cues = {library::FileCue{0., "Intro", 0x77AA88U},
+                  library::FileCue{20., "Local wins here", {}},
+                  library::FileCue{-1., "", {}},
+                  library::FileCue{std::numeric_limits<double>::infinity(), "", {}},
+                  library::FileCue{std::numeric_limits<double>::quiet_NaN(), "", {}},
+                  library::FileCue{kDuration + 0.001, "", {}},
+                  library::FileCue{kDuration, "", {}}};
+    auto local = TrackMarks{};
+    local.cues[1] = 12.;
+    memory.save(source, kDuration, local);
+    source.fileTags = tags;
+    auto expected = local;
+    expected.cues[0] = 0.;
+    expected.cues[6] = kDuration;
+    expected.importedCues = 1U | (1U << 6U);
+    CHECK(memory.read(source, kDuration) == expected);
+    memory.save(source, kDuration, expected);
+    source.fileTags.reset();
+    CHECK(memory.read(source, kDuration) == local);
+}
+
+TEST_CASE("Sparse cue edits preserve external provenance and suppress Shift-deleted slots",
+          "[track-memory]")
+{
+    MemoryFixture files;
+    auto source = track();
+    auto tags = std::make_shared<library::FileAnalysis>();
+    tags->cues[0] = library::FileCue{5., "Intro", 0x77AA88U};
+    tags->cues[4] = library::FileCue{40., "Final", {}};
+    source.fileTags = tags;
+    const auto taggedTrack = std::make_shared<const library::Track>(source);
+    source.fileTags.reset();
+    const auto plainTrack = std::make_shared<const library::Track>(source);
+    {
+        MarkQueue queue(files.path());
+        const auto edit = [&](const auto &track, const TrackMarks &marks, unsigned dirty)
+        {
+            const auto ticket = queue.submit(track, kDuration, marks, dirty);
+            REQUIRE(ticket != 0);
+            const auto result = waitForResult(queue);
+            REQUIRE(result.ticket == ticket);
+            REQUIRE(result.success);
+            return result.marks;
+        };
+        // An explicit deletion can arrive before the first read with tags.
+        CHECK(edit(plainTrack, {}, 1U) == TrackMarks{});
+        TrackMarks replacement;
+        replacement.cues[4] = 60.;
+        CHECK(edit(taggedTrack, replacement, 1U << 4U).cues[4] == 40.);
+        replacement.cues[1] = 12.;
+        replacement.loop.emplace(5., 7.);
+        const auto edited = edit(taggedTrack, replacement, (1U << 8U) | (1U << 1U));
+        CHECK_FALSE(edited.cues[0]);
+        CHECK(edited.cues[1] == 12.);
+        CHECK(edited.cues[4] == 40.);
+        CHECK(edited.importedCues == (1U << 4U));
+    }
+    TrackMemory reopened(files.path());
+    auto local = reopened.read(source, kDuration);
+    CHECK(local.cues[1] == 12.);
+    CHECK_FALSE(local.cues[4]);
+    CHECK(local.loop == std::pair{5., 7.});
+    CHECK(local.importedCues == 0U);
+    source.fileTags = tags;
+    CHECK_FALSE(reopened.read(source, kDuration).cues[0]);
+    ++source.modified;
+    CHECK(reopened.read(source, kDuration).cues[0] == 5.);
 }
 } // namespace dj::io

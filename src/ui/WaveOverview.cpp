@@ -23,6 +23,7 @@ void drawEnvelope(juce::Graphics &graphics, const wave::Waveform &waveform,
     const auto width = static_cast<std::size_t>(area.getWidth());
     const auto mid = area.getCentreY();
     const auto half = area.getHeight() * .5F;
+    const auto reference = waveform.displayReference();
     for (std::size_t column = 0; column < width; ++column)
     {
         const auto start = column * waveform.frameCount() / width;
@@ -33,18 +34,16 @@ void drawEnvelope(juce::Graphics &graphics, const wave::Waveform &waveform,
                                     std::abs(peaks.rightMin), std::abs(peaks.rightMax)}));
         if (peak <= 0.F)
             continue;
-        const auto rms = std::min(1.F, waveform.rms(start, end));
+        const auto rms = waveform.rms(start, end);
+        const auto boundedRms = std::min(1.F, rms);
         const auto edge = half * .82F * peak;
-        const auto body = std::min(edge, half * .7F * rms * (2.F - rms));
+        const auto body = std::min(edge, half * .7F * boundedRms * (2.F - boundedRms));
         const auto x = static_cast<int>(area.getX()) + static_cast<int>(column);
         graphics.setColour(ink.withAlpha(.20F));
         graphics.drawVerticalLine(x, mid - edge, mid + edge);
-        if (bands)
-        {
-            waveDrawing::bandColumn(graphics, ink, x, mid - body, mid + body, mid,
-                                    waveform.bands(start, end));
+        if (bands && waveDrawing::bandColumn(graphics, ink, x, mid - body, mid + body, mid,
+                                             waveform.bands(start, end), rms / reference))
             continue;
-        }
         graphics.setColour(ink.withAlpha(.92F));
         graphics.drawVerticalLine(x, mid - body, mid + body);
     }

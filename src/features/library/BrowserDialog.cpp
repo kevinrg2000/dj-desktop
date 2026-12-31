@@ -112,6 +112,25 @@ void open(juce::Component &owner, const juce::String &title, std::unique_ptr<She
 }
 } // namespace
 
+void readOnly(juce::Component &owner, const juce::String &title, const juce::String &name,
+              const juce::String &details)
+{
+    auto sheet = std::make_unique<Sheet>(title, name, tr("Cerrar"));
+    sheet->cancel.setVisible(false);
+    auto &editor = sheet->editor;
+    editor.setComponentID("library-analysis-details");
+    editor.setTitle(title);
+    editor.setMultiLine(true, true);
+    editor.setReadOnly(true);
+    editor.setColour(juce::TextEditor::backgroundColourId, style::kPanel);
+    editor.setColour(juce::TextEditor::textColourId, style::kText);
+    editor.setFont(style::font(15.F));
+    editor.setText(details, false);
+    editor.setCaretPosition(0);
+    sheet->addField(editor, 201);
+    open(owner, title, std::move(sheet));
+}
+
 void confirm(juce::Component &owner, juce::String title, juce::String message, juce::String action,
              std::function<void()> accepted)
 {

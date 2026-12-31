@@ -179,7 +179,7 @@ void TrackBrowser::chooseFiles()
                           juce::FileBrowserComponent::canSelectFiles |
                           juce::FileBrowserComponent::canSelectMultipleItems;
     const SafePointer<TrackBrowser> safe{this};
-    openPicker(tr("Elige pistas para guardar"), activeFolder, flags, "*.wav;*.mp3;*.m4a",
+    openPicker(tr("Elige pistas para guardar"), activeFolder, flags, "*.wav;*.mp3;*.m4a;*.flac",
                [safe](std::vector<juce::File> files)
                {
                    if (!safe)
@@ -229,6 +229,10 @@ void TrackBrowser::actionsMenu()
                  libraryModel.ready && !libraryModel.importing);
     menu.addItem(3, tr("Nueva lista…"), libraryModel.ready);
     menu.addItem(13, tr("Ganancia automática al cargar"), true, session.automaticGain());
+    juce::PopupMenu sourcesMenu;
+    sourcesMenu.addItem(25, tr("Preferir datos del archivo"), true, session.preferFileAnalysis());
+    sourcesMenu.addItem(26, tr("Usar análisis de DJ Desktop"), true, !session.preferFileAnalysis());
+    menu.addSubMenu(tr("Fuente de análisis"), sourcesMenu);
     if (source.kind == Origin::history)
         menu.addItem(24, tr("Borrar este historial…"), historySelection != 0 && !historyErase);
     const bool canReanalyze = libraryModel.ready && !libraryModel.importing && !analysisBusy() &&
@@ -276,7 +280,7 @@ void TrackBrowser::actionsMenu()
                                         juce::FileBrowserComponent::openMode |
                                             juce::FileBrowserComponent::canSelectFiles |
                                             juce::FileBrowserComponent::canSelectMultipleItems,
-                                        "*.wav;*.mp3;*.m4a",
+                                        "*.wav;*.mp3;*.m4a;*.flac",
                                         [safe](std::vector<juce::File> files)
                                         {
                                             if (safe)
@@ -286,6 +290,8 @@ void TrackBrowser::actionsMenu()
                 return safe->confirmBatch(safe->batch, tr("Guardar lote completo"));
             if (choice == 24 && origin == safe->source)
                 return safe->confirmHistoryRemoval();
+            if (choice == 25 || choice == 26)
+                return safe->setAnalysisSource(choice == 25);
             if (choice == 13)
                 return safe->session.setAutomaticGain(!safe->session.automaticGain());
             if (choice == 14)

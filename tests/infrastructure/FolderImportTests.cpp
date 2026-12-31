@@ -75,7 +75,8 @@ TEST_CASE("Folder import returns supported tracks across subfolders and keeps UT
     files.touch("A.WAV");
     files.touch(u8"Sub Álbum/B.Mp3");
     files.touch(u8"Sub Álbum/Vol 2/C.m4A");
-    files.touch("A.flac");
+    files.touch(u8"Sub Álbum/Vol 2/D.FLaC");
+    files.touch("A.ogg");
     files.touch("D.wav.tmp");
     files.touch(".private/song.wav");
     files.touch(".hidden.mp3");
@@ -97,7 +98,8 @@ TEST_CASE("Folder import returns supported tracks across subfolders and keeps UT
     FolderImport walk(utf8(files.root) + "/");
     CHECK(collect(walk) == std::vector<std::string>{utf8(files.root / "A.WAV"),
                                                     utf8(files.root / u8"Sub Álbum/B.Mp3"),
-                                                    utf8(files.root / u8"Sub Álbum/Vol 2/C.m4A")});
+                                                    utf8(files.root / u8"Sub Álbum/Vol 2/C.m4A"),
+                                                    utf8(files.root / u8"Sub Álbum/Vol 2/D.FLaC")});
     CHECK(walk.skipped() == 0);
 #ifndef _WIN32
     FolderImport linked(utf8(files.root / u8"Sub Álbum/cycle") + "/");

@@ -45,7 +45,7 @@ auto eligible(const std::optional<Saved> &saved) -> bool
 struct Library::Impl
 {
     Impl(app::Session &owner, const std::filesystem::path &database)
-        : session(owner), worker(location(database))
+        : session(owner), worker(location(database), owner.preferFileAnalysis())
     {
     }
 

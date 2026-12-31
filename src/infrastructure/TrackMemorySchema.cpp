@@ -9,7 +9,8 @@ namespace
 {
 namespace sql = library::sql;
 constexpr std::int64_t kApplicationId = 0x444a544d;
-constexpr std::int64_t kSchemaVersion = 4;
+constexpr std::int64_t kSchemaVersion = 5;
+static_assert(TrackMarks::kCueMask == 255U);
 
 auto integer(sqlite3 *db, const char *query) -> std::int64_t
 {
@@ -119,11 +120,16 @@ void upgradeSchema(sqlite3 *db, std::int64_t version)
             PRIMARY KEY(identity,size,modified,slot)
         ) STRICT, WITHOUT ROWID;
     )SQL");
+    if (version < 4)
+        sql::execute(db, R"SQL(
+            ALTER TABLE track_marks ADD COLUMN transition_entry REAL CHECK(transition_entry>=0);
+            ALTER TABLE track_marks ADD COLUMN transition_exit REAL
+                CHECK(transition_exit>=0 AND (transition_entry IS NULL OR transition_exit>transition_entry));
+        )SQL");
     sql::execute(db, R"SQL(
-        ALTER TABLE track_marks ADD COLUMN transition_entry REAL CHECK(transition_entry>=0);
-        ALTER TABLE track_marks ADD COLUMN transition_exit REAL
-            CHECK(transition_exit>=0 AND (transition_entry IS NULL OR transition_exit>transition_entry));
-        PRAGMA user_version=4;
+        ALTER TABLE track_marks ADD COLUMN suppressed_cues INTEGER NOT NULL DEFAULT 0
+            CHECK(suppressed_cues BETWEEN 0 AND 255);
+        PRAGMA user_version=5;
     )SQL");
 }
 

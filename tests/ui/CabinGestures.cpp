@@ -551,12 +551,15 @@ void checkPadBank(Rig &rig, const juce::File &screenshots)
 void checkTransitionViews(Rig &rig, juce::ComboBox &zoom, const juce::File &screenshots)
 {
     check(rig.session.waveOptions() == app::WaveOptions{},
-          "start in deck colour with saved loops visible");
+          "start in band colour with saved loops visible");
     const auto before = rig.snapshot();
+    selectWaveOption(zoom, "Por deck");
+    check(!rig.session.waveOptions().bands && !zoom.getTooltip().contains("graves"),
+          "switch back to one colour");
     selectWaveOption(zoom, "Por bandas");
     zoom.setSelectedId(208, juce::sendNotificationSync);
     check(rig.session.waveOptions() == app::WaveOptions{true, false} && zoom.getSelectedId() == 8 &&
-              zoom.getDescription().contains("Por bandas"),
+              zoom.getDescription().contains("Por bandas") && zoom.getTooltip().contains("graves"),
           "saved loops are independent of colour and time");
     zoom.setSelectedId(208, juce::sendNotificationSync);
     for (const auto [width, height] : {std::pair{960, 660}, {1280, 800}, {1920, 1080}})

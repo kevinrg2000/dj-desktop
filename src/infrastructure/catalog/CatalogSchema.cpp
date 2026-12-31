@@ -154,6 +154,10 @@ constexpr std::array kMigrations{
     R"SQL(
         ALTER TABLE track_analysis ADD COLUMN energy REAL CHECK(energy BETWEEN 0.0 AND 1.0);
         PRAGMA user_version=12;
+    )SQL",
+    R"SQL(
+        ALTER TABLE track_analysis ADD COLUMN source_info TEXT CHECK(length(source_info)<=8192);
+        PRAGMA user_version=13;
     )SQL"};
 constexpr auto kLatestVersion = static_cast<std::int64_t>(kMigrations.size());
 
@@ -321,6 +325,8 @@ void verifyCatalogShape(sqlite3 *db, std::int64_t schema)
         )SQL");
     if (schema >= 12)
         execute(db, "SELECT energy FROM track_analysis LIMIT 0");
+    if (schema >= 13)
+        execute(db, "SELECT source_info FROM track_analysis LIMIT 0");
 }
 
 void applyMigrations(sqlite3 *db, std::int64_t previous)

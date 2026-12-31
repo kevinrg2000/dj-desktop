@@ -15,6 +15,14 @@ inline void check(bool condition, const char *action)
         throw std::runtime_error(action);
 }
 
+// Title checks compare the full name regardless of an asynchronous measurement.
+// WheelChecks verifies the presence of the exact suffix on measured rows.
+inline auto trackTitle(const juce::String &tooltip) -> juce::String
+{
+    const auto suffix = juce::String::fromUTF8(" · Analizada por DJ Desktop");
+    return tooltip.endsWith(suffix) ? tooltip.dropLastCharacters(suffix.length()) : tooltip;
+}
+
 // This executable only reads fixture files it created itself.
 struct Drag
 {

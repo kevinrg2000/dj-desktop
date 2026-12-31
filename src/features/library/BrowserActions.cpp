@@ -219,7 +219,7 @@ void TrackBrowser::locateTrack()
     const auto original = juce::File{text(track->path)};
     openPicker(tr("Selecciona el archivo original"), original,
                juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-               "*.wav;*.mp3;*.m4a",
+               "*.wav;*.mp3;*.m4a;*.flac",
                [safe = SafePointer<TrackBrowser>{this}, prior = *track,
                 original](std::vector<juce::File> files)
                {

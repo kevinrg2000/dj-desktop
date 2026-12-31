@@ -122,6 +122,17 @@ void checkSettings()
     check(directory.root.createDirectory().wasOk(), "isolated settings");
     const auto file = directory.root.getChildFile("output-v1.json");
     const auto data = file.getSiblingFile("deck-layout-v1.txt");
+    {
+        app::Session first(std::make_unique<audio::test::TestBackend>(), file);
+        check(first.waveOptions().bands && first.preferFileAnalysis(),
+              "default bands and file data");
+        check(first.setPreferFileAnalysis(false), "save local analysis preference");
+    }
+    {
+        app::Session second(std::make_unique<audio::test::TestBackend>(), file);
+        check(!second.preferFileAnalysis() && second.setPreferFileAnalysis(true),
+              "restore own analysis then choose file");
+    }
     for (const auto options : {app::WaveOptions{true, false}, app::WaveOptions{true, true},
                                app::WaveOptions{false, false}, app::WaveOptions{false, true}})
     {

@@ -34,7 +34,8 @@ enum class TrackFormat
     wav,
     wavFloat,
     mp3,
-    m4a
+    m4a,
+    flac
 };
 struct DecodeResult
 {

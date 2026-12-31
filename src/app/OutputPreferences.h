@@ -26,6 +26,8 @@ class OutputPreferences final
     [[nodiscard]] auto saveDeckColours(DeckColours) const -> bool;
     [[nodiscard]] auto curve() const -> audio::CrossfaderCurve;
     [[nodiscard]] auto saveCurve(audio::CrossfaderCurve) const -> bool;
+    [[nodiscard]] auto preferFileAnalysis() const -> bool;
+    [[nodiscard]] auto saveAnalysisSource(bool enabled) const -> bool;
     [[nodiscard]] auto adaptiveEq() const -> bool;
     [[nodiscard]] auto saveEq(bool enabled) const -> bool;
     [[nodiscard]] auto restore(audio::StereoOutput &output) const -> juce::String;

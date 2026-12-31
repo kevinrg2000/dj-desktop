@@ -89,7 +89,7 @@ struct DeckControls
     bool unconfirmedLoop{}, phaseSynced{};
     bool following{}, correcting{}, followPending{};
     std::uint64_t markRequest{};
-    unsigned dirtyMarks{};
+    unsigned dirtyMarks{}, importedCues{};
     bool marksReady{};
     std::uint64_t namedLoopRequest{};
     juce::String namedLoopError;
@@ -110,7 +110,8 @@ struct DeckControls
     static constexpr std::array kJumpPads{-1, -2, -4, -8, 1, 2, 4, 8};
     static constexpr std::array kLoopPads{1., 2., 4., 8., .125, .25, .5, 16.};
     static constexpr std::array kCutPads{0.F, 1.F / 3, 2.F / 3, 1.F, .1F, .25F, .5F, .75F};
-    std::array<std::optional<double>, 8> marks{};
+    std::array<std::optional<double>, io::TrackMarks::kCueCount> marks{};
+    [[nodiscard]] auto importedCue(std::size_t slot) const -> const library::FileCue *;
     std::array<std::optional<double>, audio::kSampleSlotCount> samples{};
     std::array<juce::String, audio::kSampleSlotCount> assigned{};
     unsigned sampleBank{};

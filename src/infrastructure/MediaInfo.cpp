@@ -22,6 +22,8 @@ auto formatOf(const std::filesystem::path &path) -> media::Format
         return media::Format::mp3;
     if (extension == u8".m4a")
         return media::Format::m4a;
+    if (extension == u8".flac")
+        return media::Format::flac;
     return media::Format::unknown;
 }
 

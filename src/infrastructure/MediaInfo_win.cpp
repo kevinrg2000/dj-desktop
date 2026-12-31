@@ -96,7 +96,11 @@ auto nativeReader(const std::filesystem::path &path, Format format) -> ComPtr<IM
     ComPtr<IMFAttributes> attributes;
     if (SUCCEEDED(stream.As(&attributes)))
     {
-        const auto *type = format == Format::mp3 ? L"audio/mpeg" : L"audio/mp4";
+        const auto *type = L"audio/mp4";
+        if (format == Format::mp3)
+            type = L"audio/mpeg";
+        if (format == Format::flac)
+            type = L"audio/flac";
         if (FAILED(attributes->SetString(MF_BYTESTREAM_CONTENT_TYPE, type)))
             return {};
     }
@@ -118,7 +122,11 @@ auto rateOf(IMFSourceReader &reader, Format format) -> UINT32
         FAILED(type->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &channels)) ||
         FAILED(type->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate)))
         return 0;
-    const auto expected = format == Format::mp3 ? MFAudioFormat_MP3 : MFAudioFormat_AAC;
+    auto expected = MFAudioFormat_AAC;
+    if (format == Format::mp3)
+        expected = MFAudioFormat_MP3;
+    if (format == Format::flac)
+        expected = MFAudioFormat_FLAC;
     return subtype == expected && (channels == 1 || channels == 2) &&
                    (rate == 44100 || rate == 48000)
                ? rate
@@ -185,7 +193,7 @@ auto probe(const std::filesystem::path &path, Format format, Track &track) -> St
     if (rate == 0)
         return Status::incompatible;
     const auto seconds = duration(*reader.Get());
-    if (!std::isfinite(seconds) || seconds < 0 ||
+    if (!std::isfinite(seconds) || seconds < 0 || (format == Format::flac && seconds == 0) ||
         seconds * rate > static_cast<double>(audio::kMaxTrackFrames))
         return Status::incompatible;
     track.rate = rate;

@@ -1,4 +1,5 @@
 #include "domain/DeckColours.h"
+#include "domain/FileAnalysis.h"
 #include "infrastructure/SettingsCopy.h"
 #include "infrastructure/TrackMemory.h"
 
@@ -38,6 +39,7 @@ constexpr auto kLayout = "deck-layout-v1.txt";
 constexpr auto kColours = "deck-colours-v1.txt";
 constexpr auto kEq = "eq-v1.txt";
 constexpr auto kCrossfader = "crossfader-v1.txt";
+constexpr auto kAnalysisSource = "analysis-source-v1.txt";
 constexpr auto kWave = "wave-v1.txt";
 constexpr double kDuration = 60.;
 
@@ -154,6 +156,7 @@ TEST_CASE("Settings backup recovers preferences and marks into independent folde
     CopyFixture files;
     writePreferences(files.source(), "pads", "adaptive", "power");
     write(files.source() / kWave, "11");
+    write(files.source() / kAnalysisSource, "desktop");
     write(files.source() / kColours, "E0");
     for (const auto *name : {"output-v1.json", "midi-v1.json", "catalog.sqlite3",
                              "marks.sqlite3.before-v3", "audio.wav"})
@@ -177,9 +180,10 @@ TEST_CASE("Settings backup recovers preferences and marks into independent folde
     copySettings(files.backup(), files.recovery());
     for (const auto &folder : {files.backup(), files.recovery()})
     {
-        CHECK(names(folder) ==
-              std::set<fs::path>{kMarks, kLayout, kColours, kEq, kCrossfader, kWave});
+        CHECK(names(folder) == std::set<fs::path>{kMarks, kLayout, kColours, kEq, kCrossfader,
+                                                  kWave, kAnalysisSource});
         CHECK(read(folder / kWave) == "11");
+        CHECK(read(folder / kAnalysisSource) == "desktop");
         CHECK(read(folder / kColours) == "E0");
         checkPreferences(folder, "pads", "adaptive", "power");
         TrackMemory memory(folder / kMarks);
@@ -273,26 +277,60 @@ TEST_CASE("Settings backup sees confirmed WAL data and excludes uncommitted mark
 
 TEST_CASE("Settings backup reads previous marks schema into the current format", "[settings-copy]")
 {
+    const auto version = GENERATE(3, 4);
     CopyFixture files;
     const auto marks = files.source() / kMarks;
     auto expected = exampleMarks();
-    expected.entry.reset();
-    expected.exit.reset();
+    if (version == 3)
+    {
+        expected.entry.reset();
+        expected.exit.reset();
+    }
     {
         TrackMemory memory(marks);
         memory.save(track(), kDuration, expected);
     }
     {
         const auto legacy = sql::open(marks);
-        sql::execute(legacy.get(), "ALTER TABLE track_marks DROP COLUMN transition_exit;"
-                                   "ALTER TABLE track_marks DROP COLUMN transition_entry;"
-                                   "PRAGMA user_version=3");
+        sql::execute(legacy.get(), "ALTER TABLE track_marks DROP COLUMN suppressed_cues;");
+        if (version == 3)
+            sql::execute(legacy.get(), "ALTER TABLE track_marks DROP COLUMN transition_exit;"
+                                       "ALTER TABLE track_marks DROP COLUMN transition_entry;"
+                                       "PRAGMA user_version=3");
+        else
+            sql::execute(legacy.get(), "PRAGMA user_version=4");
     }
     const auto before = read(marks);
     copySettings(files.source(), files.backup());
     CHECK(read(marks) == before);
     CHECK(names(files.backup()) == std::set<fs::path>{kMarks});
     CHECK(TrackMemory(files.backup() / kMarks).read(track(), kDuration) == expected);
+}
+
+TEST_CASE("Settings backup preserves a deleted file cue without storing external cues",
+          "[settings-copy]")
+{
+    CopyFixture files;
+    auto source = track();
+    auto tags = std::make_shared<library::FileAnalysis>();
+    tags->cues[0] = library::FileCue{5., "Intro", 0x77AA88U};
+    tags->cues[1] = library::FileCue{10., "Break", {}};
+    source.fileTags = tags;
+    const auto marks = files.source() / kMarks;
+    {
+        MarkQueue queue(marks);
+        REQUIRE(queue.submit(std::make_shared<const library::Track>(source), kDuration, {}, 1U));
+    }
+    const auto before = read(marks);
+    copySettings(files.source(), files.backup());
+    CHECK(read(marks) == before);
+    TrackMemory recovered(files.backup() / kMarks);
+    const auto restored = recovered.read(source, kDuration);
+    CHECK_FALSE(restored.cues[0]);
+    CHECK(restored.cues[1] == 10.);
+    CHECK(restored.importedCues == (1U << 1U));
+    source.fileTags.reset();
+    CHECK(recovered.read(source, kDuration) == TrackMarks{});
 }
 
 TEST_CASE("Settings backup leaves a closed WAL database and its folder untouched",
@@ -401,13 +439,15 @@ TEST_CASE("Settings backup rejects corrupt, foreign and unexpected marks data", 
             memory.save(track(), kDuration, exampleMarks());
         }
         const auto db = sql::open(marks);
-        const auto *mutation = GENERATE("PRAGMA user_version=5;", "CREATE TABLE leaked(data TEXT);",
+        const auto *mutation = GENERATE("PRAGMA user_version=6;", "CREATE TABLE leaked(data TEXT);",
                                         "CREATE VIEW unexpected AS SELECT * FROM named_loops;",
                                         "ALTER TABLE track_marks RENAME TO invalid;",
                                         "UPDATE track_marks SET cue0=-1;",
                                         "UPDATE track_marks SET transition_exit=1e999;",
                                         "PRAGMA ignore_check_constraints=ON;"
                                         "UPDATE track_marks SET transition_exit=1;",
+                                        "PRAGMA ignore_check_constraints=ON;"
+                                        "UPDATE track_marks SET suppressed_cues=256;",
                                         "UPDATE named_loops SET end=1e999 WHERE slot=0;",
                                         "UPDATE named_loops SET name=CAST(X'FFFE' AS TEXT);",
                                         "UPDATE named_loops SET identity=CAST(X'FFFE' AS TEXT);",

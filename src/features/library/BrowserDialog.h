@@ -7,6 +7,7 @@
 
 namespace dj::ui::browserDialog
 {
+void readOnly(juce::Component &, const juce::String &, const juce::String &, const juce::String &);
 void confirm(juce::Component &owner, juce::String title, juce::String message, juce::String action,
              std::function<void()> accepted);
 void text(juce::Component &owner, juce::String title, juce::String message, juce::String initial,

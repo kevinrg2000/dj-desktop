@@ -20,6 +20,7 @@ void checkClips();
 void checkGridCapture();
 void checkFifthsWheel();
 void checkPiano();
+void checkImportedCues();
 void checkBankHistory();
 void checkStudio();
 void checkTrim();
@@ -321,6 +322,7 @@ auto main(int argc, char **argv) -> int
             checkGridCapture();
             checkFifthsWheel();
             checkPiano();
+            checkImportedCues();
             checkBankHistory();
             checkStudio();
             checkTrim();

@@ -94,7 +94,7 @@ class FolderScan
         {
             if (item.isDirectory())
                 found.folders.push_back(item);
-            else if (item.hasFileExtension("wav;mp3;m4a") && item.existsAsFile())
+            else if (item.hasFileExtension("wav;mp3;m4a;flac") && item.existsAsFile())
                 found.tracks.push_back(item);
         }
         unsigned visited{};
@@ -118,7 +118,7 @@ class FolderScan
                 continue;
             if (file.isDirectory())
                 found.folders.push_back(file);
-            else if (file.hasFileExtension("wav;mp3;m4a") && file.existsAsFile())
+            else if (file.hasFileExtension("wav;mp3;m4a;flac") && file.existsAsFile())
                 found.tracks.push_back(file);
         }
         const auto naturalOrder = [](const auto &a, const auto &b)

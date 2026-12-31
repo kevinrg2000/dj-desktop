@@ -1,5 +1,7 @@
 #include "infrastructure/TrackMemory.h"
 
+#include "domain/FileAnalysis.h"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -26,6 +28,25 @@ auto validSource(const library::Track &track, double duration) -> bool
 auto inRange(double value, double duration) -> bool
 {
     return std::isfinite(value) && value >= 0. && value <= duration;
+}
+
+void overlayFileCues(TrackMarks &marks, const library::Track &track, double duration,
+                     unsigned suppressedCues)
+{
+    if (!track.fileTags)
+        return;
+    static_assert(TrackMarks::kCueCount ==
+                  std::tuple_size_v<decltype(library::FileAnalysis::cues)>);
+    for (std::size_t slot = 0; slot < marks.cues.size(); ++slot)
+    {
+        const auto bit = 1U << slot;
+        const auto &cue = track.fileTags->cues[slot];
+        if (!marks.cues[slot] && !(suppressedCues & bit) && cue && inRange(cue->seconds, duration))
+        {
+            marks.cues[slot] = cue->seconds;
+            marks.importedCues |= bit;
+        }
+    }
 }
 
 auto validTransition(const TrackMarks &marks, double duration) -> bool
@@ -134,13 +155,27 @@ void writeNamed(sqlite3 *db, const library::Track &track, const TrackMarks &mark
     }
 }
 
-void mergeMarks(TrackMarks &marks, TrackMarks edits, unsigned dirty)
+void mergeCues(TrackMarks &marks, const TrackMarks &edits, unsigned dirty, unsigned &suppressedCues)
 {
     for (std::size_t i = 0; i < marks.cues.size(); ++i)
-        // A press before the first read finishes must not overwrite an existing cue.
-        // Explicit Shift deletion still wins.
-        if ((dirty & (1U << i)) && (!marks.cues[i] || !edits.cues[i]))
+    {
+        const auto bit = 1U << i;
+        if (!(dirty & bit))
+            continue;
+        if (!edits.cues[i])
+        {
+            marks.cues[i].reset();
+            marks.importedCues &= ~bit;
+            suppressedCues |= bit;
+        }
+        // A press before the first read finishes must not overwrite a visible cue.
+        else if (!marks.cues[i] && !(edits.importedCues & bit))
             marks.cues[i] = edits.cues[i];
+    }
+}
+
+void mergeMarks(TrackMarks &marks, TrackMarks edits, unsigned dirty)
+{
     if (dirty & kLoopBit)
         marks.loop = edits.loop;
     for (std::size_t i = 0; i < marks.named.size(); ++i)
@@ -154,16 +189,31 @@ TrackMemory::TrackMemory(const std::filesystem::path &database) : db(openMemory(
 
 auto TrackMemory::read(const library::Track &track, double duration) -> TrackMarks
 {
+    if (!validSource(track, duration))
+        return {};
     sql::Transaction snapshot(db.get(), false);
     auto marks = readMarks(track, duration);
+    overlayFileCues(marks, track, duration, readSuppressedCues(track));
     snapshot.commit();
     return marks;
 }
 
+auto TrackMemory::readSuppressedCues(const library::Track &track) -> unsigned
+{
+    sql::Statement row(db.get(), "SELECT suppressed_cues FROM track_marks "
+                                 "WHERE identity=?1 AND size=?2 AND modified=?3");
+    bindSource(row, track);
+    if (!row.step())
+        return 0U;
+    const auto mask = row.integer(0);
+    if (sqlite3_column_type(row.native(), 0) != SQLITE_INTEGER || mask < 0 ||
+        mask > TrackMarks::kCueMask)
+        throw std::runtime_error("El filtro de Hot Cues guardado no es válido.");
+    return static_cast<unsigned>(mask);
+}
+
 auto TrackMemory::readMarks(const library::Track &track, double duration) -> TrackMarks
 {
-    if (!validSource(track, duration))
-        return {};
     TrackMarks marks;
     sql::Statement row(db.get(),
                        "SELECT cue0,cue1,cue2,cue3,cue4,cue5,cue6,cue7,loop_start,loop_end,"
@@ -204,31 +254,40 @@ void TrackMemory::save(const library::Track &track, double duration, const Track
     if (!validSource(track, duration) || !validMarks(marks, track.rate, duration))
         throw std::invalid_argument("Comprueba la pista y las posiciones de las marcas.");
     sql::Transaction write(db.get());
-    writeMarks(track, marks);
+    writeMarks(track, marks, readSuppressedCues(track));
     write.commit();
 }
 
 auto TrackMemory::edit(const library::Track &track, double duration, const TrackMarks &edits,
                        unsigned dirty) -> TrackMarks
 {
-    sql::Transaction write(db.get(), dirty != 0);
+    if (!dirty)
+        return read(track, duration);
+    if (!validSource(track, duration))
+        throw std::invalid_argument("Comprueba la pista y las posiciones de las marcas.");
+    sql::Transaction write(db.get());
     auto marks = readMarks(track, duration);
-    if (dirty)
-    {
-        mergeMarks(marks, edits, dirty);
-        if (!validSource(track, duration) || !validMarks(marks, track.rate, duration))
-            throw std::invalid_argument("Comprueba la pista y las posiciones de las marcas.");
-        writeMarks(track, marks);
-    }
+    auto suppressedCues = readSuppressedCues(track);
+    overlayFileCues(marks, track, duration, suppressedCues);
+    mergeCues(marks, edits, dirty, suppressedCues);
+    mergeMarks(marks, edits, dirty);
+    if (!validMarks(marks, track.rate, duration))
+        throw std::invalid_argument("Comprueba la pista y las posiciones de las marcas.");
+    writeMarks(track, marks, suppressedCues);
     write.commit();
     return marks;
 }
 
-void TrackMemory::writeMarks(const library::Track &track, const TrackMarks &marks)
+void TrackMemory::writeMarks(const library::Track &track, const TrackMarks &marks,
+                             unsigned suppressedCues)
 {
     writeNamed(db.get(), track, marks);
-    if (!marks.loop && !marks.entry && !marks.exit &&
-        std::ranges::none_of(marks.cues, [](const auto &cue) { return cue.has_value(); }))
+    auto localCues = marks.cues;
+    for (std::size_t slot = 0; slot < localCues.size(); ++slot)
+        if (marks.importedCues & (1U << slot))
+            localCues[slot].reset();
+    if (suppressedCues == 0 && !marks.loop && !marks.entry && !marks.exit &&
+        std::ranges::none_of(localCues, [](const auto &cue) { return cue.has_value(); }))
     {
         sql::Statement remove(
             db.get(), "DELETE FROM track_marks WHERE identity=?1 AND size=?2 AND modified=?3");
@@ -240,25 +299,27 @@ void TrackMemory::writeMarks(const library::Track &track, const TrackMarks &mark
     sql::Statement update(db.get(), R"SQL(
         INSERT INTO track_marks(identity,size,modified,cue0,cue1,cue2,cue3,
                                 cue4,cue5,cue6,cue7,loop_start,loop_end,
-                                transition_entry,transition_exit)
-        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)
+                                transition_entry,transition_exit,suppressed_cues)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
         ON CONFLICT(identity,size,modified) DO UPDATE SET
             cue0=excluded.cue0,cue1=excluded.cue1,cue2=excluded.cue2,cue3=excluded.cue3,
             cue4=excluded.cue4,cue5=excluded.cue5,cue6=excluded.cue6,cue7=excluded.cue7,
             loop_start=excluded.loop_start,loop_end=excluded.loop_end,
-            transition_entry=excluded.transition_entry,transition_exit=excluded.transition_exit
+            transition_entry=excluded.transition_entry,transition_exit=excluded.transition_exit,
+            suppressed_cues=excluded.suppressed_cues
     )SQL");
     bindSource(update, track);
     constexpr auto kFirstCueParameter = 4;
     constexpr auto kLoopParameter = kFirstCueParameter + static_cast<int>(TrackMarks::kCueCount);
-    for (std::size_t i = 0; i < marks.cues.size(); ++i)
-        bindPosition(update, static_cast<int>(i) + kFirstCueParameter, marks.cues[i]);
+    for (std::size_t i = 0; i < localCues.size(); ++i)
+        bindPosition(update, static_cast<int>(i) + kFirstCueParameter, localCues[i]);
     bindPosition(update, kLoopParameter,
                  marks.loop ? std::optional{marks.loop->first} : std::nullopt);
     bindPosition(update, kLoopParameter + 1,
                  marks.loop ? std::optional{marks.loop->second} : std::nullopt);
     bindPosition(update, kLoopParameter + 2, marks.entry);
     bindPosition(update, kLoopParameter + 3, marks.exit);
+    update.bind(kLoopParameter + 4, static_cast<std::int64_t>(suppressedCues));
     update.finish();
 }
 

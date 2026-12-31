@@ -137,21 +137,25 @@ void detail(juce::Graphics &graphics, const Detail &wave)
     playhead(graphics, signal, wave.bounds.getCentreX(), true);
 }
 
-void bandColumn(juce::Graphics &graphics, juce::Colour ink, int x, float top, float bottom,
-                float origin, const std::array<float, 3> &fractions)
+auto bandColumn(juce::Graphics &graphics, juce::Colour ink, int x, float top, float bottom,
+                float origin, const std::array<float, 3> &fractions, float relativeRms) -> bool
 {
-    if (top >= bottom)
-        return;
+    if (top >= bottom ||
+        std::ranges::none_of(fractions, [](float fraction) { return fraction > 0.F; }))
+        return false;
     const auto middle = std::clamp(origin, top, bottom);
     const auto centre = std::clamp(fractions[0], 0.F, 1.F);
     const auto body = std::clamp(centre + fractions[1], centre, 1.F);
     const std::array ends{0.F, centre, body, 1.F};
     const std::array colours{ink, ink.interpolatedWith(style::kText, .48F), style::kText};
+    // Keep quiet passages legible. All three inks reach full colour at the track reference.
+    constexpr float kMinimumTint = .42F;
+    const auto tint = std::lerp(kMinimumTint, 1.F, std::sqrt(std::clamp(relativeRms, 0.F, 1.F)));
     for (std::size_t i = 0; i < colours.size(); ++i)
     {
         if (ends[i] == ends[i + 1])
             continue;
-        graphics.setColour(colours[i]);
+        graphics.setColour(style::kWell.interpolatedWith(colours[i], tint));
         if (top < middle)
             graphics.drawVerticalLine(x, std::lerp(middle, top, ends[i + 1]),
                                       std::lerp(middle, top, ends[i]));
@@ -159,6 +163,7 @@ void bandColumn(juce::Graphics &graphics, juce::Colour ink, int x, float top, fl
             graphics.drawVerticalLine(x, std::lerp(middle, bottom, ends[i]),
                                       std::lerp(middle, bottom, ends[i + 1]));
     }
+    return true;
 }
 
 namespace
@@ -197,15 +202,13 @@ void automaticColumn(juce::Graphics &graphics, const wave::Waveform &waveform, j
     graphics.drawVerticalLine(column.x, column.origin - height(positive, kPeakLimit),
                               column.origin + height(negative, kPeakLimit));
 
-    const auto rms = std::min(amplitude, waveform.rms(column.begin, column.end, column.channel));
-    const auto radius = height(rms, kBodyLimit);
+    const auto rms = waveform.rms(column.begin, column.end, column.channel);
+    const auto radius = height(std::min(amplitude, rms), kBodyLimit);
     const auto top = column.origin - radius, bottom = column.origin + radius;
-    if (coloured)
-    {
-        const auto fractions = waveform.bands(column.begin, column.end, column.channel);
-        if (std::ranges::any_of(fractions, [](float fraction) { return fraction > 0.F; }))
-            return bandColumn(graphics, ink, column.x, top, bottom, column.origin, fractions);
-    }
+    if (coloured &&
+        bandColumn(graphics, ink, column.x, top, bottom, column.origin,
+                   waveform.bands(column.begin, column.end, column.channel), rms / reference))
+        return;
     graphics.setColour(ink);
     graphics.drawVerticalLine(column.x, top, bottom);
 }
@@ -246,12 +249,10 @@ void peaks(juce::Graphics &graphics, const wave::Waveform &waveform, juce::Recta
         {
             if (low == 0.F && high == 0.F)
                 return;
-            const auto bands = waveform.bands(begin, end, channel);
-            if (std::ranges::any_of(bands, [](float amount) { return amount > 0.F; }))
-            {
-                bandColumn(graphics, *detailInk, x, top, bottom, origin, bands);
+            if (bandColumn(graphics, *detailInk, x, top, bottom, origin,
+                           waveform.bands(begin, end, channel),
+                           waveform.rms(begin, end, channel) / waveform.displayReference()))
                 return;
-            }
         }
         if (detailInk)
             graphics.setColour(detailInk->withAlpha(0.65F));

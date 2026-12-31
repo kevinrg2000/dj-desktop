@@ -159,6 +159,8 @@ auto BrowserTable::getCellTooltip(int row, int column) -> juce::String
         return item.markPath;
     if (column == deck && item.warning && item.decks.isEmpty())
         return item.status;
+    if (column == title && item.measured)
+        return displayedTitle(item) + tr(" · Analizada por DJ Desktop");
     return column == title ? displayedTitle(item) : cellValue(item, column);
 }
 
@@ -319,6 +321,8 @@ auto BrowserTable::getNameForRow(int row) -> juce::String
         parts.insert(0, tr("Deck") + " " + item.decks);
     if (isMarked(item))
         parts.add(tr("Marcada para guardar"));
+    if (item.measured)
+        parts.add(tr("Analizada por DJ Desktop"));
     if (item.favorite)
         parts.add(tr("Favorita"));
     if (item.analysisState == RowAnalysis::active)
@@ -406,6 +410,17 @@ void BrowserTable::paintCell(juce::Graphics &graphics, int row, int column, int 
                               juce::Justification::centred);
         }
         return;
+    }
+    if (column == title && item.measured)
+    {
+        const auto centre = area.removeFromRight(18).getCentre();
+        graphics.setColour(selection ? style::kText : style::kSecondary);
+        int x = centre.x - 5;
+        for (const int length : {5, 12, 8})
+        {
+            graphics.fillRect(x, centre.y - length / 2, 2, length);
+            x += 4;
+        }
     }
     if (column == title && isMarked(item))
         drawMark(graphics, area.removeFromLeft(16));

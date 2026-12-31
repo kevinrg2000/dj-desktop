@@ -14,6 +14,17 @@ auto measuredActivity(const std::shared_ptr<const Track> &track) -> std::optiona
 }
 } // namespace
 
+auto Library::loadedCues(const Track &track) const -> std::optional<LoadedCues>
+{
+    if (!live)
+        return {};
+    for (const auto &side : live->decks)
+        if (side.marksReady && side.markSource && side.markSource->path == track.path &&
+            sameSource(*side.markSource, track))
+            return LoadedCues{side.marks, side.importedCues};
+    return {};
+}
+
 void Library::search(Query query)
 {
     suggestionTicket = 0;

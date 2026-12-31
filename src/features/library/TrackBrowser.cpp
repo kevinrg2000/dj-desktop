@@ -70,6 +70,7 @@ TrackBrowser::TrackBrowser(app::Session &target, std::filesystem::path database,
       favorite(tr("Favorita")), up(tr("Subir")), down(tr("Bajar")), previousPage(tr("Anterior")),
       nextPage(tr("Siguiente")), savedSession(tr("Última sesión…"))
 {
+    folderAnalysis.setAnalysisSource(session.preferFileAnalysis());
     setLookAndFeel(&look);
     setTitle(tr("Biblioteca de pistas"));
     configureControls();

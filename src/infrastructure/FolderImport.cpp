@@ -66,7 +66,8 @@ auto supported(const fs::path &path) -> bool
     auto extension = path.extension().u8string();
     std::ranges::transform(extension, extension.begin(), [](char8_t c)
                            { return c >= u8'A' && c <= u8'Z' ? c + (u8'a' - u8'A') : c; });
-    return extension == u8".wav" || extension == u8".mp3" || extension == u8".m4a";
+    return extension == u8".wav" || extension == u8".mp3" || extension == u8".m4a" ||
+           extension == u8".flac";
 }
 
 auto absolutePath(const std::string &utf8) -> std::optional<fs::path>

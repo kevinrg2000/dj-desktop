@@ -208,10 +208,11 @@ void Cabin::describeWaveMode(bool preparing, bool unavailable)
 {
     preparingBands = preparing;
     unavailableBands = unavailable;
-    auto help = zoom.getDescription() +
-                tr(". Graves en el color del deck, medios más claros y agudos en el borde claro.");
+    auto help = zoom.getDescription();
     if (session.waveOptions().bands)
     {
+        help += tr(". El centro muestra graves y los bordes muestran agudos. Más brillo indica más "
+                   "energía en ese tramo.");
         if (preparing)
             help += tr(" Preparando bandas…");
         if (unavailable)

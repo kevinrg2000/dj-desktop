@@ -12,6 +12,11 @@ class LiveControls;
 struct DeckControls;
 } // namespace dj::app
 
+namespace dj::library
+{
+struct FileCue;
+}
+
 namespace dj::ui
 {
 [[nodiscard]] auto formatDeckTime(double seconds) -> juce::String;
@@ -71,6 +76,8 @@ class DeckPads final : public juce::Component, private juce::KeyListener
         void updateHighlight(const DeckPads &);
         void showSelected(bool active, const DeckPads &, bool solid = false);
         void showSampleMarker(SampleMarker);
+        void showCueDetails(const juce::String &title, const library::FileCue *);
+        void showCueColour(std::optional<juce::Colour> colour);
         std::function<bool()> onAccessibleClick;
         std::function<bool()> onContextMenu;
         void triggerClick() override;
@@ -85,9 +92,11 @@ class DeckPads final : public juce::Component, private juce::KeyListener
 
       private:
         void paintButton(juce::Graphics &, bool hovered, bool down) override;
+        void paintOverChildren(juce::Graphics &) override;
         void setHeld(bool down);
         std::function<void(bool)> send;
         SampleMarker sampleMarker{};
+        std::optional<juce::Colour> cueColour;
         bool momentary{}, held{}, solidHighlight{}, popupGesture{};
     };
     class SyncButton final : public ActionButton

@@ -37,6 +37,7 @@ struct Preference
 };
 constexpr std::array kPreferences{Preference{"deck-layout-v1.txt", {"basic", "pads", "full"}},
                                   Preference{appearance::kDeckColoursFilename},
+                                  Preference{"analysis-source-v1.txt", {"desktop", "file"}},
                                   Preference{"wave-v1.txt", {"00", "01", "10", "11"}},
                                   Preference{"eq-v1.txt", {"classic", "adaptive", {}}},
                                   Preference{"crossfader-v1.txt", {"linear", "power", "cut"}}};

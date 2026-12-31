@@ -333,6 +333,36 @@ void checkReanalysisPresentation()
 using dj::fixture::secondaryClick;
 using dj::fixture::useTrackMenu;
 
+void inspectMeasurement(juce::TableListBox &table)
+{
+    using namespace dj;
+    expect(table.keyPressed({juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0}),
+           "open track options from keyboard");
+    auto *popup = juce::Component::getCurrentlyModalComponent();
+    expect(popup && popup->keyPressed({juce::KeyPress::upKey, {}, 0}),
+           "select last enabled option");
+    fixture::useTrackMenu(true, false, 0);
+    auto *window =
+        dynamic_cast<juce::DialogWindow *>(juce::Component::getCurrentlyModalComponent());
+    expect(window && window->getContentComponent(), "show native track details");
+    auto &sheet = *window->getContentComponent();
+    auto *editor =
+        dynamic_cast<juce::TextEditor *>(sheet.findChildWithID("library-analysis-details"));
+    expect(editor && editor->isReadOnly() &&
+               editor->getText().contains("Analizada por DJ Desktop") &&
+               editor->getText().contains("Pad 8") && editor->getText().contains("#0099FF") &&
+               editor->getText().contains("Serato") && editor->getText().contains("Entrada") &&
+               editor->getText().contains(" dB") &&
+               !editor->getText().contains(juce::String::fromUTF8("Â")),
+           "details distinguish measurement and embedded pads");
+    const auto gallery =
+        juce::File::getCurrentWorkingDirectory().getChildFile("reanalysis-screens");
+    expect(gallery.createDirectory().wasOk(), "create measurement gallery");
+    fixture::capture(sheet, gallery, "datos-de-la-pista");
+    window->exitModalState(0);
+    fixture::flushMenuChoice();
+}
+
 void checkTrackMenu()
 {
     using namespace dj;
@@ -348,9 +378,13 @@ void checkTrackMenu()
         const std::array tracks{library::inspect(first.getFullPathName().toStdString(), true),
                                 library::inspect(second.getFullPathName().toStdString(), true)};
         expect(catalog.add({tracks.begin(), tracks.end()}) == 2, "seed contextual reanalysis");
+        library::Analysis measured{.frames = kFrames, .rate = kRate, .bpm100 = 12000, .key = 0};
+        measured.sources = library::AnalysisSources{
+            .fileBpm = 12000, .fileKey = 0, .fileEnergy = 7, .cueCount = 1, .preferFile = true};
+        measured.sources->cues.resize(8);
+        measured.sources->cues[7] = library::FileCue{.012, "Entrada", 0x0099FF};
         for (const auto &track : tracks)
-            catalog.saveAnalysis(catalog.find(track.path).value(),
-                                 {.frames = kFrames, .rate = kRate, .bpm100 = 12000, .key = 0});
+            catalog.saveAnalysis(catalog.find(track.path).value(), measured);
     }
     auto backend = std::make_unique<audio::test::TestBackend>();
     const auto &hardware = backend->hw;
@@ -384,6 +418,7 @@ void checkTrackMenu()
     secondaryClick(table, 1, juce::ModifierKeys::rightButtonModifier);
     expect(table.getSelectedRow() == 1, "secondary click selects the row under the pointer");
     useTrackMenu(false, true);
+    inspectMeasurement(table);
     secondaryClick(table, 1, juce::ModifierKeys::rightButtonModifier, true);
     expect(!juce::Component::getCurrentlyModalComponent(),
            "secondary double click does not activate a row");

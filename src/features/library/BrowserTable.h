@@ -37,7 +37,7 @@ struct BrowserRow
     RowAnalysis analysisState{};
     bool protectedContent{};
     juce::String markPath{};
-    bool markFolder{};
+    bool markFolder{}, measured{};
 };
 
 class BrowserTable final : public juce::Component, private juce::TableListBoxModel

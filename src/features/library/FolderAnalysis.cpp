@@ -52,6 +52,7 @@ void FolderAnalysis::cancel()
 void FolderAnalysis::start(const std::vector<juce::File> &files)
 {
     cancel();
+    batchUsesFile = preferFile.load();
     for (const auto &file : files)
     {
         auto path = file.getFullPathName().toStdString();
@@ -65,6 +66,8 @@ void FolderAnalysis::start(const std::vector<juce::File> &files)
 
 void FolderAnalysis::append(std::vector<Track> batch)
 {
+    if (order.empty() && !batch.empty())
+        batchUsesFile = preferFile.load();
     for (auto &track : batch)
     {
         const auto [it, inserted] = rows.try_emplace(track.path, std::move(track));
@@ -105,7 +108,7 @@ auto FolderAnalysis::find(const juce::File &file) const -> const Track *
 
 auto FolderAnalysis::reanalyze(const juce::File &file, const Track *expected) -> bool
 {
-    if (individualRunning || order.empty() || !file.hasFileExtension("wav;mp3;m4a") ||
+    if (individualRunning || order.empty() || !file.hasFileExtension("wav;mp3;m4a;flac") ||
         (!find(file) &&
          file.getParentDirectory() !=
              juce::File(juce::String::fromUTF8(order.front().c_str())).getParentDirectory()))
@@ -120,7 +123,7 @@ auto FolderAnalysis::reanalyze(const juce::File &file, const Track *expected) ->
         return false;
 
     individualPath = file;
-    individualPending = std::move(stamp);
+    individualPending = Job{std::move(stamp), true, preferFile.load()};
     individualRunning = true;
     individualFailed = false;
     return true;
@@ -180,15 +183,13 @@ auto FolderAnalysis::update(const std::vector<Track> &catalog, bool suspended) -
         return finished.has_value();
     const std::scoped_lock lock(mutex);
     if (individualPending)
-    {
-        request = Job{std::move(*individualPending), true};
-        individualPending.reset();
-    }
+        request = std::exchange(individualPending, {});
     else if (completed < total())
     {
         const auto &path = order[static_cast<std::size_t>(completed)];
         const auto stored = std::ranges::lower_bound(catalog, path, {}, &Track::path);
-        request = Job{stored != catalog.end() && stored->path == path ? *stored : rows.at(path)};
+        request = Job{stored != catalog.end() && stored->path == path ? *stored : rows.at(path),
+                      false, batchUsesFile};
     }
     if (request)
     {
@@ -198,7 +199,8 @@ auto FolderAnalysis::update(const std::vector<Track> &catalog, bool suspended) -
     return finished.has_value();
 }
 
-auto FolderAnalysis::analyze(Track item, std::uint64_t ticket, bool force) const -> Track
+auto FolderAnalysis::analyze(Track item, std::uint64_t ticket, bool force, bool useFile) const
+    -> Track
 {
     const auto cancelled = [this, ticket] { return ticket != generation; };
     auto stamp = inspect(item.path, false);
@@ -215,7 +217,7 @@ auto FolderAnalysis::analyze(Track item, std::uint64_t ticket, bool force) const
         return item;
     const auto &path = stamp.path;
     const auto decoded =
-        io::prepareFile(std::u8string(path.begin(), path.end()), stamp, cancelled, false);
+        io::prepareFile(std::u8string(path.begin(), path.end()), stamp, cancelled, false, useFile);
     if (decoded.error == io::ReadError::protectedContent)
     {
         stamp.status = Status::protectedContent;
@@ -227,6 +229,7 @@ auto FolderAnalysis::analyze(Track item, std::uint64_t ticket, bool force) const
         return stamp;
     }
     auto prepared = *decoded.source;
+    prepared.fileTags.reset();
     prepared.analysisVersion = kAnalysisVersion;
     prepared.rate = prepared.analysis->rate;
     prepared.seconds = static_cast<double>(prepared.analysis->frames) / prepared.rate;
@@ -255,7 +258,7 @@ void FolderAnalysis::run(std::stop_token stop)
         Track measured;
         try
         {
-            measured = analyze(item.track, ticket, item.forced);
+            measured = analyze(item.track, ticket, item.forced, item.useFile);
         }
         catch (const std::bad_alloc &)
         {
@@ -269,7 +272,10 @@ void FolderAnalysis::run(std::stop_token stop)
         }
         lock.lock();
         if (!stop.stop_requested() && ticket == generation)
-            result = Job{std::move(measured), item.forced};
+        {
+            item.track = std::move(measured);
+            result = std::move(item);
+        }
     }
 }
 } // namespace dj::library

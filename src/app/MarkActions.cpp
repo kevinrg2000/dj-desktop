@@ -16,6 +16,15 @@ auto transitionTime(double seconds) -> juce::String
            juce::String(cents % 100).paddedLeft('0', 2);
 }
 
+auto DeckControls::importedCue(std::size_t slot) const -> const library::FileCue *
+{
+    if (slot >= marks.size() || !marks[slot] || !(importedCues & (1U << slot)) || !markSource ||
+        !markSource->fileTags)
+        return nullptr;
+    const auto &cue = markSource->fileTags->cues[slot];
+    return cue ? &*cue : nullptr;
+}
+
 auto Session::trackMemory() -> io::MarkQueue &
 {
     if (!memory)
@@ -55,13 +64,16 @@ void LiveControls::saveMarks(Deck id, std::size_t field)
     auto &d = state(id);
     if (field == io::TrackMarks::kCueCount)
         d.unconfirmedLoop = true;
+    else
+        d.importedCues &= ~(1U << field);
     if (!d.markSource)
         return inform(tr("Marcas temporales. Esta pista no tiene almacenamiento disponible."));
     d.dirtyMarks |= 1U << field;
     try
     {
-        d.markRequest = session.trackMemory().submit(d.markSource, d.markDuration,
-                                                     {d.marks, d.savedLoop}, d.dirtyMarks);
+        d.markRequest = session.trackMemory().submit(
+            d.markSource, d.markDuration,
+            {.cues = d.marks, .loop = d.savedLoop, .importedCues = d.importedCues}, d.dirtyMarks);
         if (!d.markRequest)
             inform(tr("Cola llena. Las marcas nuevas son temporales."));
     }
@@ -74,6 +86,7 @@ void LiveControls::saveMarks(Deck id, std::size_t field)
     if (other.markSource && library::sameSource(*d.markSource, *other.markSource))
     {
         other.marks = d.marks;
+        other.importedCues = d.importedCues;
         other.savedLoop = d.savedLoop;
         other.unconfirmedLoop = d.unconfirmedLoop;
         other.dirtyMarks = d.dirtyMarks;
@@ -270,6 +283,7 @@ void LiveControls::pollMarks()
                 if ((d.dirtyMarks & (1U << i)) && d.marks[i] && d.marks[i] != result->marks.cues[i])
                     inform(tr("Hot Cue existente recuperado. Pulsa de nuevo para ir a la marca."));
             d.marks = result->marks.cues;
+            d.importedCues = result->marks.importedCues;
             d.savedLoop = result->marks.loop;
             d.namedLoops = result->marks.named;
             d.entry = result->marks.entry;

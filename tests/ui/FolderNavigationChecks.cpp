@@ -151,7 +151,8 @@ struct Rig
     auto title(int row) -> juce::String
     {
         return row < 0 ? juce::String{}
-                       : table.getTableListBoxModel()->getCellTooltip(row, ui::BrowserTable::title);
+                       : fixture::trackTitle(table.getTableListBoxModel()->getCellTooltip(
+                             row, ui::BrowserTable::title));
     }
 
     auto selected() -> juce::String { return title(table.getSelectedRow()); }

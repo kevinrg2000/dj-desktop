@@ -366,9 +366,9 @@ void DeckView::loadOrCancel()
         return;
     }
     choosingFile = true;
-    picker =
-        std::make_unique<juce::FileChooser>(tr("Cargar MP3, M4A o WAV en el deck") + " " + letter,
-                                            juce::File{}, "*.mp3;*.m4a;*.wav", true, false, this);
+    picker = std::make_unique<juce::FileChooser>(
+        tr("Cargar MP3, M4A, WAV o FLAC en el deck") + " " + letter, juce::File{},
+        "*.mp3;*.m4a;*.wav;*.flac", true, false, this);
     picker->launchAsync(juce::FileBrowserComponent::openMode |
                             juce::FileBrowserComponent::canSelectFiles,
                         [safe = SafePointer<DeckView>{this}](const juce::FileChooser &chooser)

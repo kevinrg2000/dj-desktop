@@ -17,6 +17,7 @@ class FolderAnalysis final
 {
   public:
     FolderAnalysis();
+    void setAnalysisSource(bool useFile) { preferFile.store(useFile); }
     ~FolderAnalysis();
     void start(const std::vector<juce::File> &files);
     void cancel();
@@ -41,17 +42,19 @@ class FolderAnalysis final
     {
         Track track;
         bool forced{};
+        bool useFile{};
     };
-    auto analyze(Track, std::uint64_t, bool force) const -> Track;
+    auto analyze(Track, std::uint64_t, bool force, bool useFile) const -> Track;
     void record(Track);
     void recordSingle(Track);
     std::map<std::string, Track> rows;
     std::vector<std::string> order;
     int completed{}, failed{}, missing{}, protectedFiles{};
-    bool waiting{};
+    bool waiting{}, batchUsesFile{true};
     juce::File individualPath;
-    std::optional<Track> individualPending;
+    std::optional<Job> individualPending;
     bool individualRunning{}, individualFailed{};
+    std::atomic<bool> preferFile{true};
     std::atomic<std::uint64_t> generation{};
     std::mutex mutex;
     std::condition_variable_any wake;

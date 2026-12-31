@@ -64,14 +64,14 @@ auto statusOf(Catalog &db, const Track &row) -> Status
 }
 } // namespace
 
-CatalogWorker::CatalogWorker(std::filesystem::path path)
-    : analyzer(
-          [this]
-          {
-              const std::scoped_lock lock(mutex);
-              decoded = true;
-              wake.notify_one();
-          }),
+CatalogWorker::CatalogWorker(std::filesystem::path path, bool useFile)
+    : preferFile(useFile), analyzer(
+                               [this]
+                               {
+                                   const std::scoped_lock lock(mutex);
+                                   decoded = true;
+                                   wake.notify_one();
+                               }),
       thread([this, path = std::move(path)] { run(path); })
 {
 }
@@ -142,7 +142,8 @@ auto CatalogWorker::reanalyzeOne(const Track &target) -> bool
         writes.size() >= kQueue || target.id <= 0 || target.status != Status::available ||
         target.path.empty() || target.identity.empty())
         return false;
-    const AnalysisPass pass{cancellation.load(), AnalysisMode::single, ++nextReanalysis};
+    const AnalysisPass pass{cancellation.load(), AnalysisMode::single, ++nextReanalysis,
+                            preferFile.load()};
     singleTicket = pass.id;
     writes.emplace_back(
         [this, target, pass](Catalog &db)
@@ -198,6 +199,7 @@ auto CatalogWorker::add(std::vector<std::string> files) -> bool
     if (closing || busy || singleTicket || files.empty() || files.size() > 4096)
         return false;
     incoming = Job{std::move(files), 0, 0, 0, ++cancellation};
+    incoming->useFile = preferFile.load();
     busy = true;
     wake.notify_one();
     return true;
@@ -287,7 +289,7 @@ void CatalogWorker::serve(Catalog &db)
                 if (scanPass.token != cancellation &&
                     cache.reanalysis.state == ReanalysisState::scanning)
                     endReanalysis(scanPass, ReanalysisState::cancelled);
-                scanPass = {cancellation.load()};
+                scanPass = {cancellation.load(), AnalysisMode::automatic, 0, preferFile.load()};
             }
             cursor = 0;
         }
@@ -340,9 +342,10 @@ void CatalogWorker::serve(Catalog &db)
             {
                 // Relinking can make an already visited track eligible again.
                 // Retain a current request when restarting the scan.
-                const auto pass = cache.analyzing && analysisPass.token == restartToken
-                                      ? analysisPass
-                                      : AnalysisPass{restartToken};
+                const auto pass =
+                    cache.analyzing && analysisPass.token == restartToken
+                        ? analysisPass
+                        : AnalysisPass{restartToken, AnalysisMode::automatic, 0, preferFile.load()};
                 beginAnalysis(db, pass);
             }
             else if (!justRead && cache.analyzing && !selected)

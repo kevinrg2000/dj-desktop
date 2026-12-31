@@ -97,8 +97,8 @@ void beatLights(juce::Graphics &, juce::Rectangle<int>, const std::array<int, 2>
 void markers(juce::Graphics &, juce::Rectangle<float>, const Markers &, Window, juce::Colour,
              std::optional<float> cursor = {}, bool overview = false);
 auto referenceHelp(const Markers &, double seconds, double tolerance) -> juce::String;
-void bandColumn(juce::Graphics &, juce::Colour, int x, float top, float bottom, float origin,
-                const std::array<float, 3> &fractions);
+auto bandColumn(juce::Graphics &, juce::Colour, int x, float top, float bottom, float origin,
+                const std::array<float, 3> &fractions, float relativeRms) -> bool;
 void timeTicks(juce::Graphics &, juce::Rectangle<float>, Window, double duration);
 void playhead(juce::Graphics &, juce::Rectangle<float>, float x, bool flag = false);
 } // namespace dj::ui::waveDrawing

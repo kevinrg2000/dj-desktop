@@ -1,4 +1,6 @@
 #include "DeckLoader.h"
+#include "AnalysisChoice.h"
+#include "FileTags.h"
 #include "MediaInfo.h"
 #include "NativeReader.h"
 #include "features/waveform/TrackPreparation.h"
@@ -78,8 +80,8 @@ void fillGridGaps(library::Analysis &cached, const library::Analysis &measured)
 auto mergeAnalysis(const library::Track &track, const library::Analysis &measured)
     -> library::Analysis
 {
-    if (!track.analysis || track.analysis->frames != measured.frames ||
-        track.analysis->rate != measured.rate)
+    if (measured.sources || !track.analysis || track.analysis->sources ||
+        track.analysis->frames != measured.frames || track.analysis->rate != measured.rate)
         return measured;
     // Versions 1–2 need the tempo-estimator upgrade. Version 3 onward keeps
     // its known tempo and key while allowing compatible phase to be filled in.
@@ -133,7 +135,7 @@ auto mergeAnalysis(const library::Track &track, const library::Analysis &measure
 }
 
 auto prepareFile(const std::filesystem::path &path, const std::optional<library::Track> &expected,
-                 const Cancelled &cancelled, bool automaticGain) -> DecodeResult
+                 const Cancelled &cancelled, bool automaticGain, bool preferFile) -> DecodeResult
 {
     try
     {
@@ -146,10 +148,17 @@ auto prepareFile(const std::filesystem::path &path, const std::optional<library:
         if (!output.track || cancelled())
             return output;
         std::optional<library::Analysis> analysis;
+        auto tags = readFileTags(path);
+        if (cancelled())
+            return {ReadError::cancelled};
         try
         {
             auto &track = *output.track;
             const auto *previous = compatibleAnalysis(expected, track);
+            const bool changedMode =
+                previous && previous->sources && previous->sources->preferFile != preferFile;
+            if (changedMode)
+                previous = nullptr;
             if (previous && library::currentAnalysis(*expected))
                 analysis = *previous;
             output.waveform = wave::analyze(track.left, track.right, track.sampleRateHz, cancelled,
@@ -167,7 +176,13 @@ auto prepareFile(const std::filesystem::path &path, const std::optional<library:
                     analysis->peak = previous->peak;
                     analysis->rms = previous->rms;
                 }
-                if (analysis)
+            }
+            if (analysis)
+            {
+                validateFileTags(tags, *analysis);
+                if (!analysis->sources)
+                    applyFileTags(*analysis, tags, preferFile);
+                if (output.waveform)
                 {
                     // analyze builds a mutable waveform. This loader has the only reference
                     // until it publishes the merged analysis and waveform together.
@@ -203,8 +218,10 @@ auto prepareFile(const std::filesystem::path &path, const std::optional<library:
                     analysis->eqDb.reset();
             }
             after.rate = output.track->sampleRateHz;
-            after.analysis = analysis;
-            if (analysis)
+            if (analysis && analysis->sources && analysis->sources->cueCount)
+                after.fileTags = std::make_shared<const library::FileAnalysis>(std::move(tags));
+            after.analysis = std::move(analysis);
+            if (after.analysis)
                 after.analysisVersion = library::kAnalysisVersion;
             output.source = std::make_shared<const library::Track>(std::move(after));
         }
@@ -233,12 +250,12 @@ DeckLoader::~DeckLoader()
     worker.join();
 }
 void DeckLoader::request(std::filesystem::path path, std::optional<library::Track> expected,
-                         bool automaticGain)
+                         bool automaticGain, bool preferFile)
 {
     {
         std::lock_guard lock(mutex);
         ++generation;
-        pending = Request{std::move(path), std::move(expected), automaticGain};
+        pending = Request{std::move(path), std::move(expected), automaticGain, preferFile};
         result.reset();
     }
     changed.notify_one();
@@ -268,7 +285,8 @@ void DeckLoader::run()
         pending.reset();
         lock.unlock();
         const auto cancelled = [this, id] { return generation.load() != id; };
-        auto output = prepareFile(request.path, request.expected, cancelled, request.automaticGain);
+        auto output = prepareFile(request.path, request.expected, cancelled, request.automaticGain,
+                                  request.preferFile);
         lock.lock();
         if (generation.load() == id)
         {

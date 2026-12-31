@@ -1,3 +1,4 @@
+#include "MacAudioInput.h"
 #include "NativeReader.h"
 #include "ProtectedAudio.h"
 
@@ -8,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <sys/stat.h>
 #include <type_traits>
 #include <utility>
 
@@ -56,6 +58,8 @@ auto supportsCodec(TrackFormat format, AudioFileTypeID container, AudioFormatID 
 {
     if (format == TrackFormat::mp3)
         return container == kAudioFileMP3Type && codec == kAudioFormatMPEGLayer3;
+    if (format == TrackFormat::flac)
+        return container == kAudioFileFLACType && codec == kAudioFormatFLAC;
     if (format != TrackFormat::m4a ||
         (container != kAudioFileM4AType && container != kAudioFileMPEG4Type))
         return false;
@@ -169,14 +173,16 @@ auto readPcm(ExtAudioFileRef file, audio::Track &track, UInt32 channels, const C
 }
 
 auto decode(ExtAudioFileRef file, audio::Track &track, const AudioStreamBasicDescription &source,
-            const Cancelled &cancelled) -> ReadError
+            SInt64 flacFrames, const Cancelled &cancelled) -> ReadError
 {
-    auto expected = validFrames(file);
+    auto expected = flacFrames > 0 ? flacFrames : validFrames(file);
+    constexpr auto kMaxFrames = static_cast<SInt64>(audio::kMaxTrackFrames);
+    if (flacFrames > kMaxFrames)
+        return ReadError::tooLong;
     if (source.mSampleRate != track.sampleRateHz)
     {
         // The packet table is in source frames. The one supported conversion
         // is 32 to 48 kHz, with a lower bound rounded down for odd lengths.
-        constexpr auto kMaxFrames = static_cast<SInt64>(audio::kMaxTrackFrames);
         constexpr auto kMaxSourceFrames = (2 * kMaxFrames + 1) / 3;
         if (expected > kMaxSourceFrames)
             return ReadError::tooLong;
@@ -185,9 +191,55 @@ auto decode(ExtAudioFileRef file, audio::Track &track, const AudioStreamBasicDes
     const auto error = readPcm(file, track, source.mChannelsPerFrame, cancelled);
     if (error != ReadError::none)
         return error;
-    return track.left.empty() || static_cast<SInt64>(track.left.size()) < expected
-               ? ReadError::damaged
-               : ReadError::none;
+    const auto frames = static_cast<SInt64>(track.left.size());
+    if (frames == 0 || frames < expected || (flacFrames > 0 && frames != flacFrames))
+        return ReadError::damaged;
+    return ReadError::none;
+}
+
+auto decodeTrack(ExtAudioFileRef file, TrackFormat format, SInt64 flacFrames,
+                 const Cancelled &cancelled) -> DecodeResult
+{
+    AudioStreamBasicDescription source{}, client{};
+    const auto result = configure(file, format, source, client);
+    if (cancelled())
+        return {ReadError::cancelled};
+    if (result != ReadError::none)
+        return {result};
+
+    auto track = std::make_unique<audio::Track>();
+    track->sampleRateHz = client.mSampleRate;
+    const auto error = decode(file, *track, source, flacFrames, cancelled);
+    if (error != ReadError::none)
+        return {error};
+    return {ReadError::none, std::move(track), 0, source.mChannelsPerFrame, format};
+}
+
+auto readFlac(const std::filesystem::path &path, const Cancelled &cancelled) -> DecodeResult
+{
+    MacAudioInput input(path, O_NOFOLLOW);
+    struct stat info{};
+    if (input.fd < 0 || fstat(input.fd, &info) != 0 || !S_ISREG(info.st_mode))
+        return {ReadError::unavailable};
+    input.size = info.st_size;
+    const auto frames = declaredFlacFrames(input);
+    if (frames == 0)
+        return {ReadError::damaged};
+
+    AudioFileID opened{};
+    const auto status = input.openAudioFile(kAudioFileFLACType, opened);
+    const std::unique_ptr<std::remove_pointer_t<AudioFileID>, decltype(&AudioFileClose)> underlying{
+        opened, AudioFileClose};
+    if (status != noErr || !underlying)
+        return {openError(status)};
+    ExtAudioFileRef wrapped{};
+    const auto wrappedStatus = ExtAudioFileWrapAudioFileID(underlying.get(), false, &wrapped);
+    const File file{wrapped, ExtAudioFileDispose};
+    if (cancelled())
+        return {ReadError::cancelled};
+    if (wrappedStatus != noErr || !file)
+        return {openError(wrappedStatus)};
+    return decodeTrack(file.get(), TrackFormat::flac, frames, cancelled);
 }
 } // namespace
 
@@ -196,6 +248,8 @@ auto readNative(const std::filesystem::path &path, TrackFormat format, const Can
 {
     if (cancelled())
         return {ReadError::cancelled};
+    if (format == TrackFormat::flac)
+        return readFlac(path, cancelled);
     const auto url = fileUrl(path);
     if (!url)
         return {ReadError::unavailable};
@@ -207,18 +261,6 @@ auto readNative(const std::filesystem::path &path, TrackFormat format, const Can
         return {ReadError::cancelled};
     if (status != noErr || !file)
         return {openError(status)};
-    AudioStreamBasicDescription source{}, client{};
-    const auto result = configure(file.get(), format, source, client);
-    if (cancelled())
-        return {ReadError::cancelled};
-    if (result != ReadError::none)
-        return {result};
-
-    auto track = std::make_unique<audio::Track>();
-    track->sampleRateHz = client.mSampleRate;
-    const auto error = decode(file.get(), *track, source, cancelled);
-    if (error != ReadError::none)
-        return {error};
-    return {ReadError::none, std::move(track), 0, source.mChannelsPerFrame, format};
+    return decodeTrack(file.get(), format, 0, cancelled);
 }
 } // namespace dj::io

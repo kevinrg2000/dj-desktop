@@ -551,7 +551,8 @@ void browseBursts(const std::filesystem::path &db)
                 browser.show(view);
                 const auto row = results->getSelectedRow();
                 return results->getParentComponent()->isVisible() && row == pageRow &&
-                       tableModel->getCellTooltip(row, ui::BrowserTable::title) == title;
+                       fixture::trackTitle(
+                           tableModel->getCellTooltip(row, ui::BrowserTable::title)) == title;
             },
             ("browse selects " + title).toRawUTF8());
     };
@@ -670,15 +671,76 @@ void partial(const std::filesystem::path &db)
                 "clear catalog");
 }
 void waitForFolder(library::FolderAnalysis &folder, const std::vector<library::Track> &cached,
-                   const auto &done)
+                   const auto &done, bool suspended = false)
 {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!done() && std::chrono::steady_clock::now() < deadline)
     {
-        folder.update(cached, false);
+        folder.update(cached, suspended);
         std::this_thread::yield();
     }
     check(done(), "temporary file analysis completed");
+}
+
+auto taggedSilence(const juce::File &directory, const juce::String &name) -> juce::File
+{
+    constexpr int kRate = 48000;
+    constexpr int kAudioBytes = kRate * 2;
+    constexpr char kTag[] = "ID3\3\0\0\0\0\0\16TBPM\0\0\0\4\0\0\0"
+                            "127";
+    constexpr int kTagBytes = sizeof(kTag) - 1;
+    const auto file = directory.getChildFile(name + ".wav");
+    juce::FileOutputStream stream(file);
+    check(stream.openedOk(), "create tagged WAV");
+    stream.write("RIFF", 4);
+    stream.writeInt(36 + kAudioBytes + 8 + kTagBytes);
+    stream.write("WAVEfmt ", 8);
+    stream.writeInt(16);
+    stream.writeShort(1);
+    stream.writeShort(1);
+    stream.writeInt(kRate);
+    stream.writeInt(kRate * 2);
+    stream.writeShort(2);
+    stream.writeShort(16);
+    stream.write("data", 4);
+    stream.writeInt(kAudioBytes);
+    check(stream.writeRepeatedByte(0, kAudioBytes), "write silence");
+    check(stream.write("id3 ", 4) && stream.writeInt(kTagBytes) && stream.write(kTag, kTagBytes),
+          "write BPM tag");
+    stream.flush();
+    check(stream.getStatus().wasOk(), "save tagged WAV");
+    return file;
+}
+
+void keepTemporaryBatchSource()
+{
+    const Workspace fixtures;
+    const auto first = taggedSilence(fixtures.root, "first");
+    const auto second = taggedSilence(fixtures.root, "second");
+    library::FolderAnalysis folder;
+    const auto matches = [&](const juce::File &file, bool useFile)
+    {
+        const auto *track = folder.find(file);
+        return track && track->analysis && track->analysis->sources &&
+               track->analysis->sources->preferFile == useFile &&
+               track->analysis->bpm100 == (useFile ? 12700 : 0);
+    };
+    folder.append({library::inspect(first.getFullPathName().toStdString(), false)});
+    waitForFolder(folder, {}, [&] { return folder.finished() == 1; });
+    check(matches(first, true), "temporary batch starts with file tempo");
+    folder.setAnalysisSource(false);
+    folder.append({library::inspect(second.getFullPathName().toStdString(), false)});
+    check(folder.reanalyze(first), "queue a manual analysis with DJ Desktop source");
+    folder.setAnalysisSource(true);
+    folder.update({}, false);
+    waitForFolder(folder, {}, [&] { return !folder.singleRunning(); }, true);
+    check(!folder.singleFailed() && matches(first, false), "manual request uses its own source");
+    folder.setAnalysisSource(false);
+    waitForFolder(folder, {}, [&] { return folder.finished() == 2; });
+    check(matches(second, true), "late rows retain the temporary batch source");
+    folder.start({second});
+    waitForFolder(folder, {}, [&] { return folder.finished() == 1; });
+    check(matches(second, false), "new temporary batch uses the current source");
 }
 
 void reanalyzeTemporary()
@@ -745,6 +807,7 @@ void reanalyzeTemporary()
 
 void checkLibrary()
 {
+    keepTemporaryBatchSource();
     reanalyzeTemporary();
     const Workspace workspace;
     const auto path =

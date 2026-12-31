@@ -11,7 +11,7 @@ namespace dj::ui
 {
 namespace
 {
-constexpr int kReanalyze = 1, kDrop = 2, kRemove = 3, kEnqueue = 4, kDropQueue = 5;
+constexpr int kReanalyze = 1, kDrop = 2, kRemove = 3, kEnqueue = 4, kDropQueue = 5, kDetails = 6;
 }
 
 auto TrackBrowser::trackMenuRecord(const juce::File &file) const -> const library::Track *
@@ -93,6 +93,13 @@ void TrackBrowser::trackMenu(juce::Component *anchor, juce::Rectangle<int> area)
         menu.addItem(kDrop, tr("Quitar de esta lista…"), target->item != 0);
         menu.addItem(kRemove, tr("Retirar de biblioteca…"));
     }
+    const auto *details = source.kind == Origin::temporary ? folderTrack(target->file) : record;
+    if (details && (details->status == library::Status::available ||
+                    details->status == library::Status::missing))
+    {
+        menu.addSeparator();
+        menu.addItem(kDetails, tr("Datos de la pista"));
+    }
     auto placement = juce::PopupMenu::Options{}.withTargetComponent(anchor ? anchor : &options);
     if (!area.isEmpty())
         placement = placement.withTargetScreenArea(area);
@@ -117,6 +124,8 @@ void TrackBrowser::chooseTrackAction(const TrackMenuTarget &target, int choice)
         }
         return;
     }
+    if (choice == kDetails)
+        return showAnalysisDetails(target.file);
     if (choice == kEnqueue || choice == kDropQueue)
         return chooseQueueAction(target, choice == kEnqueue);
     auto safe = SafePointer<TrackBrowser>{this};

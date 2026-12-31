@@ -14,6 +14,8 @@ auto formatName(const io::DecodeResult &result) -> juce::String
         return tr("WAV PCM ") + juce::String(result.bits) + tr(" bits");
     case io::TrackFormat::wavFloat:
         return tr("WAV Float32");
+    case io::TrackFormat::flac:
+        return tr("FLAC");
     case io::TrackFormat::mp3:
         return tr("MP3");
     case io::TrackFormat::m4a:
@@ -74,7 +76,7 @@ auto trackError(io::ReadError error) -> juce::String
     case io::ReadError::protectedContent:
         return tr("Archivo protegido (DRM)");
     case io::ReadError::unsupported:
-        return tr("Elige MP3, M4A o WAV sin protección a 44,1 o 48 kHz.");
+        return tr("Elige MP3, M4A, WAV o FLAC sin protección a 44,1 o 48 kHz.");
     case io::ReadError::tooLong:
         return tr("El archivo supera el límite. Elige una pista más corta.");
     case io::ReadError::outOfMemory:

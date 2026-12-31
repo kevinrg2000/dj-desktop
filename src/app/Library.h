@@ -30,6 +30,12 @@ class Library final
         bool between{};
     };
     [[nodiscard]] auto deckTone(const app::ViewState &, std::size_t) const -> DeckTone;
+    struct LoadedCues
+    {
+        std::array<std::optional<double>, 8> positions;
+        unsigned imported{};
+    };
+    [[nodiscard]] auto loadedCues(const Track &) const -> std::optional<LoadedCues>;
     void search(Query);
     void setLiveControls(const app::LiveControls &controls) { live = &controls; }
     [[nodiscard]] auto canSuggest(audio::Deck) const -> bool;
@@ -39,6 +45,7 @@ class Library final
     SuggestionResult suggestion;
     void add(std::vector<juce::File>);
     void addSelection(ImportSelection);
+    void setAnalysisSource(bool useFile) { worker().setAnalysisSource(useFile); }
     void preview(ImportSelection selection) { worker().preview(std::move(selection)); }
     auto takePreview() -> std::optional<PreviewBatch> { return worker().takePreview(); }
     void cancel();

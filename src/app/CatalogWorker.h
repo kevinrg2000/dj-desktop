@@ -123,7 +123,8 @@ class CatalogWorker final
 {
   public:
     using Change = std::function<std::string(Catalog &)>;
-    explicit CatalogWorker(std::filesystem::path);
+    explicit CatalogWorker(std::filesystem::path, bool useFile = true);
+    void setAnalysisSource(bool useFile) { preferFile.store(useFile); }
     ~CatalogWorker();
     CatalogWorker(const CatalogWorker &) = delete;
     auto operator=(const CatalogWorker &) -> CatalogWorker & = delete;
@@ -164,6 +165,7 @@ class CatalogWorker final
         std::uint64_t token{};
         AnalysisMode mode{AnalysisMode::automatic};
         std::uint64_t id{};
+        bool useFile{true};
     };
 
     struct Job
@@ -175,6 +177,7 @@ class CatalogWorker final
         std::optional<ImportSelection> selection{};
         std::optional<FolderImport> scan{};
         int visited{};
+        bool useFile{true};
     };
 
     void run(const std::filesystem::path &);
@@ -241,6 +244,7 @@ class CatalogWorker final
         ReanalysisRowState state;
     };
     std::unordered_map<Id, Outcome> reanalysisOutcomes;
+    std::atomic<bool> preferFile;
     io::DeckLoader analyzer;
     std::jthread thread;
 };

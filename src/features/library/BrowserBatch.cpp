@@ -19,7 +19,7 @@ auto supportedItem(const juce::File &item) -> bool
         return false;
     if (item.isDirectory())
         return library::FolderScan::safeDirectory(item);
-    return item.hasFileExtension("wav;mp3;m4a") && item.existsAsFile() &&
+    return item.hasFileExtension("wav;mp3;m4a;flac") && item.existsAsFile() &&
            library::FolderScan::safeDirectory(item.getParentDirectory());
 }
 

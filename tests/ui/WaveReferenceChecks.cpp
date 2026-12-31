@@ -1,11 +1,14 @@
 #include "PadFixture.h"
+#include "features/waveform/Waveform.h"
 #include "ui/CabinetStyle.h"
 #include "ui/WaveDrawing.h"
+#include "ui/WaveOverview.h"
 
 #include <array>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <vector>
 
 namespace
 {
@@ -222,8 +225,12 @@ void columns()
     juce::Image result{juce::Image::RGB, 5, 34, true};
     juce::Graphics graphics(result);
     graphics.fillAll(style::kWell);
-    bandColumn(graphics, style::kDeckA, 1, 4.F, 28.F, 16.F, {.34F, .33F, .33F});
-    bandColumn(graphics, style::kDeckB, 3, 18.F, 23.F, 16.F, {1.F, 0.F, 0.F});
+    bandColumn(graphics, style::kDeckA, 1, 4.F, 28.F, 16.F, {.34F, .33F, .33F}, 1.F);
+    bandColumn(graphics, style::kDeckB, 3, 18.F, 23.F, 16.F, {1.F, 0.F, 0.F}, 1.F);
+    bandColumn(graphics, style::kDeckA, 2, 4.F, 28.F, 16.F, {.34F, .33F, .33F}, .16F);
+    check(!bandColumn(graphics, style::kDeckA, 4, 4.F, 28.F, 16.F, {}, 1.F) &&
+              result.getPixelAt(4, 15) == style::kWell,
+          "unavailable bands leave room for the deck-colour fallback");
     check(result.getPixelAt(1, 3) == style::kWell && result.getPixelAt(1, 28) == style::kWell,
           "bands respect envelope");
     check(result.getPixelAt(1, 5) == style::kText && result.getPixelAt(1, 15) == style::kDeckA &&
@@ -231,6 +238,84 @@ void columns()
           "bright attack, middle body and deck-colour base remain distinct");
     check(result.getPixelAt(3, 16) == style::kWell && result.getPixelAt(3, 22) == style::kDeckB,
           "positive-only and negative-only columns can stay away from the centre");
+    for (const int y : {5, 11, 15})
+        check(result.getPixelAt(2, y).getPerceivedBrightness() <
+                  result.getPixelAt(1, y).getPerceivedBrightness(),
+              "at equal height and spectrum, lower RMS dims all three bands");
+}
+
+constexpr std::array kDensities{0U, 4U, 16U, 64U, 16U, 4U, 0U};
+constexpr auto kFixtureSeconds = static_cast<double>(kDensities.size());
+constexpr int kWaveWidth = 320, kWaveHeight = 80;
+
+auto dynamicsFixture() -> std::shared_ptr<const dj::wave::Waveform>
+{
+    constexpr std::size_t kRate = 48000;
+    std::vector<float> pcm(kDensities.size() * kRate);
+    for (std::size_t i = 0; i < pcm.size(); ++i)
+        if (i % 64 < kDensities[i / kRate])
+            pcm[i] = i % 2 ? -1.F : 1.F;
+    return dj::wave::analyze(pcm, pcm, kRate, [] { return false; }, 120.);
+}
+
+void checkDynamics(const juce::Image &image, Window view, int inset, juce::Colour background)
+{
+    const auto pixelAt = [&](double seconds)
+    {
+        const auto fraction = (seconds - view.start) / view.span;
+        const auto x = inset + static_cast<int>(fraction * (image.getWidth() - 2 * inset));
+        return image.getPixelAt(x, image.getHeight() / 2 + 1);
+    };
+    const auto brightness = [&](double seconds)
+    { return pixelAt(seconds).getPerceivedBrightness(); };
+    const auto quiet = brightness(1.5), rise = brightness(2.5), loud = brightness(3.5);
+    const auto fall = brightness(4.5), outro = brightness(5.5);
+    check(quiet < rise && rise < loud && loud > fall && fall > outro,
+          "equal peaks brighten at entry and dim at exit as RMS changes");
+    check(pixelAt(6.5) == background, "band colour leaves silence empty");
+}
+
+void dynamics()
+{
+    const auto wave = dynamicsFixture();
+    check(wave != nullptr, "synthetic waveform with equal peaks and different RMS");
+    const auto renderWave = [&](Window view, bool mono, juce::Colour ink)
+    {
+        juce::Image result{juce::Image::RGB, kWaveWidth, kWaveHeight, true};
+        juce::Graphics graphics(result);
+        graphics.fillAll(style::kWell);
+        peaks(graphics, *wave, result.getBounds().toFloat(), view, mono, ink);
+        return result;
+    };
+    for (const auto deck : {dj::audio::Deck::a, dj::audio::Deck::b})
+    {
+        const auto ink = style::deckColour(deck, {12, 7});
+        for (const auto height : {0.F, 1.F})
+        {
+            const Window wide{-12.5, 32., height, Channels::combined, true};
+            const Window close{3., 1., height, Channels::combined, true};
+            const auto wideImage = renderWave(wide, false, ink);
+            checkDynamics(wideImage, wide, 0, style::kWell);
+            const auto y = kWaveHeight / 2 + 1;
+            check(wideImage.getPixelAt(kWaveWidth / 2, y) ==
+                      renderWave(close, true, ink).getPixelAt(kWaveWidth / 2, y),
+                  "the same plateau uses the same tint at 1 s and 32 s");
+        }
+        dj::app::TrackInfo track;
+        track.waveform = wave;
+        WaveOverview overview{deck};
+        overview.setSize(kWaveWidth, kWaveHeight);
+        overview.setAccent(ink);
+        overview.show(track, {}, 0., kFixtureSeconds, 1);
+        const auto capture = [&]
+        { return overview.createComponentSnapshot(overview.getLocalBounds()); };
+        const auto deckPixels = capture();
+        overview.setWaveOptions(true, true);
+        checkDynamics(capture(), {0., kFixtureSeconds}, 4, style::kPanel);
+        overview.setWaveOptions(false, true);
+        check(sameRegion(capture(), deckPixels, deckPixels.getBounds()),
+              "turning off bands restores the thumbnail's deck-colour drawing");
+    }
 }
 } // namespace
 
@@ -240,6 +325,7 @@ void checkWaveReferences()
     fourBeatDeckLoops();
     closeReferences();
     columns();
+    dynamics();
     std::cout << "PASS: wave bands, transition flags, saved and active loops, compact marks, hover "
                  "and four-beat deck loops\n";
 }

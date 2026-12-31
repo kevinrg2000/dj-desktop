@@ -33,7 +33,7 @@ auto readTrack(const std::filesystem::path &path, const Cancelled &cancelled) ->
         const auto extension = extensionOf(path);
         if (extension == ".wav")
             return readWav(path, cancelled);
-        if (extension != ".mp3" && extension != ".m4a")
+        if (extension != ".mp3" && extension != ".m4a" && extension != ".flac")
             return {ReadError::unsupported};
         std::error_code error;
         if (!std::filesystem::is_regular_file(path, error))
@@ -54,8 +54,10 @@ auto readTrack(const std::filesystem::path &path, const Cancelled &cancelled) ->
             if (const auto check = checkMp3Boundary(input, cancelled); check != ReadError::none)
                 return {check};
         }
-        return readNative(path, extension == ".mp3" ? TrackFormat::mp3 : TrackFormat::m4a,
-                          cancelled);
+        if (extension == ".flac")
+            return readNative(path, TrackFormat::flac, cancelled);
+        const auto format = extension == ".mp3" ? TrackFormat::mp3 : TrackFormat::m4a;
+        return readNative(path, format, cancelled);
     }
     catch (const std::bad_alloc &)
     {

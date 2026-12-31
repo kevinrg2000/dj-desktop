@@ -63,7 +63,9 @@ elseif(WIN32)
 else()
     message(FATAL_ERROR "DJ Desktop uses the macOS or Windows native decoder")
 endif()
-set(DJ_CATALOG_CPP src/infrastructure/SettingsCopy.cpp src/infrastructure/CopyMarks.cpp
+set(DJ_CATALOG_CPP src/infrastructure/AnalysisChoice.cpp src/infrastructure/FileTags.cpp
+    src/infrastructure/TagFields.cpp src/infrastructure/DjMarkers.cpp src/infrastructure/MixedKeyTags.cpp
+    src/infrastructure/SettingsCopy.cpp src/infrastructure/CopyMarks.cpp
     src/infrastructure/catalog/CatalogGrid.cpp src/infrastructure/catalog/CatalogAnalysis.cpp
     src/infrastructure/PadStore.cpp src/infrastructure/TrackMemory.cpp src/infrastructure/TrackMemorySchema.cpp src/infrastructure/FolderImport.cpp src/features/waveform/TrackPreparation.cpp src/features/waveform/BandBalance.cpp src/app/CatalogPreparation.cpp src/app/CatalogResults.cpp src/infrastructure/catalog/CatalogSuggestion.cpp
     src/infrastructure/MediaInfo.cpp src/app/CatalogWorker.cpp src/app/CatalogImport.cpp
@@ -71,7 +73,9 @@ set(DJ_CATALOG_CPP src/infrastructure/SettingsCopy.cpp src/infrastructure/CopyMa
     src/infrastructure/catalog/CatalogSmart.cpp src/infrastructure/catalog/CatalogHistory.cpp
     src/infrastructure/catalog/CatalogSchema.cpp src/infrastructure/catalog/CatalogSearch.cpp
     src/infrastructure/catalog/Sqlite.cpp)
-list(APPEND DJ_IO_SOURCES src/infrastructure/SettingsCopy.h src/infrastructure/PrivateDirectory.h
+list(APPEND DJ_IO_SOURCES src/domain/FileAnalysis.h src/infrastructure/AnalysisChoice.h
+    src/infrastructure/FileTags.h src/infrastructure/TagFields.h src/infrastructure/DjMarkers.h
+    src/infrastructure/SettingsCopy.h src/infrastructure/PrivateDirectory.h
     src/infrastructure/CopyMarks.h ${DJ_NATIVE_READER} ${DJ_CATALOG_CPP} src/app/CatalogWorker.h src/domain/Suggestion.h src/features/waveform/Spectrum.h src/infrastructure/PadStore.h src/infrastructure/TrackMemory.h src/infrastructure/FolderImport.h src/features/waveform/TrackPreparation.h src/domain/TrackAnalysis.h
     src/infrastructure/MediaInfo.h src/infrastructure/catalog/Catalog.h src/infrastructure/catalog/CatalogQuery.h
     src/infrastructure/catalog/CatalogSearch.h src/infrastructure/catalog/Sqlite.h)
@@ -104,7 +108,8 @@ if(BUILD_TESTING)
         FetchContent_MakeAvailable(Catch2)
     endif()
 
-    set(DJ_TEST_SOURCES tests/domain/TempoMatchTests.cpp tests/domain/BeatGridTests.cpp
+    set(DJ_TEST_SOURCES tests/infrastructure/FlacTests.cpp tests/infrastructure/FileTagsTests.cpp tests/infrastructure/TagFieldsTests.cpp
+        tests/domain/TempoMatchTests.cpp tests/domain/BeatGridTests.cpp
         tests/audio/engine/MasterTests.cpp tests/audio/engine/MasterConcurrency.cpp
         tests/integration/MasterRunTests.cpp tests/infrastructure/MasterWriterTests.cpp
         tests/audio/engine/CaptureTests.cpp tests/audio/engine/ClipSoundTests.cpp tests/audio/engine/ClipPreviewTests.cpp tests/audio/engine/StoredPadTests.cpp tests/domain/SequenceTests.cpp tests/domain/GroupEditTests.cpp tests/domain/ArrangementTests.cpp

@@ -26,7 +26,8 @@ void CatalogWorker::requestAnalysis(AnalysisMode mode)
     if (closing || busy || singleTicket)
         return;
     pendingAnalysis =
-        AnalysisPass{cancellation.load(), mode, mode == AnalysisMode::all ? ++nextReanalysis : 0};
+        AnalysisPass{cancellation.load(), mode, mode == AnalysisMode::all ? ++nextReanalysis : 0,
+                     preferFile.load()};
     checking = true;
     wake.notify_one();
 }
@@ -268,7 +269,8 @@ void CatalogWorker::advanceAnalysis(Catalog &db, bool ready)
         // The loader normally trusts a matching cache. Keep the original until commit.
         auto input = *selected;
         input.analysis.reset();
-        analyzer.request(std::u8string(path.begin(), path.end()), std::move(input), false);
+        analyzer.request(std::u8string(path.begin(), path.end()), std::move(input), false,
+                         analysisPass.useFile);
         break;
     }
 }

@@ -31,7 +31,8 @@ auto orderBy(const Query &query) -> std::string
         "a.gain_db",
         "nullif(t.album,'') COLLATE NOCASE",
         "nullif(t.genre,'') COLLATE NOCASE",
-        "CASE WHEN lower(substr(t.filename,-4)) IN ('.wav','.mp3','.m4a') "
+        "CASE WHEN lower(substr(t.filename,-5)) = '.flac' THEN 'flac' "
+        "WHEN lower(substr(t.filename,-4)) IN ('.wav','.mp3','.m4a') "
         "THEN lower(substr(t.filename,-3)) END",
         "t.folder COLLATE NOCASE",
         "CASE WHEN t.protected_content=1 THEN 6 ELSE t.status END"};
@@ -211,9 +212,25 @@ auto Catalog::page(const Query &query) -> Page
     const auto parameter = bindFilter(select, query, matches);
     select.bind(parameter, static_cast<Id>(preview ? 4096 : kPageSize));
     select.bind(parameter + 1, static_cast<Id>(result.offset));
+    std::optional<sql::Statement> offline;
     while (select.step())
     {
         auto track = readTrack(select);
+        if (track.status == Status::missing && !result.offlineDetails.contains(track.id))
+        {
+            if (!offline)
+                offline.emplace(db.get(),
+                                std::string("SELECT ") + kTrackColumns +
+                                    " FROM tracks t JOIN track_analysis a ON t.id=a.track AND "
+                                    "a.revision=t.revision "
+                                    "AND a.rate=t.rate WHERE t.id=? AND a.version BETWEEN 1 AND " +
+                                    std::to_string(kAnalysisVersion));
+            offline->bind(1, track.id);
+            if (offline->step())
+                if (auto saved = readAnalysis(*offline))
+                    result.offlineDetails.emplace(track.id, std::move(*saved));
+            offline->reset();
+        }
         track.item = select.integer(kTrackColumnCount);
         readGrid(select, track, kTrackColumnCount + 1);
         if (query.history > 0)

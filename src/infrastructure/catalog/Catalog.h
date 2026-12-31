@@ -74,13 +74,14 @@ class Catalog
         "t.id,t.revision,t.path,t.identity,t.title,t.artist,t.album,t.genre,t.size,t.modified,"
         "t.seconds,t.rate,CASE WHEN t.protected_content=1 THEN 6 ELSE t.status END,t.favorite,"
         "a.frames,a.rate,a.bpm100,a.pulse,a.first_frame,a.key_index,a.gain_db,a.peak,a.rms,a."
-        "version,a.eq_low,a.eq_mid,a.eq_high,a.beat_frames,a.energy";
+        "version,a.eq_low,a.eq_mid,a.eq_high,a.beat_frames,a.energy,a.source_info";
     static constexpr int kAnalysisColumn = 14;
     static constexpr int kAnalysisVersionColumn = kAnalysisColumn + 9;
     static constexpr int kEqColumn = kAnalysisVersionColumn + 1;
     static constexpr int kBeatFramesColumn = kEqColumn + 3;
     static constexpr int kEnergyColumn = kBeatFramesColumn + 1;
-    static constexpr int kTrackColumnCount = kEnergyColumn + 1;
+    static constexpr int kSourceColumn = kEnergyColumn + 1;
+    static constexpr int kTrackColumnCount = kSourceColumn + 1;
     auto upNext() -> Playlist;
     static auto analysisJoin() -> const std::string &;
     static auto readAnalysis(sql::Statement &) -> std::optional<Analysis>;
