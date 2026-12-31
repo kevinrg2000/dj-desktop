@@ -12,6 +12,8 @@ La Fase 0 está en validación local. Consulta el [registro de pruebas y pendien
 
 ## Prioridad de Kevin para las fases 1 y 2
 
+[Círculo de quintas y piano por carril](PLAN_QUINTAS_PIANO.md). Propuestas interactivas de [Biblioteca](design/quintas.html) y [Compases](design/piano-carril.html). La conexión a la interfaz nativa está pendiente de aprobación.
+
 **Cuatro etapas aprobadas para Mac.** [Estudio de Compases](PLAN_ESTUDIO_COMPASES.md) amplía la edición actual con creación y recorte de sonidos, Pintar, preescucha privada, cuatro carriles, variaciones, secuencia y salida a deck o WAV. La [mesa interactiva](design/estudio-compases.html) muestra el flujo sin audio. Consulta la [guía del Estudio de Compases](COMPASES.md) para utilizar la aplicación nativa.
 
 El [adelanto local de Mac](NUMARK_LIVE.md) incluye ondas con zoom, ventana de máster, lista de archivos, aprendizaje MIDI, mezcla, PFL y controles de ambos decks. Se mantienen pendientes los gates de la fase 0, la correspondencia física de mandos y canales, y el resto del MVP. Kevin aprobó adelantar en Mac la [biblioteca persistente](BIBLIOTECA.md), las listas y la restauración en pausa. Explorar por carpeta sigue siendo temporal hasta confirmar el guardado.

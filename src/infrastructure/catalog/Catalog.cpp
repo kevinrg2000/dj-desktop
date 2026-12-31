@@ -1,5 +1,4 @@
 #include "infrastructure/catalog/Catalog.h"
-#include "infrastructure/catalog/CatalogQuery.h"
 #include "infrastructure/catalog/CatalogSearch.h"
 
 #include <algorithm>
@@ -64,100 +63,6 @@ void bindTrack(sql::Statement &statement, const Track &track)
     statement.bind(16, static_cast<Id>(protectedContent));
 }
 
-auto orderBy(const Query &query) -> std::string
-{
-    if (query.history > 0)
-        return " ORDER BY h.played_at,h.id";
-    if (query.playlist > 0 && !query.playlistSort)
-        return query.descending ? " ORDER BY i.position DESC" : " ORDER BY i.position";
-    if (query.sort == Sort::added)
-        return query.descending ? " ORDER BY t.added_at ASC,t.id ASC"
-                                : " ORDER BY t.added_at DESC,t.id DESC";
-    constexpr std::array<std::string_view, 12> kSortKeys{
-        "t.title_key COLLATE dj_natural",
-        "nullif(t.artist_key,'')",
-        "nullif(t.seconds,0)",
-        {}, // Added date has reversed default ordering.
-        catalogQuery::kBpm,
-        "nullif(a.key_index,-1)",
-        "a.gain_db",
-        "nullif(t.album,'') COLLATE NOCASE",
-        "nullif(t.genre,'') COLLATE NOCASE",
-        "CASE WHEN lower(substr(t.filename,-4)) IN ('.wav','.mp3','.m4a') "
-        "THEN lower(substr(t.filename,-3)) END",
-        "t.folder COLLATE NOCASE",
-        "CASE WHEN t.protected_content=1 THEN 6 ELSE t.status END"};
-    const auto index = static_cast<std::size_t>(query.sort);
-    if (index >= kSortKeys.size())
-        throw std::runtime_error("El orden de la biblioteca no es válido.");
-    const std::string key(kSortKeys[index]);
-    return " ORDER BY " + key + (query.descending ? " DESC" : " ASC") +
-           " NULLS LAST,t.title_key COLLATE dj_natural,t.identity,t.id" +
-           (query.playlist > 0 ? ",i.position" : "");
-}
-
-auto filter(const Query &query, bool matchesText) -> std::string
-{
-    std::string clause;
-    if (query.playlist > 0)
-        clause += " JOIN playlist_items i ON i.track=t.id";
-    if (query.history > 0)
-        clause += " JOIN history_items h ON h.track=t.id";
-    if (query.smartList > 0)
-        clause += " JOIN smart_lists s ON s.id=?";
-    clause += " WHERE 1";
-    if (query.smartList > 0)
-        clause += catalogQuery::smartCondition();
-    if (query.history > 0)
-        clause += " AND h.session=?";
-    if (query.playlist > 0)
-        clause += " AND i.playlist=?";
-    if (!query.folder.empty())
-        clause += " AND t.folder=?";
-    if (!query.genre.empty())
-        clause += " AND t.genre=?";
-    if (query.favorites)
-        clause += " AND t.favorite=1";
-    if (query.issues)
-        clause += " AND t.status NOT IN (0,1)";
-    if (query.available)
-        clause += " AND t.status=1";
-    if (matchesText)
-        clause += " AND t.id IN (SELECT rowid FROM track_search WHERE track_search MATCH ?)";
-    return clause;
-}
-
-auto bindFilter(sql::Statement &statement, const Query &query,
-                const std::optional<std::string> &matches) -> int
-{
-    int parameter = 1;
-    if (query.smartList > 0)
-        statement.bind(parameter++, query.smartList);
-    if (query.history > 0)
-        statement.bind(parameter++, query.history);
-    if (query.playlist > 0)
-        statement.bind(parameter++, query.playlist);
-    if (!query.folder.empty())
-        statement.bind(parameter++, query.folder);
-    if (!query.genre.empty())
-        statement.bind(parameter++, query.genre);
-    if (matches)
-        statement.bind(parameter++, *matches);
-    return parameter;
-}
-
-auto anchorOffset(sqlite3 *db, const Query &query, const std::string &from,
-                  const std::string &order, const std::optional<std::string> &matches) -> int
-{
-    const auto key = query.history > 0 ? "h.id" : query.playlist > 0 ? "i.id" : "t.id";
-    sql::Statement position(db, std::string("SELECT page_start FROM (SELECT ") + key +
-                                    " AS anchor_id, (row_number() OVER (" + order + ")-1)/" +
-                                    std::to_string(kPageSize) + "*" + std::to_string(kPageSize) +
-                                    " AS page_start" + from + ") WHERE anchor_id=?");
-    position.bind(bindFilter(position, query, matches), query.anchor);
-    return position.step() ? static_cast<int>(position.integer(0)) : std::max(0, query.offset);
-}
-
 void recheckReference(sql::Statement &recheck, const Track &track)
 {
     recheck.bind(1, track.path);
@@ -210,62 +115,6 @@ auto Catalog::readTrack(sql::Statement &row) -> Track
         track.damagedGrid = !row.isNull(kBeatFramesColumn) && track.analysis->beatFrames.empty();
     }
     return track;
-}
-
-auto Catalog::page(const Query &query) -> Page
-{
-    if (query.folderPreview && query.folder.empty() && query.smartList == 0 && query.history == 0)
-    {
-        Page selected;
-        sql::Transaction snapshot(db.get(), false);
-        for (const auto &path : query.previewPaths)
-            if (auto row = find(path))
-                selected.rows.push_back(std::move(*row));
-        snapshot.commit();
-        std::ranges::sort(selected.rows, {}, &Track::path);
-        selected.total = static_cast<int>(selected.rows.size());
-        return selected;
-    }
-    auto matches = search::expression(db.get(), query.text);
-    Page result;
-    result.offset = std::max(0, query.offset);
-    if (matches && matches->empty())
-        return result;
-    sql::Transaction snapshot(db.get(), false);
-    const auto constraints = filter(query, matches.has_value());
-    const auto from = std::string(" FROM tracks t") + kGridJoin + analysisJoin() + constraints;
-    const auto countFrom = query.smartList > 0 ? from : " FROM tracks t" + constraints;
-    sql::Statement count(db.get(), "SELECT count(*)" + countFrom);
-    bindFilter(count, query, matches);
-    if (count.step())
-        result.total = static_cast<int>(count.integer(0));
-    const auto item = query.history > 0 ? ",h.id" : query.playlist > 0 ? ",i.id" : ",0";
-    const auto occurrence = query.history > 0 ? ",h.played_at,h.deck" : "";
-    const bool preview = query.folderPreview && !query.folder.empty() && query.playlist == 0 &&
-                         query.smartList == 0 && query.history == 0;
-    const auto order = preview ? " ORDER BY t.path" : orderBy(query);
-    if (query.anchor > 0 && result.total > kPageSize && !preview)
-        result.offset = anchorOffset(db.get(), query, from, order, matches);
-    sql::Statement select(db.get(), std::string("SELECT ") + kTrackColumns + item +
-                                        ",g.bpm100,g.first_frame" + occurrence + from + order +
-                                        " LIMIT ? OFFSET ?");
-    const auto parameter = bindFilter(select, query, matches);
-    select.bind(parameter, static_cast<Id>(preview ? 4096 : kPageSize));
-    select.bind(parameter + 1, static_cast<Id>(result.offset));
-    while (select.step())
-    {
-        auto track = readTrack(select);
-        track.item = select.integer(kTrackColumnCount);
-        readGrid(select, track, kTrackColumnCount + 1);
-        if (query.history > 0)
-        {
-            track.playedAt = select.integer(kTrackColumnCount + 3);
-            track.playedDeck = static_cast<int>(select.integer(kTrackColumnCount + 4));
-        }
-        result.rows.push_back(std::move(track));
-    }
-    snapshot.commit();
-    return result;
 }
 
 auto Catalog::sources() -> Sources

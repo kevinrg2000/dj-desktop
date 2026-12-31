@@ -142,6 +142,13 @@ void CatalogWorker::publish(Catalog &db, bool changed)
 {
     std::unique_lock lock(mutex);
     const auto token = requestId;
+    if (request.tone && *request.tone != -1 && !validKey(*request.tone))
+    {
+        request.tone.reset();
+        request.offset = 0;
+        if (message.empty())
+            message = "La tonalidad seleccionada no es válida.";
+    }
     // The preview worker already supplies individual records in bounded batches.
     // Refresh the loose-file lookup after bulk work, not at every progress tick.
     const auto deferLoose =

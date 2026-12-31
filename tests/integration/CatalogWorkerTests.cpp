@@ -96,6 +96,27 @@ struct AnalysisFolder
     }
 };
 
+TEST_CASE("Invalid keys do not disable later catalog queries or writes", "[catalog][fifths]")
+{
+    const Sandbox dir;
+    CatalogWorker worker(dir.root / "library.sqlite");
+    worker.query(Query{.tone = 0, .countTones = true});
+    REQUIRE(awaitResult(worker, [](const auto &r) { return r.ready; }).page.total == 0);
+    worker.query(Query{.tone = 24, .countTones = true});
+    const auto rejected = awaitResult(worker, [](const auto &r) { return !r.message.empty(); });
+    CHECK(rejected.ready);
+    CHECK(rejected.message.find("tonalidad") != std::string::npos);
+    worker.query(Query{.tone = -1, .countTones = true});
+    REQUIRE(awaitResult(worker, [](const auto &r) { return r.ready; }).message.empty());
+    REQUIRE(worker.submit(
+        [](Catalog &db)
+        {
+            db.create("Still available");
+            return "saved";
+        }));
+    CHECK(awaitResult(worker, [](const auto &r) { return r.message == "saved"; }).ready);
+}
+
 TEST_CASE("Library queue is bounded, coalesces outdated searches and commits before shutdown")
 {
     const Sandbox dir;

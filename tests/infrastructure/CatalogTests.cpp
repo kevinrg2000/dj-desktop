@@ -2059,6 +2059,138 @@ TEST_CASE("Exporting an invalid catalog leaves source and destination intact",
     CHECK(bytes(local.path()) == original);
 }
 
+TEST_CASE("Tone counts span the filtered source before pagination and preserve row anchors",
+          "[catalog][fifths]")
+{
+    LocalCatalog local;
+    Catalog db(local.path());
+    std::vector<Track> inputs;
+    for (int i = 0; i < 108; ++i)
+    {
+        auto row = local.track(std::to_string(i) + ".wav");
+        row.identity = "tone-" + std::to_string(i);
+        row.title = i == 107 ? "Outro" : "Intro";
+        row.genre = i == 106 ? "Rock" : "Dance";
+        inputs.push_back(std::move(row));
+    }
+    REQUIRE(db.add(inputs) == 108);
+    auto analysis = variableAnalysis();
+    for (std::size_t i = 0; i < inputs.size(); ++i)
+    {
+        if (i == 105)
+            continue;
+        analysis.key = i < 102 ? 0 : i < 104 ? 21 : i == 104 ? -1 : 7;
+        db.saveAnalysis(db.find(inputs[i].path).value(), analysis);
+    }
+    Query query{.text = "Intro", .genre = "Dance", .countTones = true};
+    const auto first = db.page(query);
+    CHECK(first.total == 106);
+    CHECK(first.rows.size() == 100);
+    CHECK(first.tones.keys[0] == 102);
+    CHECK(first.tones.keys[21] == 2);
+    CHECK(first.tones.keys[7] == 0);
+    CHECK(first.tones.unknown == 2);
+    query.tone = 0;
+    query.offset = 100;
+    const auto last = db.page(query);
+    REQUIRE(last.rows.size() == 2);
+    CHECK(last.total == 102);
+    CHECK(last.tones.keys == first.tones.keys);
+    CHECK(last.tones.unknown == 2);
+    query.anchor = last.rows.back().id;
+    query.offset = 0;
+    CHECK(db.page(query).offset == 100);
+    query.anchor = 0;
+    query.tone = 21;
+    const auto minor = db.page(query);
+    REQUIRE(minor.rows.size() == 2);
+    Query anchored = query;
+    anchored.anchor = minor.rows.back().id;
+    anchored.offset = 100;
+    const auto focused = db.page(anchored);
+    REQUIRE(focused.offset == 0);
+    REQUIRE(focused.rows.size() == 2);
+    CHECK(focused.rows.back().id == anchored.anchor);
+    for (const auto &row : minor.rows)
+        CHECK(row.analysis.value().key == 21);
+    query.tone = -1;
+    const auto unknown = db.page(query);
+    CHECK(unknown.total == 2);
+    for (const auto &row : unknown.rows)
+        CHECK((!row.analysis || row.analysis->key == -1));
+    query.tone = 23;
+    CHECK(db.page(query).total == 0);
+    CHECK(db.page(query).tones.keys[0] == 102);
+    query.countTones = false;
+    query.tone = 0;
+    CHECK(db.page(query).total == 102);
+    query.tone = 24;
+    CHECK_THROWS_AS(db.page(query), std::invalid_argument);
+    query.tone = -2;
+    CHECK_THROWS_AS(db.page(query), std::invalid_argument);
+}
+
+TEST_CASE("Tone filters respect repeated items, smart lists and temporary paths",
+          "[catalog][fifths]")
+{
+    LocalCatalog local;
+    Catalog db(local.path());
+    auto a = local.track("One.wav"), b = local.track("Two.wav");
+    a.identity = "tone-a";
+    b.identity = "tone-b";
+    REQUIRE(db.add({a, b}) == 2);
+    const auto track = db.find(a.path).value();
+    const auto other = db.find(b.path).value();
+    auto analysis = variableAnalysis();
+    analysis.key = 23;
+    db.saveAnalysis(track, analysis);
+    const auto playlist = db.create("Library");
+    db.append(playlist, track.id);
+    db.append(playlist, other.id);
+    db.append(playlist, track.id);
+    auto page = db.page(Query{.playlist = playlist, .tone = 23, .countTones = true});
+    REQUIRE(page.rows.size() == 2);
+    CHECK(page.rows[0].item != page.rows[1].item);
+    CHECK(page.tones.unknown == 1);
+    CHECK(page.tones.keys[23] == 2);
+    const auto smart = db.saveSmart(0, "Selected", SmartRule{.key = 23, .genre = {}});
+    page = db.page(Query{.smartList = smart, .tone = -1, .countTones = true});
+    CHECK(page.total == 0);
+    CHECK(page.tones.keys[23] == 1);
+    const auto session = db.startHistory(1000);
+    db.appendHistory(session, {track.id, track.revision}, 0, 1200);
+    db.appendHistory(session, {track.id, track.revision}, 1, 1300);
+    page = db.page(Query{.history = session, .tone = 23, .countTones = true});
+    CHECK(page.total == 2);
+    CHECK(page.tones.keys[23] == 2);
+    page = db.page(Query{.text = "One",
+                         .folderPreview = true,
+                         .previewPaths = {a.path, b.path},
+                         .countTones = true});
+    REQUIRE(page.rows.size() == 1);
+    CHECK(page.rows.front().id == track.id);
+    CHECK(page.tones.unknown == 0);
+    CHECK(page.tones.keys[23] == 1);
+    Query batch{.text = "One", .folderPreview = true, .tone = 23, .countTones = true};
+    batch.previewPaths.assign(257, a.path);
+    batch.previewPaths[255] = b.path;
+    batch.previewPaths.emplace_back("missing");
+    page = db.page(batch);
+    REQUIRE(page.rows.size() == 256);
+    CHECK(page.tones.keys[23] == 256);
+    CHECK(page.tones.unknown == 0);
+    batch.tone = -1;
+    page = db.page(batch);
+    CHECK(page.total == 0);
+    CHECK(page.tones.keys[23] == 256);
+    db.status(track.id, track.revision, Status::missing);
+    page = db.page(Query{
+        .folderPreview = true, .previewPaths = {a.path, b.path}, .tone = -1, .countTones = true});
+    CHECK(page.tones.unknown == 2);
+    CHECK(page.total == 2);
+    CHECK(db.page(Query{.history = session, .tone = 23, .countTones = true}).total == 0);
+}
+
 TEST_CASE("Smart lists apply effective BPM and temporary filters across pages",
           "[catalog][smart-list]")
 {

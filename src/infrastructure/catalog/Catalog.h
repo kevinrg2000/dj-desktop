@@ -61,6 +61,7 @@ class Catalog
     void eraseHistory(Id session);
 
   private:
+    auto previewPage(const Query &) -> Page;
     auto rankSuggestions(const Query &, const SuggestionReference &,
                          const std::function<bool()> &cancelled,
                          const std::function<bool(const Track &)> &available, std::size_t limit)

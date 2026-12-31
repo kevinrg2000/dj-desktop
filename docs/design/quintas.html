@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Biblioteca · Círculo de quintas · DJ Desktop</title>
+<style>
+:root {
+  color-scheme:dark;
+  --well:#101214; --deck:#181b1e; --panel:#202428; --button:#272e33;
+  --rule:#373c41; --rail:#728089; --text:#f3f5f6; --dim:#b1bbc3;
+  --a:#76d6ff; --b:#ffae70; --filter:#82e6bc; --focus:#fff4a6; --error:#ff938e;
+  --pad:18px; --gap:10px; --h:34px; --row:42px; --bar:54px;
+  font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font-variant-numeric:tabular-nums; color:var(--text); background:var(--well);
+  scrollbar-color:var(--rail) var(--well); caret-color:var(--filter)
+}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:640px}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--rail);background:var(--button);border-radius:5px;min-height:var(--h);padding:0 11px}
+button,select{cursor:pointer;font-weight:600}
+a{color:inherit;text-underline-offset:4px}
+button:hover,select:hover,a:hover{background:#363e44;border-color:var(--text)}
+button:active{background:var(--well)}
+button[aria-pressed=true]{background:#1c3830;border-color:var(--filter);color:var(--filter)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px;z-index:2}
+::selection{background:var(--filter);color:var(--well)}
+h1{font-size:1.23rem}h2{font-size:1.16rem;letter-spacing:-.015em}
+small,.dim,footer{font-size:.93rem;color:var(--dim)}
+svg{display:block}
+header,nav,footer,.deck,.toolbar,.controls,.tools,.guide,.deckInfo,.state{display:flex;align-items:center;gap:var(--gap)}
+header,footer,.deck,.toolbar,.controls{padding:0 var(--pad)}
+header,footer,.toolbar,.controls{flex:none;background:var(--deck)}
+header,.decks,.toolbar{border-bottom:1px solid var(--rule)}
+header{height:56px}
+.brand{width:30px;height:24px}
+.logo{font-size:1.15rem;font-weight:750;letter-spacing:-.03em}
+nav{height:100%;margin-left:12px;gap:0}
+nav>*{display:flex;align-items:center;height:100%;padding:0 18px;text-decoration:none;font-weight:650}
+nav h1{background:var(--button);border-bottom:3px solid var(--filter);padding-top:3px}
+header .tools,.push{margin-left:auto}
+.tools select,.tools button{font-size:.93rem;min-height:31px}
+.decks,main{display:grid;grid-template-columns:1fr 1fr}
+.deck{height:68px;gap:14px;min-width:0;color:var(--ink)}
+.deck+.deck{border-left:1px solid var(--rule)}
+.letter,.mark{display:inline-grid;place-items:center;font-weight:750;background:var(--ink);color:var(--well);border-radius:4px}
+.letter{flex:none;width:31px;height:31px;font-size:1.28rem}
+.deck strong{display:block;color:var(--text);font-size:1.09rem}
+.deck small{display:block}
+.deckInfo{margin-left:auto;gap:20px;text-align:right;white-space:nowrap}
+.deckInfo b{font-size:1.12rem}
+.ell{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+main{flex:1;min-height:0;grid-template-columns:46% 54%}
+section{min-width:0;min-height:0;display:flex;flex-direction:column}
+#map{border-right:1px solid var(--rule)}
+.toolbar{height:var(--bar)}
+.guide{font-size:.93rem;color:var(--dim);gap:7px}
+.guide::before{content:"";height:12px;width:12px;border-radius:2px;background:var(--text)}
+.chart{display:grid;place-items:center;flex:1;min-height:0;position:relative}
+#wheel{position:absolute;inset:0;width:100%;height:100%;user-select:none}
+#wheel text{pointer-events:none;text-anchor:middle;font-family:inherit}
+.wedge{cursor:pointer;outline:none}
+.wedge path{stroke:var(--well);stroke-width:2;fill:var(--button)}
+.wedge.minor path{fill:#202529}
+.wedge .note{fill:var(--text);font-size:21px;font-weight:700;letter-spacing:-.5px}
+.wedge .note.longName{font-size:18px}
+.wedge .count{fill:var(--dim);font-size:16px;font-weight:550}
+.wedge.zero path{fill:var(--deck)}
+.wedge.zero text{fill:#a0adb6}
+.wedge.A path{fill:#1f495c}.wedge.B path{fill:#553727}
+.wedge.A text{fill:var(--a)}.wedge.B text{fill:var(--b)}
+.wedge.A.B path{fill:#37454d}.wedge.A.B text{fill:var(--text)}
+.wedge:not(.chosen):hover path{fill:#414c54}
+.wedge:not(.chosen):hover text{fill:var(--text)}
+.wedge.chosen path{fill:var(--text)}
+.wedge.chosen text{fill:var(--well)}
+#rings{pointer-events:none;fill:none;stroke-width:3;stroke-linejoin:round}
+#rings .applied{stroke:var(--filter)}
+#rings .focus{stroke:var(--focus);stroke-width:4;visibility:hidden}
+#sectors:has(:focus-visible) + #rings .focus{visibility:visible}
+.marker{pointer-events:none}
+.marker circle{stroke:var(--well);stroke-width:2}
+.marker text{font-size:15px;fill:var(--well);font-weight:800}
+#centerName{font-weight:720;font-size:32px;fill:var(--text);letter-spacing:-1px}
+#centerMode,#centerInfo{font-size:15px;fill:var(--dim)}
+#centerInfo{font-weight:600}
+.controls,footer{border-top:1px solid var(--rule)}
+.controls{min-height:56px}
+#clear{color:var(--filter);border-color:var(--filter)}
+[hidden]{display:none!important}
+#query{width:100%;min-width:0;background:var(--well);padding-left:33px}
+input::placeholder{color:var(--dim)}
+.search{position:relative;flex:1;min-width:0;max-width:340px;margin-left:auto}
+.search svg{position:absolute;left:10px;top:calc(50% - 8px);width:16px;height:16px;pointer-events:none}
+.gridrow{display:grid;grid-template-columns:42px minmax(0,1.45fr) minmax(0,1fr) 78px 82px 84px;align-items:center;gap:6px;padding:0 var(--pad);text-align:left}
+.labels{height:35px;flex:none;background:var(--panel);font-size:.93rem;font-weight:600;color:var(--dim);border-bottom:1px solid var(--rule)}
+.num{text-align:right}
+#tracks{flex:1;min-height:0;overflow-y:auto}
+.track{border:0;border-radius:0;border-bottom:1px solid #2b3034;background:var(--well);min-height:var(--row);cursor:pointer}
+.track:hover{background:var(--panel)}
+.track[aria-selected=true]{background:#304655;box-shadow:inset 0 0 0 1px #8daabc}
+.track:focus-visible{outline-offset:-3px}
+.track .artist,.track .time,.index{color:var(--dim)}
+.track[aria-selected=true] span{color:var(--text)}
+.track .key{font-weight:650}
+.track[aria-selected=true] .key{justify-self:end;background:var(--text);color:var(--well);padding:3px 7px;border-radius:3px}
+.track .error,.track[aria-selected=true] .error,.error{color:var(--error)}
+.mark{width:21px;height:21px}
+#noResults{display:grid;align-content:center;justify-items:center;padding:30px;gap:12px;flex:1;text-align:center}
+#selection{min-width:0}
+#selection small{display:block}
+#filterName{color:var(--filter);font-weight:650}
+footer{min-height:36px;justify-content:space-between;background:var(--well)}
+dialog{width:min(560px,92vw);background:var(--deck);color:var(--text);padding:22px;border-radius:7px;border:1px solid var(--rail)}
+dialog::backdrop{background:#050709c9}
+dialog p{line-height:1.5;margin-top:14px;color:var(--dim)}
+dialog strong{color:var(--text)}
+@media(min-width:1550px) and (min-height:900px){
+  :root{font-size:16px;--pad:24px;--h:39px;--row:48px;--bar:62px}
+  header{height:62px}.deck{height:78px}.controls{min-height:62px}
+  .gridrow{grid-template-columns:48px minmax(0,1.45fr) minmax(0,1fr) 104px 96px 96px}
+}
+@media(max-height:735px),(max-width:1100px){
+  :root{--pad:12px;--gap:8px;--bar:46px;--h:31px;--row:36px}
+  header{height:47px}.deck{height:55px;gap:8px}.controls{min-height:48px}
+  footer{min-height:29px}.deckInfo{gap:11px}.gridrow{grid-template-columns:32px minmax(0,1.45fr) minmax(0,1fr) 62px 69px 68px}
+  .guide{font-size:.9rem}
+}
+@media(max-width:1050px){.tools small,.long,.time{display:none}.gridrow{grid-template-columns:31px minmax(0,1.4fr) minmax(0,1fr) 62px 70px}}
+@media(max-width:850px){
+  body{height:auto}header,footer{flex-wrap:wrap;height:auto;min-height:50px;gap:8px;padding-block:7px}
+  nav>*{padding:7px 10px}.tools{flex-wrap:wrap}
+  main{display:flex;flex-direction:column}#map{border-right:0}.chart{height:min(100vw,515px);flex:none}
+  #tracks{max-height:50vh;flex:auto}#selection{padding-block:6px}
+  .decks{grid-template-columns:1fr}.deck+.deck{border-left:0;border-top:1px solid var(--rule)}
+}
+@media(max-width:540px){
+  .logo,.artist,.guide,.long{display:none}.gridrow{grid-template-columns:27px minmax(0,1fr) 58px 58px}
+  .controls{flex-wrap:wrap;padding-block:6px}.tools{margin-left:0!important}.deckInfo{gap:6px}
+  .deckInfo b{font-size:.97rem}
+}
+</style>
+</head>
+<body>
+<header>
+  <svg class="brand" viewBox="0 0 30 24" aria-hidden="true"><path stroke="var(--a)" stroke-width="4" d="M3 8v8M10 3v18"/><path stroke="var(--b)" stroke-width="4" d="M20 0v24M27 7v10"/></svg>
+  <strong class="logo">DJ Desktop</strong>
+  <nav aria-label="Propuestas"><h1>Biblioteca</h1><a href="piano-carril.html" aria-label="Compases, piano por carril">Compases</a></nav>
+  <div class="tools"><small>Maqueta sin audio</small>
+    <select id="example" aria-label="Escenario de ejemplo">
+      <option value="base">Ejemplo de mezcla</option><option value="same">Mismo tono en A y B</option>
+      <option value="shift">B sube un semitono</option><option value="pitch">B entre dos tonos</option><option value="unknown">Sin tono en A y B</option>
+    </select>
+    <button id="help">Cómo usar</button>
+  </div>
+</header>
+<div class="decks" id="decks" aria-label="Tonos de los decks"></div>
+<main>
+  <section id="map" aria-labelledby="mapTitle">
+    <div class="toolbar"><h2 id="mapTitle">Círculo de quintas</h2><span class="guide push">Pista seleccionada</span></div>
+    <div class="chart">
+      <svg id="wheel" viewBox="-262 -262 524 524" role="group" aria-label="Filtrar por tonalidad" aria-describedby="keys">
+        <g id="sectors"></g>
+        <g id="rings" aria-hidden="true"><path class="applied"/><path class="focus"/></g>
+        <g id="markers" aria-hidden="true"></g>
+        <g aria-hidden="true"><text id="centerMode" y="-28"></text><text id="centerName" y="8"></text><text id="centerInfo" y="36"></text></g>
+      </svg>
+    </div>
+    <div class="controls">
+      <button id="all" aria-pressed="true">Todos los tonos</button>
+      <button id="unknown" aria-pressed="false">Sin tono</button>
+      <small class="push long">Pulsa un tono para filtrar</small>
+    </div>
+  </section>
+  <section aria-labelledby="listTitle">
+    <div class="toolbar">
+      <h2 id="listTitle">Pistas</h2><span class="dim" id="total"></span>
+      <label class="search">
+        <svg viewBox="0 0 20 20" fill="none" stroke="var(--dim)" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M12.5 12.5L18 18"/></svg>
+        <input id="query" type="search" aria-label="Buscar por título o artista" placeholder="Buscar por título o artista" autocomplete="off">
+      </label>
+    </div>
+    <div class="gridrow labels" aria-hidden="true"><span>#</span><span>Título</span><span class="artist">Artista</span><span class="num">BPM</span><span class="num">Tono</span><span class="time num">Duración</span></div>
+    <div id="tracks" role="listbox" aria-label="Pistas de ejemplo, tono del archivo"></div>
+    <div id="noResults" hidden><strong id="emptyText"></strong><button id="reset"></button></div>
+    <div class="controls">
+      <div id="selection" aria-live="polite" aria-atomic="true"></div>
+      <div class="push state"><span id="filterName"></span><button hidden id="clear">Quitar filtro</button></div>
+    </div>
+  </section>
+</main>
+<footer><span>Mayores fuera · Menores dentro · El número indica cuántas pistas hay</span><span class="long">A y B indican el tono ajustado de cada deck</span></footer>
+<dialog id="instructions" aria-labelledby="helpTitle">
+  <div class="tools"><h2 id="helpTitle">Cómo leer el círculo</h2><button class="push" id="close">Cerrar</button></div>
+  <p><strong>Elige una pista.</strong> Su tono de archivo queda en blanco. Cada pareja de sectores reúne una tonalidad mayor y su relativa menor. El sector siguiente, en sentido horario, está a una quinta.</p>
+  <p><strong>Filtra por tono.</strong> Pulsa el sector, incluso si marca cero. Los números cuentan las pistas de la búsqueda antes de filtrar por tono. Repite el clic o usa «Todos los tonos» para volver.</p>
+  <p><strong>Compara A y B.</strong> Las letras indican el tono estimado con la velocidad y el bloqueo tonal del deck. Si queda a más de 25 cents del semitono más cercano, no se marca. Cambia el ejemplo en la cabecera para comprobarlo.</p>
+  <p id="keys"><strong>Teclado.</strong> Usa Tab para cambiar de zona. En el círculo, las flechas laterales recorren las quintas y las verticales cambian de anillo. Intro o espacio filtran. Esc quita el filtro. En la lista, usa arriba, abajo, Inicio o Fin. ⌘/Ctrl + F abre la búsqueda.</p>
+  <p>Esta propuesta usa datos ficticios en memoria. No carga ni reproduce archivos.</p>
+</dialog>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const names = [
+  'Do','Re♭','Re','Mi♭','Mi','Fa','Fa♯','Sol','La♭','La','Si♭','Si',
+  'Do','Do♯','Re','Re♯','Mi','Fa','Fa♯','Sol','Sol♯','La','Si♭','Si'
+];
+const short = key => key < 0 ? 'Sin tono' : names[key] + (key >= 12 ? ' m' : '');
+const full = key => key < 0 ? 'Sin tono' : names[key] + (key >= 12 ? ' menor' : ' mayor');
+const order = Array.from({length:12}, (_, i) => i * 7 % 12);
+const keys = order.concat(order.map(n => (n + 9) % 12 + 12));
+const library = [
+  ['Marea baja','Isla Norte','122,00',21,'5:34'],
+  ['Luz oblicua','Delta Sur','124,00',7,'4:52'],
+  ['Línea de agua','Vera Soto','123,50',14,'6:08'],
+  ['Viento del este','Punto Cero','121,00',0,'4:39'],
+  ['Cristal verde','Duna','124,00',19,'5:22'],
+  ['Piedra lunar','Isla Norte','120,00',21,'6:13'],
+  ['Horas lentas','Vera Soto','118,50',5,'4:05'],
+  ['Puente gris','Celia Mar','125,00',16,'5:48'],
+  ['Orilla','Delta Sur','122,00',14,'4:21'],
+  ['Nube de sal','Punto Cero','120,00',10,'5:36'],
+  ['Bajo el viaducto','Isla Norte','123,00',-1,'3:47','Tono indeterminado'],
+  ['Rumbo a casa','Duna','…',-1,'5:08','Análisis pendiente'],
+  ['Patio interior','Celia Mar','—',-1,'4:57','Archivo no disponible'],
+  ['Pasaje rojo','Isla Norte','128,00',23,'4:22'],
+  ['Playa volcánica','Punto Cero','122,00',3,'5:16'],
+  ['La frontera','Celia Mar','126,00',2,'5:43'],
+  ['Cauce','Delta Sur','121,00',7,'6:01'],
+  ['Cambios de luz','Vera Soto','120,00',4,'5:31'],
+  ['Bahía seca','Duna','119,00',0,'4:33'],
+  ['Zona de sombra','Celia Mar','124,00',15,'5:32'],
+  ['Reflejos','Isla Norte','122,00',1,'4:57'],
+  ['Contraluz','Punto Cero','128,00',21,'5:25'],
+  ['Mar adentro','Vera Soto','123,50',20,'6:22'],
+  ['Antes del alba','Delta Sur','122,00',8,'5:18']
+].map(([title,artist,bpm,key,time,status],id)=>({title,artist,bpm,key,time,status,id}));
+const scenarios = {
+  base:[{id:0},{id:1}], same:[{id:0},{id:5}],
+  shift:[{id:0},{id:1,shift:true}], pitch:[{id:0},{id:1,between:true}], unknown:[{id:10},{id:11}]
+};
+let filter = null, selected = 2, prior = selected, priorScroll = 0, activeSector = keys.indexOf(14);
+let decks = [], rows = [];
+const svg = (name,attrs,parent) => {
+  const node = document.createElementNS('http://www.w3.org/2000/svg',name);
+  for(const [key,val] of Object.entries(attrs)) node.setAttribute(key,val);
+  parent.append(node);
+  return node;
+};
+function point(angle,radius) {
+  const t=angle*Math.PI/180;
+  return [Math.sin(t)*radius, -Math.cos(t)*radius];
+}
+function sectorPath(angle,inner,outer) {
+  const a=angle-15, b=angle+15;
+  return 'M'+point(a,outer)+' A'+outer+' '+outer+' 0 0 1 '+point(b,outer)+
+    ' L'+point(b,inner)+' A'+inner+' '+inner+' 0 0 0 '+point(a,inner)+'Z';
+}
+const wedges = keys.map((key,i) => {
+  const angle = (i%12)*30, minor = key>=12;
+  const group = svg('g',{role:'button','data-key':key},el('sectors'));
+  svg('path',{d:sectorPath(angle,minor?86:165,minor?164:243)},group);
+  const [x,y] = point(angle,minor?125:204);
+  svg('text',{x,y:y-1,class:short(key).length>4?'note longName':'note'},group).textContent = short(key);
+  svg('text',{x,y:y+20,class:'count'},group);
+  group.addEventListener('focus',()=>el('rings').querySelector('.focus').setAttribute('d',group.querySelector('path').getAttribute('d')));
+  group.addEventListener('click',()=>{focusSector(i);setFilter(key)});
+  group.addEventListener('keydown',event=>{
+    const next={ArrowLeft:i-i%12+(i+11)%12,ArrowRight:i-i%12+(i+1)%12,
+      ArrowUp:i%12,ArrowDown:i%12+12,Home:i-i%12,End:i-i%12+11}[event.key];
+    if(next!==undefined) focusSector(next);
+    else if(event.key==='Enter'||event.key===' ') {if(!event.repeat) setFilter(key)}
+    else return;
+    event.preventDefault();
+  });
+  return group;
+});
+function focusSector(i){
+  wedges[activeSector].tabIndex=-1;
+  activeSector=i;
+  wedges[i].tabIndex=0;
+  wedges[i].focus({preventScroll:true});
+}
+function drawDecks(){
+  decks=scenarios[el('example').value].map(({id,between,shift},i)=>{
+    const item=library[id];
+    return {...item,letter:i?'B':'A',ink:i?'var(--b)':'var(--a)',between,shift,key:between?-1:shift?8:item.key};
+  });
+  el('decks').innerHTML=decks.map(d=>
+    '<div class="deck" style="--ink:'+d.ink+'"><span class="letter">'+d.letter+'</span>'+
+    '<div class="ell"><strong class="ell">'+d.title+'</strong><small>'+d.artist+'</small></div>'+
+    '<div class="deckInfo"><div><b>'+(d.between?'126,68':d.shift?'131,37':d.bpm)+'</b><small>BPM</small></div>'+
+    '<div><b>'+(d.between?'Entre tonos':full(d.key))+'</b><small>'+
+    (d.between?'Sol +37 cents':d.shift?'Sol +1 semitono':d.status||'Tono del deck')+'</small></div></div></div>').join('');
+}
+function markDeck(i,deck,offset){
+  const [x,y]=point(i%12*30+offset,i<12?245:85);
+  const g=svg('g',{class:'marker',transform:'translate('+x+' '+y+')'},el('markers'));
+  svg('circle',{r:12,fill:deck.ink},g);
+  svg('text',{y:5},g).textContent=deck.letter;
+}
+function drawWheel(matches,track){
+  el('markers').replaceChildren();
+  const applied=wedges[keys.indexOf(filter)]?.querySelector('path');
+  el('rings').querySelector('.applied').setAttribute('d',applied?.getAttribute('d')||'');
+  wedges.forEach((group,i)=>{
+    const key=keys[i],count=matches.filter(t=>t.key===key).length;
+    const atKey=decks.filter(d=>d.key===key),current=track?.key===key;
+    const labels=atKey.map(d=>d.letter);
+    group.setAttribute('class',['wedge',i>=12?'minor':'',count?'':'zero',...labels,current?'chosen':''].join(' '));
+    group.querySelector('.count').textContent=count;
+    group.setAttribute('aria-label',[full(key),count===1?'1 pista':count+' pistas',...labels.map(l=>'Deck '+l),current?'Pista seleccionada':''].filter(Boolean).join(', '));
+    group.setAttribute('aria-pressed',filter===key);
+    group.tabIndex=i===activeSector?0:-1;
+    atKey.forEach((d,j)=>markDeck(i,d,atKey.length<2?0:(j?1:-1)*(i<12?3.5:9.5)));
+  });
+  const known=track && track.key>=0;
+  el('centerMode').textContent=known?(track.key<12?'Mayor':'Menor'):'';
+  el('centerName').textContent=known?names[track.key]:track?'Sin tono':'Sin pistas';
+  el('centerName').style.fontSize=known?'32px':'22px';
+  el('centerInfo').textContent=known?'Rel. '+short(keys[(keys.indexOf(track.key)+12)%24]):'';
+}
+function setFilter(key){
+  if(filter===null&&key!==null){prior=selected;priorScroll=el('tracks').scrollTop}
+  filter=key===filter?null:key;
+  if(filter===null) selected=prior;
+  refresh();
+  el('tracks').scrollTop=filter===null?priorScroll:0;
+  revealSelected();
+}
+function setSelection(id,focus){
+  selected=id;
+  const item=library[id];
+  for(const row of el('tracks').children){
+    const current=Number(row.dataset.id)===id;
+    row.tabIndex=current?0:-1;
+    row.setAttribute('aria-selected',current);
+    if(current&&focus)row.focus({preventScroll:true});
+  }
+  if(item&&item.key>=0&&!el('wheel').contains(document.activeElement))activeSector=keys.indexOf(item.key);
+  drawWheel(matchesForQuery(),item);
+  const detail=el('selection');
+  detail.replaceChildren();
+  if(item){
+    const title=document.createElement('strong'),line=document.createElement('small');
+    title.textContent=item.title;
+    title.className='ell';
+    line.textContent=item.status||'Tono del archivo · '+full(item.key);
+    if(item.bpm==='—')line.className='error';
+    detail.append(title,line);
+  }else detail.textContent='Sin selección';
+  if(focus)revealSelected();
+}
+function revealSelected(){
+  const list=el('tracks'),row=list.querySelector('[aria-selected=true]');
+  if(!row)return;
+  const box=list.getBoundingClientRect(),pos=row.getBoundingClientRect();
+  if(pos.top<box.top)list.scrollTop+=pos.top-box.top;
+  if(pos.bottom>box.bottom)list.scrollTop+=pos.bottom-box.bottom;
+}
+function makeRow(item,i){
+  const row=document.createElement('div'),deck=decks.find(d=>d.id===item.id);
+  row.className='gridrow track';row.dataset.id=item.id;
+  row.setAttribute('role','option');
+  const tone=item.status?(item.bpm==='…'?'…':item.bpm==='—'?'Error':'—'):short(item.key);
+  row.setAttribute('aria-label',[deck?'Deck '+deck.letter:'',item.title,item.artist,item.bpm+' BPM',item.status||full(item.key),item.time].filter(Boolean).join(', '));
+  row.innerHTML=(deck?'<span class="mark" style="--ink:'+deck.ink+'">'+deck.letter+'</span>':'<span class="index">'+(i+1)+'</span>')+
+    '<strong class="ell">'+item.title+'</strong><span class="artist ell">'+item.artist+'</span>'+
+    '<span class="num">'+item.bpm+'</span><span class="num key '+(tone==='Error'?'error':'')+'">'+tone+'</span><span class="time num">'+item.time+'</span>';
+  row.addEventListener('click',()=>setSelection(item.id,true));
+  return row;
+}
+function words(text){
+  return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').match(/[\p{L}\p{N}]+/gu)||[];
+}
+function matchesForQuery(){
+  const tokens=words(el('query').value);
+  return library.filter(t=>tokens.every(term=>words(t.title+' '+t.artist).some(word=>word.startsWith(term))));
+}
+function refresh(){
+  const matches=matchesForQuery();
+  rows=matches.filter(t=>filter===null||t.key===filter);
+  el('total').textContent=filter===null?String(rows.length):rows.length+' de '+matches.length;
+  el('unknown').textContent='Sin tono · '+matches.filter(t=>t.key<0).length;
+  el('all').setAttribute('aria-pressed',filter===null);
+  el('unknown').setAttribute('aria-pressed',filter===-1);
+  el('clear').hidden=filter===null;
+  el('filterName').textContent=filter===null?'':full(filter);
+  el('noResults').hidden=rows.length>0;
+  el('tracks').hidden=!rows.length;
+  el('emptyText').textContent=!matches.length?'No hay pistas para esta búsqueda.':'No hay pistas con este tono.';
+  el('reset').textContent=!matches.length?'Limpiar búsqueda':'Ver todos los tonos';
+  el('tracks').replaceChildren(...rows.map(makeRow));
+  setSelection(rows.some(t=>t.id===selected)?selected:rows[0]?.id,false);
+  revealSelected();
+}
+el('tracks').addEventListener('keydown',event=>{
+  const i=rows.findIndex(row=>row.id===selected);
+  const target={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:rows.length-1}[event.key];
+  if(target===undefined)return;
+  event.preventDefault();
+  setSelection(rows[Math.max(0,Math.min(rows.length-1,target))].id,true);
+});
+el('example').onchange=()=>{drawDecks();refresh()};
+el('query').oninput=refresh;
+el('query').onkeydown=event=>{
+  if(event.key==='ArrowDown'&&rows.length){event.preventDefault();setSelection(selected,true)}
+};
+el('unknown').onclick=()=>setFilter(-1);
+el('all').onclick=()=>{if(filter!==null)setFilter(null)};
+el('clear').onclick=()=>{setFilter(null);el('all').focus()};
+el('reset').onclick=()=>{
+  if(!matchesForQuery().length){el('query').value='';refresh();el('query').focus()}
+  else{setFilter(null);el('all').focus()}
+};
+el('help').onclick=()=>el('instructions').showModal();
+el('close').onclick=()=>el('instructions').close();
+document.addEventListener('keydown',event=>{
+  if(el('instructions').open)return;
+  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'){
+    event.preventDefault();el('query').focus();el('query').select();
+  }
+  if(event.key==='Escape'){
+    if(event.target===el('query')&&el('query').value){
+      event.preventDefault();el('query').value='';refresh();
+    }else if(filter!==null){
+      event.preventDefault();const listFocus=el('tracks').contains(event.target);
+      setFilter(null);
+      if(listFocus&&rows.length)setSelection(selected,true);
+      else if(document.activeElement===document.body)el('all').focus();
+    }
+  }
+});
+drawDecks();refresh();
+</script>
+</body>
+</html>

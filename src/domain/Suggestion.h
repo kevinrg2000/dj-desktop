@@ -45,7 +45,38 @@ struct Suggestion
     SuggestionReason reason;
 };
 
+inline constexpr int kFifthsSectors = 12;
+inline constexpr int kFifthSemitones = 7;
+inline constexpr int kRelativeMinorSemitones = 9;
+
+struct FifthsPosition
+{
+    int sector{}; // Clockwise from C major and A minor at the top.
+    bool minor{};
+    auto operator==(const FifthsPosition &) const -> bool = default;
+};
+
 [[nodiscard]] inline auto validKey(int key) -> bool { return key >= 0 && key < 24; }
+
+[[nodiscard]] inline auto fifthsPosition(int key) -> std::optional<FifthsPosition>
+{
+    if (!validKey(key))
+        return {};
+    const bool minor = key >= kFifthsSectors;
+    const auto majorOffset = minor ? key - kRelativeMinorSemitones : key;
+    // Multiplication by seven is its own inverse modulo twelve.
+    return FifthsPosition{majorOffset * kFifthSemitones % kFifthsSectors, minor};
+}
+
+[[nodiscard]] inline auto keyAtFifthsPosition(FifthsPosition position) -> std::optional<int>
+{
+    if (position.sector < 0 || position.sector >= kFifthsSectors)
+        return {};
+    const auto majorTonic = position.sector * kFifthSemitones % kFifthsSectors;
+    if (!position.minor)
+        return majorTonic;
+    return (majorTonic + kRelativeMinorSemitones) % kFifthsSectors + kFifthsSectors;
+}
 
 [[nodiscard]] inline auto pitchedKey(int sourceKey, double speed, bool keyLock) -> int
 {
@@ -72,16 +103,16 @@ struct Suggestion
 
 [[nodiscard]] inline auto harmonicRelation(int reference, int candidate) -> HarmonicRelation
 {
-    if (!validKey(reference) || !validKey(candidate))
+    const auto from = fifthsPosition(reference);
+    const auto to = fifthsPosition(candidate);
+    if (!from || !to)
         return HarmonicRelation::unknown;
-    if (reference == candidate)
-        return HarmonicRelation::same;
-    const auto distance = (candidate % 12 - reference % 12 + 12) % 12;
-    if (candidate / 12 == reference / 12)
-        return distance == 5 || distance == 7 ? HarmonicRelation::fourthOrFifth
-                                              : HarmonicRelation::other;
-    const auto relative = reference < 12 ? 9 : 3;
-    return distance == relative ? HarmonicRelation::relative : HarmonicRelation::other;
+    if (from->sector == to->sector)
+        return from->minor == to->minor ? HarmonicRelation::same : HarmonicRelation::relative;
+    const auto distance = std::abs(from->sector - to->sector);
+    if (from->minor == to->minor && (distance == 1 || distance == kFifthsSectors - 1))
+        return HarmonicRelation::fourthOrFifth;
+    return HarmonicRelation::other;
 }
 
 [[nodiscard]] inline auto sameTrack(const Track &a, const Track &b) -> bool

@@ -111,12 +111,27 @@ struct Query
     Id anchor{};
     std::vector<std::string> previewPaths{};
     Id smartList{}, history{};
+    std::optional<int> tone{}; // No filter, -1 for unknown, or Analysis::key.
+    bool countTones{};         // Collect before filtering by tone or applying the page limit.
+};
+struct ToneCounts
+{
+    std::array<int, 24> keys{};
+    int unknown{};
+    void add(int key, int count = 1)
+    {
+        if (key >= 0 && key < static_cast<int>(keys.size()))
+            keys[static_cast<std::size_t>(key)] += count;
+        else
+            unknown += count;
+    }
 };
 struct Page
 {
     std::vector<Track> rows;
     int total{};
     int offset{};
+    ToneCounts tones{};
 };
 struct Saved
 {

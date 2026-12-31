@@ -2,6 +2,7 @@
 #include "infrastructure/catalog/Catalog.h"
 
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <filesystem>
@@ -39,6 +40,71 @@ TEST_CASE("Suggestion reference pitch preserves mode and measures tuning error",
     CHECK(pitchedKey(24, 1., true) == -1);
     CHECK(pitchedKey(0, 0., false) == -1);
     CHECK(pitchedKey(0, std::numeric_limits<double>::infinity(), false) == -1);
+    CHECK(pitchedKey(0, std::numeric_limits<double>::quiet_NaN(), true) == -1);
+    CHECK(pitchedKey(0, -1., true) == -1);
+
+    CHECK((fifthsPosition(pitchedKey(0, speed(7.), false)) == FifthsPosition{1, false}));
+    CHECK((fifthsPosition(pitchedKey(21, speed(7.), false)) == FifthsPosition{1, true}));
+    CHECK((fifthsPosition(pitchedKey(21, speed(7.), true)) == FifthsPosition{0, true}));
+    CHECK(!fifthsPosition(pitchedKey(21, speed(.5), false)));
+}
+
+TEST_CASE("Circle of fifths maps all catalog keys to two reversible rings", "[suggestion][fifths]")
+{
+    // C, G, D, A, E, B, F#, C#, Ab, Eb, Bb, F and their relative minors.
+    constexpr std::array kMajorKeys{0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5};
+    constexpr std::array kMinorKeys{21, 16, 23, 18, 13, 20, 15, 22, 17, 12, 19, 14};
+    for (std::size_t index = 0; index < kMajorKeys.size(); ++index)
+    {
+        CAPTURE(index);
+        const FifthsPosition major{static_cast<int>(index), false};
+        const FifthsPosition minor{static_cast<int>(index), true};
+        CHECK(fifthsPosition(kMajorKeys[index]) == major);
+        CHECK(fifthsPosition(kMinorKeys[index]) == minor);
+        CHECK(keyAtFifthsPosition(major) == kMajorKeys[index]);
+        CHECK(keyAtFifthsPosition(minor) == kMinorKeys[index]);
+    }
+}
+
+TEST_CASE("Circle of fifths preserves all previous harmonic classifications",
+          "[suggestion][fifths]")
+{
+    for (int reference = 0; reference < 24; ++reference)
+    {
+        for (int candidate = 0; candidate < 24; ++candidate)
+        {
+            CAPTURE(reference, candidate);
+            // Compare against chromatic intervals, independent of the sector mapping.
+            const auto interval = (candidate % 12 - reference % 12 + 12) % 12;
+            auto expected = HarmonicRelation::other;
+            if (reference == candidate)
+                expected = HarmonicRelation::same;
+            else if (reference / 12 == candidate / 12 && (interval == 5 || interval == 7))
+                expected = HarmonicRelation::fourthOrFifth;
+            else if (reference / 12 != candidate / 12 && interval == (reference < 12 ? 9 : 3))
+                expected = HarmonicRelation::relative;
+            CHECK(harmonicRelation(reference, candidate) == expected);
+        }
+    }
+}
+
+TEST_CASE("Circle of fifths leaves invalid keys and sectors unassigned", "[suggestion][fifths]")
+{
+    for (const int key : {-1, 24, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()})
+    {
+        CAPTURE(key);
+        CHECK(!fifthsPosition(key));
+        CHECK(harmonicRelation(key, 0) == HarmonicRelation::unknown);
+        CHECK(harmonicRelation(12, key) == HarmonicRelation::unknown);
+        CHECK(harmonicRelation(key, key) == HarmonicRelation::unknown);
+    }
+    for (const int sector :
+         {-1, 12, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()})
+    {
+        CAPTURE(sector);
+        CHECK(!keyAtFifthsPosition({sector, false}));
+        CHECK(!keyAtFifthsPosition({sector, true}));
+    }
 }
 
 TEST_CASE("Suggestion scores tempo bands, grid priority and harmonic modes", "[suggestion]")
