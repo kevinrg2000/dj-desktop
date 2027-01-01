@@ -6,11 +6,21 @@ El pie de Orígenes muestra la búsqueda, el avance y los errores. La tabla mues
 
 ## Recuperar la biblioteca tras reiniciar el Mac
 
-Cierra la versión anterior cuando hayas terminado tu sesión y abre la entrega BibliotecaMac. Al arrancar, DJ Desktop comprueba las referencias antiguas con la ruta y los metadatos del sistema de archivos. Si solo cambió el número de montaje, migra la referencia a un identificador estable del volumen cuando está disponible. Conserva los análisis vigentes, las listas, la rejilla y las marcas guardadas. No modifica los archivos de audio. Evita alternar con versiones anteriores que desconocen este identificador.
+Cierra la versión anterior cuando hayas terminado tu sesión y abre la entrega BibliotecaLimpia. Al arrancar, DJ Desktop comprueba las referencias antiguas con la ruta y los metadatos del sistema de archivos. Si solo cambió el número de montaje, migra la referencia a un identificador estable del volumen cuando está disponible. Conserva los análisis vigentes, las listas, la rejilla y las marcas guardadas. No modifica los archivos de audio. Evita alternar con versiones anteriores que desconocen este identificador.
 
 Para pistas temporales o retiradas del catálogo, la app recupera las marcas antiguas si el identificador del montaje sigue coincidiendo al cargar el archivo. Si el volumen cambió de número y no hay ruta registrada, conserva las marcas por separado sin asignarlas a otra pista.
 
 Si una pista sigue ausente, conecta su unidad o selecciónala y usa **Acciones… → Localizar…**. Si la pista fue reemplazada, comprueba el archivo antes de volver a vincularlo. Para recalcular los datos de las pistas disponibles, usa **Acciones… → Reanalizar toda la biblioteca** sin borrar el catálogo.
+
+## Borrar ausentes
+
+Conecta primero los discos que quieres conservar y usa **Filtros → Actualizar disponibilidad**. Abre **Por revisar → Borrar ausentes…**, junto a **Acciones…**, en la cabina o con Biblioteca ampliada. Espera a que termine cualquier importación o análisis en curso. El botón se activa cuando hay referencias ausentes.
+
+El número que aparece en la confirmación abarca **toda la biblioteca**, incluso con una búsqueda activa. Si falta una unidad, pulsa **Cancelar** o **Esc**. Al confirmar, la aplicación comprueba otra vez las rutas y retira del catálogo las ausencias confirmadas, junto con sus análisis y entradas en listas, cola, historial y sesión guardada. Conserva las pistas que reaparecieron, los archivos originales, las marcas guardadas por separado y los decks cargados.
+
+## Volver a la carpeta anterior
+
+La barra lateral marca la carpeta abierta incluso mientras recorres otros orígenes con Browse. Si su ruta está guardada se marca esa carpeta. En otro caso se marca la ubicación temporal. Con **Subir** recuperas la búsqueda, el orden y la posición de la carpeta que acabas de dejar dentro de su carpeta superior o del lote. Si la carpeta desapareció, elige otra fila antes de cargar. La navegación termina en la raíz que abriste.
 
 ## Datos del archivo y análisis de DJ Desktop
 

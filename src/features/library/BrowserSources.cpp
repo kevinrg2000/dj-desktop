@@ -50,6 +50,7 @@ void BrowserSources::show(std::vector<SourceRow> sources, int current)
     const auto previous = list.getSelectedRow();
     rows = std::move(sources);
     list.updateContent();
+    list.repaint();
     if (!juce::isPositiveAndBelow(current, getNumRows()))
         return list.deselectAllRows();
     list.selectRow(current, true);
@@ -108,7 +109,8 @@ auto BrowserSources::getNameForRow(int row) -> juce::String
     if (!juce::isPositiveAndBelow(row, getNumRows()))
         return {};
     const auto &source = rows[static_cast<std::size_t>(row)];
-    return source.label + (source.count.isNotEmpty() ? ", " + source.count : juce::String{});
+    return source.label + (source.count.isNotEmpty() ? ", " + source.count : juce::String{}) +
+           (source.activeFolder ? tr(", carpeta abierta") : juce::String{});
 }
 
 void BrowserSources::selectedRowsChanged(int row)
@@ -156,10 +158,16 @@ void BrowserSources::paintListBoxItem(int row, juce::Graphics &g, int width, int
         if (list.hasKeyboardFocus(true))
             style::drawFocus(g, area.toFloat());
     }
-    area.reduce(8, 0);
+    if (source.activeFolder)
+    {
+        g.setColour(style::kDeckA);
+        g.fillRect(4, 5, 3, height - 10);
+    }
+    area.reduce(10, 0);
     const auto countArea = area.removeFromRight(source.count.isNotEmpty() ? 36 : 0);
     g.setColour(source.heading ? style::kSecondary : style::kText);
-    g.setFont(style::font(docked && getWidth() < 200 ? 12.0F : 13.0F, source.heading || selected));
+    g.setFont(style::font(docked && getWidth() < 200 ? 12.0F : 13.0F,
+                          source.heading || selected || source.activeFolder));
     g.drawText(source.label, area, juce::Justification::centredLeft);
     g.setFont(style::numberFont(12.0F));
     g.drawText(source.count, countArea, juce::Justification::centredRight);
@@ -361,13 +369,24 @@ void TrackBrowser::enterSource()
     table.focusSelection();
 }
 
+auto TrackBrowser::activeOrigin() const -> Source
+{
+    if (source.kind == Origin::temporary && !batchRoot())
+    {
+        const Source saved{Origin::folder, 0, source.folder};
+        if (std::ranges::find(origins, saved) != origins.end())
+            return saved;
+    }
+    return source;
+}
+
 void TrackBrowser::leaveSources()
 {
     if (!sourceCursor)
         return;
     sourceCursor.reset();
     sourceSelection = juce::File{};
-    const auto current = std::ranges::find(origins, source);
+    const auto current = std::ranges::find(origins, activeOrigin());
     sources.preview(current == origins.end() ? -1 : static_cast<int>(current - origins.begin()),
                     false);
 }

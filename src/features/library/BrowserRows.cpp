@@ -171,6 +171,7 @@ void TrackBrowser::updatePage(const app::ViewState &view)
     if (updated)
     {
         updatePreparation();
+        updateMissing();
         rebuildSources();
     }
     if (source.kind == Origin::temporary)

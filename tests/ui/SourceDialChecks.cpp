@@ -109,6 +109,13 @@ void checkSavedFolderFlow(Rig &rig, juce::ListBox &sources, juce::TableListBox &
     selectSavedFolder(rig, sources, table, folder);
     rig.wait([&](const auto &) { return table.getTableListBoxModel()->getNumRows() == 2; },
              "one Browse press explores saved folder, including unindexed tracks");
+    const auto openRow = sources.getSelectedRow();
+    const auto openLabel = [&] { return sources.getListBoxModel()->getNameForRow(openRow); };
+    check(openLabel().startsWith(folder.getFileName()) && openLabel().endsWith(", carpeta abierta"),
+          "opening a saved path highlights its folder instead of the temporary alias");
+    const auto output = juce::File::getCurrentWorkingDirectory().getChildFile("folder-screens");
+    check(output.createDirectory().wasOk(), "open folder gallery");
+    dj::fixture::capture(rig.browser, output, "carpeta-activa");
     const auto catalogCount = rig.browser.library().sources.total;
     check(catalogCount == 1, "opening folder leaves catalog references intact");
     check(rig.session.loadGeneration(Deck::a) == 0 && rig.session.loadGeneration(Deck::b) == 0,
@@ -137,6 +144,8 @@ void checkSavedFolderFlow(Rig &rig, juce::ListBox &sources, juce::TableListBox &
     rig.browser.browse(-6);
     check(sources.getListBoxModel()->getNameForRow(sources.getSelectedRow()).startsWith("Todas"),
           "explicit source selection reaches catalog without filesystem ascent");
+    check(openLabel().endsWith(", carpeta abierta") && openRow != sources.getSelectedRow(),
+          "browsing sources preserves the actual open folder");
     const auto catalogRow = sources.getSelectedRow();
     sources.getListBoxModel()->returnKeyPressed(catalogRow);
     rig.wait([&](const auto &) { return table.getTableListBoxModel()->getNumRows() == 1; },

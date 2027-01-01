@@ -332,6 +332,135 @@ void navigateFolders(Rig &rig, const Tree &tree)
     check(rig.selected() == tree.second.file.getFileName(), "mouse selects the second song");
 }
 
+auto folderRow(Rig &rig, const juce::File &path) -> int
+{
+    for (int row = 0; row < rig.rows(); ++row)
+        if (rig.table.getTableListBoxModel()->getCellTooltip(row, ui::BrowserTable::folder) ==
+            path.getFullPathName())
+            return row;
+    return -1;
+}
+
+auto setFolderScroll(Rig &rig, const juce::File &path) -> int
+{
+    const auto row = folderRow(rig, path);
+    check(row >= 2, "choose a folder beyond the first rows");
+    rig.table.selectRow(row);
+    auto *viewport = rig.table.getViewport();
+    const auto position = (row - 1) * rig.table.getRowHeight() - 3;
+    viewport->setViewPosition(viewport->getViewPositionX(), position);
+    check(viewport->getViewPositionY() == position, "start from a fractional row scroll offset");
+    return position;
+}
+
+void expectReturnedFolder(Rig &rig, const juce::File &path, int count)
+{
+    rig.wait(
+        [&](const auto &)
+        {
+            return rig.rows() == count && rig.table.getSelectedRow() >= 0 &&
+                   rig.table.getSelectedRow() == folderRow(rig, path);
+        },
+        "return selects the folder by full path");
+    const auto *viewport = rig.table.getViewport();
+    const auto y = viewport->getViewPositionY();
+    const auto top = rig.table.getSelectedRow() * rig.table.getRowHeight();
+    check(y <= top && top + rig.table.getRowHeight() <= y + viewport->getViewHeight(),
+          "the selected folder is fully visible");
+}
+
+void restoreFolderPosition()
+{
+    const Workspace box;
+    constexpr int count = 28;
+    for (int i = 0; i < count; ++i)
+        makeDirectory(box.directory.getChildFile("Toma " + juce::String(i)));
+    const auto child = box.directory.getChildFile("Toma 14");
+    const auto nested = makeDirectory(child.getChildFile(child.getFileName()));
+    makeDirectory(box.directory.getChildFile("Oculta por búsqueda"));
+
+    Rig rig;
+    rig.drop(box.directory);
+    rig.expectList(count + 1, "");
+    rig.sortTitles(false);
+    auto &search = findControl<juce::TextEditor>(rig.browser, "library-search");
+    search.setText(" Toma ", false);
+    search.onTextChange();
+    const auto position = setFolderScroll(rig, child);
+    rig.press(kBrowsePress);
+    rig.expectList(2, "Subir");
+    rig.clickRow(folderRow(rig, nested), true);
+    rig.expectList(1, "Subir");
+    rig.press(kBrowsePress);
+    expectReturnedFolder(rig, nested, 2);
+    rig.clickRow(rig.rowNamed("Subir"), true);
+    expectReturnedFolder(rig, child, count);
+    check(search.getText() == " Toma " && !rig.table.getHeader().isSortedForwards() &&
+              rig.table.getHeader().getSortColumnId() == ui::BrowserTable::title &&
+              rig.table.getViewport()->getViewPositionY() == position,
+          "return restores the exact filter, descending title order and scroll pixels");
+
+    rig.press(kBrowsePress);
+    rig.expectList(2, "Subir");
+    constexpr int added = 12;
+    for (int i = count; i < count + added; ++i)
+        makeDirectory(box.directory.getChildFile("Toma " + juce::String(i)));
+    check(rig.table.keyPressed(juce::KeyPress{juce::KeyPress::returnKey}), "Enter goes up");
+    expectReturnedFolder(rig, child, count + added);
+    check(rig.table.getViewport()->getViewPositionY() > position &&
+              rig.session.loadGeneration(Deck::a) == 0 && rig.session.loadGeneration(Deck::b) == 0,
+          "a moved row scrolls into view without loading either deck");
+    const auto output =
+        makeDirectory(juce::File::getCurrentWorkingDirectory().getChildFile("folder-screens"));
+    fixture::capture(rig.browser, output, "browser-return-temporary");
+}
+
+void restoreBatchPosition()
+{
+    const Workspace box;
+    const auto main = makeDirectory(box.directory.getChildFile("Principal"));
+    const auto other = makeDirectory(box.directory.getChildFile("Otro origen"));
+    const auto twin = makeDirectory(other.getChildFile("Lote 14"));
+    constexpr int count = 28;
+    juce::StringArray picked{twin.getFullPathName()};
+    for (int i = 0; i < count; ++i)
+        picked.add(makeDirectory(main.getChildFile("Lote " + juce::String(i))).getFullPathName());
+    const auto child = main.getChildFile("Lote 14");
+
+    Rig rig;
+    findControl<juce::Button>(rig.browser, "library-toggle").onClick();
+    rig.browser.setSize(1280, 435);
+    rig.drop(picked);
+    rig.expectList(count + 1, "");
+    auto &search = findControl<juce::TextEditor>(rig.browser, "library-search");
+    rig.sortTitles(false);
+    search.setText("Lote", false);
+    search.onTextChange();
+    const auto position = setFolderScroll(rig, child);
+    rig.press(kBrowsePress);
+    rig.expectList(1, "Subir");
+    rig.press(kBrowsePress);
+    expectReturnedFolder(rig, child, count + 1);
+    check(rig.table.getViewport()->getViewPositionY() == position && search.getText() == "Lote",
+          "virtual batch restores scroll and text synchronously on return");
+    const auto output =
+        makeDirectory(juce::File::getCurrentWorkingDirectory().getChildFile("folder-screens"));
+    fixture::capture(rig.browser, output, "browser-return-batch");
+
+    rig.press(kBrowsePress);
+    rig.expectList(1, "Subir");
+    check(child.deleteFile(), "remove the opened empty folder before returning");
+    rig.press(kBrowsePress);
+    rig.wait([&](const auto &) { return rig.rows() == count && rig.table.getSelectedRow() < 0; },
+             "virtual return leaves selection empty if the folder disappears");
+    check(folderRow(rig, twin) >= 0 && rig.browser.selectionIssue().isNotEmpty(),
+          "the same basename at another path never becomes selected");
+    rig.drop(juce::StringArray{picked[1], picked[2]});
+    rig.expectList(2, "");
+    check(search.getText().isEmpty() && rig.table.getViewport()->getViewPositionY() == 0,
+          "a new batch starts without the previous filter or scroll");
+}
+
 void sortAndLoad(const Tree &tree)
 {
     Rig rig;
@@ -1093,6 +1222,8 @@ void checkFolderNavigation()
     const Tree tree;
     Rig rig;
     navigateFolders(rig, tree);
+    restoreFolderPosition();
+    restoreBatchPosition();
     loadTracks(rig, tree);
     sortAndLoad(tree);
     checkDrop(rig, tree);

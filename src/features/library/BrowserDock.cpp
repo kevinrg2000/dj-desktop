@@ -115,9 +115,9 @@ void TrackBrowser::resizedDocked()
     dockButton(toolbar, fifthsToggle, 80, true);
 
     constexpr int kMinSearchWidth = 80, kSessionWidth = 123;
-    const std::array controls{std::pair{&clearSearch, 63}, std::pair{&filters, 82},
-                              std::pair{&options, 92}, std::pair{&historyToggle, 164},
-                              std::pair{&manage, 128}};
+    const std::array controls{std::pair{&clearSearch, 63},    std::pair{&filters, 82},
+                              std::pair{&options, 92},        std::pair{&removeMissing, 146},
+                              std::pair{&historyToggle, 164}, std::pair{&manage, 128}};
     int controlsWidth = 0;
     for (const auto &[button, buttonWidth] : controls)
         if (button->isVisible())
@@ -138,7 +138,7 @@ void TrackBrowser::resizedDocked()
     for (const auto &[button, buttonWidth] : controls)
     {
         dockButton(toolbar, *button, buttonWidth);
-        if (button == &options)
+        if (button == &removeMissing)
             dockButton(toolbar, savedSession, kSessionWidth);
     }
 

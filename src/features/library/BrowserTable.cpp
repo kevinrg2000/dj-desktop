@@ -289,6 +289,19 @@ void BrowserTable::select(int row)
         table.selectRow(std::clamp(row, 0, getNumRows() - 1));
 }
 
+auto BrowserTable::scrollY() const -> int { return table.getViewport()->getViewPositionY(); }
+
+void BrowserTable::restorePosition(int row, int scrollY)
+{
+    auto *viewport = table.getViewport();
+    viewport->setViewPosition(viewport->getViewPositionX(), scrollY);
+    if (juce::isPositiveAndBelow(row, getNumRows()))
+    {
+        table.selectRow(row, true);
+        table.scrollToEnsureRowIsOnscreen(row);
+    }
+}
+
 void BrowserTable::navigate(int delta)
 {
     if (!rows.empty())

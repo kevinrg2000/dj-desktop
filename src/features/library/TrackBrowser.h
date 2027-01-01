@@ -130,11 +130,13 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     auto browseSources(int delta) -> bool;
     void toggleBrowseSources();
     void enterSource();
+    auto activeOrigin() const -> Source;
     void leaveSources();
     void openLocation(const juce::File &, const juce::File &, bool singleFile = false);
     void openItems(std::vector<juce::File>);
     void beginPreview();
     void searchPreview();
+    void loadBatchRoot();
     auto batchRoot() const -> bool { return multiple && activeFolder == juce::File{}; }
     auto canGoUp() const -> bool
     {
@@ -249,6 +251,16 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     std::vector<juce::File> pickedFiles;
     juce::File sourceSelection;
     std::optional<Source> sourceCursor;
+    struct FolderReturn
+    {
+        juce::File parent, child;
+        std::string text;
+        library::Sort sort{};
+        bool descending{};
+        int scrollY{};
+    };
+    std::vector<FolderReturn> folderReturns;
+    std::optional<FolderReturn> returningFolder;
     juce::File rootFolder, activeFolder, preferred;
     juce::File analysisFile;
     library::ImportSelection batch;
@@ -287,6 +299,12 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     CabinButton folder, toggle, loadA, loadB, clearSearch, filters, manage, options, locate, append,
         favorite, up, down, previousPage, nextPage, savedSession;
     SafePointer<juce::DialogWindow> smartDialog;
+    void reviewMissing();
+    void updateMissing();
+    void confirmMissing(std::uint64_t ticket, library::Id count);
+    std::uint64_t missingReview{}, missingRemoval{};
+    bool requireNewSelection{};
+    CabinButton removeMissing{""};
     std::uint64_t smartErase{}, historyErase{};
     library::Id historySelection{}, seenHistorySession{};
     CabinButton historySelect{""}, historyToggle{""};

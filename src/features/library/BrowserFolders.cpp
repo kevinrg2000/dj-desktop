@@ -48,6 +48,9 @@ void TrackBrowser::openLocation(const juce::File &path, const juce::File &select
     leaveSources();
     drag.token.clear();
     preferred = selectionTarget;
+    if (returningFolder && (returningFolder->parent != path || returningFolder->child != preferred))
+        returningFolder.reset();
+    const bool restoring = returningFolder.has_value();
     analysisFile = singleFile ? selectionTarget : juce::File{};
     cancelLoadConfirmation();
     seenLibraryNotice = libraryModel.notice;
@@ -64,30 +67,26 @@ void TrackBrowser::openLocation(const juce::File &path, const juce::File &select
     query.tone = previous.tone;
     restoreToneRow = 0;
     toneReturn.reset();
-    if (multiple)
+    if (restoring)
+    {
+        query.sort = returningFolder->sort;
+        query.descending = returningFolder->descending;
+    }
+    else if (multiple)
     {
         query.sort = previous.sort;
         query.descending = previous.descending;
     }
     if (batchRoot())
-    {
-        scan->cancel();
-        for (const auto &name : batch.files)
-        {
-            juce::File file{juce::String::fromUTF8(name.c_str())};
-            if (file.existsAsFile() && !library::FolderScan::excluded(file))
-                tracks.push_back(file);
-        }
-        for (const auto &name : batch.folders)
-            folders.emplace_back(juce::String::fromUTF8(name.c_str()));
-    }
+        loadBatchRoot();
     searchPreview();
-    search.setText({}, false);
+    search.setText(
+        restoring ? juce::String::fromUTF8(returningFolder->text.c_str()) : juce::String{}, false);
     rebuildSources();
     searchPage();
     if (scanning)
         scan->request(path, preferred);
-    if (docked)
+    if (docked && !restoring)
         table.focusSelection();
 }
 
@@ -191,7 +190,21 @@ auto TrackBrowser::enterDirectory() -> bool
         return false;
     const auto fromLooseFile =
         !multiple && !batch.files.empty() && (previous == rootFolder || path == rootFolder);
-    openLocation(backToBatch ? juce::File{} : path, goingUp ? previous : juce::File{});
+    const auto destination = backToBatch ? juce::File{} : path;
+    if (goingUp)
+    {
+        returningFolder = FolderReturn{destination, previous, {}, query.sort, query.descending, 0};
+        if (!folderReturns.empty() && folderReturns.back().parent == destination &&
+            folderReturns.back().child == previous)
+        {
+            returningFolder = std::move(folderReturns.back());
+            folderReturns.pop_back();
+        }
+    }
+    else
+        folderReturns.push_back({previous, path, search.getText().toStdString(), query.sort,
+                                 query.descending, table.scrollY()});
+    openLocation(destination, goingUp ? previous : juce::File{});
     if (fromLooseFile)
     {
         // Opening a folder after dropping just one song explicitly selects that folder.
@@ -211,6 +224,8 @@ auto TrackBrowser::deckMarkers(const juce::File &path) const -> juce::String
 
 void TrackBrowser::rebuildFolder(bool preserve)
 {
+    if (returningFolder && returningFolder->child != preferred)
+        returningFolder.reset();
     std::vector<BrowserRow> rows;
     const auto text = juce::String::fromUTF8(query.text.c_str());
     visible.clear();
@@ -236,13 +251,14 @@ void TrackBrowser::rebuildFolder(bool preserve)
     for (const auto &row : rows)
     {
         const auto &file = tracks[static_cast<std::size_t>(row.key - 1)];
-        if (preferred == file)
+        if (!returningFolder && preferred == file)
             target = static_cast<int>(visible.size());
         visible.push_back(file);
     }
     const auto addDirectory = [&](const juce::File &path, std::int64_t key, juce::String label)
     {
-        if (preferred == path)
+        if (returningFolder ? preferred.getFullPathName() == path.getFullPathName()
+                            : preferred == path)
             target = static_cast<int>(rows.size());
         visibleFolders.push_back(path);
         rows.push_back({key,
@@ -277,10 +293,19 @@ void TrackBrowser::rebuildFolder(bool preserve)
     }
     const bool requested = preferred != juce::File{};
     table.show(std::move(rows), preserve && !requested, !requested);
-    if (target >= 0)
+    if (returningFolder && !scanning)
+    {
+        const auto saved = std::exchange(returningFolder->scrollY, -1);
+        if (saved >= 0 || target >= 0)
+            table.restorePosition(target, saved >= 0 ? saved : table.scrollY());
+    }
+    if (target >= 0 && !scanning)
     {
         preferred = juce::File{};
-        table.select(target);
+        if (returningFolder)
+            returningFolder.reset();
+        else
+            table.select(target);
     }
 
     updateFooter();

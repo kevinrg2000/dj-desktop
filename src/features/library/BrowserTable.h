@@ -70,6 +70,8 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
     void show(std::vector<BrowserRow> rows, bool preserve, bool autoSelect = true);
     void navigate(int delta);
     void select(int row);
+    [[nodiscard]] auto scrollY() const -> int;
+    void restorePosition(int row, int scrollY);
     void focusSelection();
     void setDocked(bool);
     void setHistory(bool);

@@ -719,6 +719,234 @@ void checkMissingReview()
               << std::endl;
 }
 
+enum class MissingDialogChoice
+{
+    escape,
+    cancel,
+    remove,
+};
+
+void answerMissingDialog(juce::DialogWindow &window, MissingDialogChoice choice,
+                         const juce::File &screens)
+{
+    const juce::Component::SafePointer dialog{&window};
+    auto *sheet = dialog->getContentComponent();
+    check(dialog->getName() == "Borrar ausentes" && sheet, "open missing review sheet");
+    juce::Button *cancel = nullptr;
+    juce::Button *remove = nullptr;
+    bool showsGlobalCount = false;
+    for (auto *child : sheet->getChildren())
+    {
+        if (auto *button = dynamic_cast<juce::Button *>(child))
+        {
+            if (button->getButtonText() == "Cancelar")
+                cancel = button;
+            if (button->getButtonText() == "Borrar ausentes")
+                remove = button;
+        }
+        if (auto *label = dynamic_cast<juce::Label *>(child))
+            showsGlobalCount |= label->getText().containsChar('2');
+    }
+    check(cancel && cancel->isEnabled() && remove && remove->isEnabled() && showsGlobalCount,
+          "confirmation shows the two global candidates and both actions");
+    if (screens != juce::File{})
+        capture(*sheet, screens, "borrar-ausentes-aviso");
+    if (choice == MissingDialogChoice::escape)
+        check(static_cast<juce::Component &>(window).keyPressed(
+                  juce::KeyPress{juce::KeyPress::escapeKey}),
+              "Escape is handled by the confirmation");
+    else
+        (choice == MissingDialogChoice::cancel ? cancel : remove)->onClick();
+    check(!dialog || !dialog->isCurrentlyModal(), "answer dismisses the confirmation");
+    if (dialog)
+        dialog->setVisible(false);
+}
+
+void selectIssues(juce::ListBox &sources)
+{
+    auto *model = sources.getListBoxModel();
+    for (int row = 0; row < model->getNumRows(); ++row)
+    {
+        if (model->getNameForRow(row).startsWith("Por revisar,"))
+        {
+            sources.selectRow(row);
+            return;
+        }
+    }
+    check(false, "find Por revisar in the native sources");
+}
+
+struct MissingReviewCatalog
+{
+    const Workspace workspace;
+    const std::string dbName =
+        workspace.root.getChildFile("missing-ui.db").getFullPathName().toStdString();
+    const std::filesystem::path db{std::u8string(dbName.begin(), dbName.end())};
+    const SilentFile first{workspace.root, "Ausencia visible", 44100, 16};
+    const SilentFile second{workspace.root, "Otra ausencia", 44100, 16};
+    const SilentFile keep{workspace.root, "Silencio conservado", 44100, 16};
+    const juce::File incompatible = workspace.root.getChildFile("Incompatible.wav");
+
+    const juce::File parked = workspace.root.getChildFile("pending.wav");
+
+    MissingReviewCatalog()
+    {
+        check(incompatible.replaceWithText("invalid synthetic WAV"), "create malformed fixture");
+        library::Catalog catalog(db);
+        std::vector<library::Track> tracks;
+        for (const auto &file : {first.file, second.file, keep.file, incompatible})
+            tracks.push_back(library::inspect(file.getFullPathName().toStdString(), true));
+        check(catalog.add(tracks) == 4, "seed native missing review");
+        check(first.file.moveFileTo(parked) && second.file.deleteFile(),
+              "remove the two silent sources");
+    }
+
+    void verifyRemoval(bool returned) const
+    {
+        check(keep.file.existsAsFile() && incompatible.existsAsFile(),
+              "removal preserves both other source files");
+        library::Catalog catalog(db);
+        const auto findTrack = [&](const juce::File &file)
+        { return catalog.find(file.getFullPathName().toStdString()); };
+        check(findTrack(first.file).has_value() == returned &&
+                  first.file.existsAsFile() == returned && !findTrack(second.file) &&
+                  findTrack(keep.file) && findTrack(incompatible),
+              "catalog retains playable and incompatible entries after confirmation");
+    }
+};
+
+void exerciseMissingDialog(juce::Button &remove, library::Library &model, const auto &wait,
+                           const juce::File &dialogGallery, const MissingReviewCatalog *recover)
+{
+    using library::CatalogAction;
+    for (const auto choice :
+         {MissingDialogChoice::escape, MissingDialogChoice::cancel, MissingDialogChoice::remove})
+    {
+        check(remove.isEnabled() && static_cast<bool>(remove.onClick),
+              "missing review is available under the search filter");
+        remove.onClick();
+        juce::DialogWindow *window = nullptr;
+        wait(
+            [&]
+            {
+                window = dynamic_cast<juce::DialogWindow *>(
+                    juce::Component::getCurrentlyModalComponent());
+                return window != nullptr;
+            },
+            "review finishes with a native confirmation");
+        if (recover && choice == MissingDialogChoice::remove)
+            check(recover->parked.moveFileTo(recover->first.file),
+                  "restore selected file while confirming");
+        answerMissingDialog(*window, choice,
+                            choice == MissingDialogChoice::escape ? dialogGallery : juce::File{});
+        if (choice != MissingDialogChoice::remove)
+            check(model.receipt(CatalogAction::missingRemoval).ticket == 0 &&
+                      model.sources.missing == 2 && model.sources.total == 4,
+                  "dismissing the review preserves both missing references");
+    }
+    wait(
+        [&]
+        {
+            return model.receipt(CatalogAction::missingRemoval).saved &&
+                   model.sources.total == (recover ? 3 : 2) && model.sources.missing == 0 &&
+                   !remove.isEnabled() && !model.searching;
+        },
+        "remove only confirmed absences and refresh returned files");
+    check(remove.isVisible(), "Por revisar keeps the disabled action when no reference is absent");
+}
+
+void selectMissingTarget(juce::TextEditor &search, juce::TableListBox &results,
+                         const library::Library &model, const juce::File &file, const auto &wait)
+{
+    search.setText({}, false);
+    search.onTextChange();
+    auto *rows = results.getTableListBoxModel();
+    wait([&] { return !model.searching && rows->getNumRows() == 3; },
+         "an unrelated issue remains visible alongside the absences");
+    for (int row = 0; row < rows->getNumRows(); ++row)
+    {
+        const auto &entry = model.page.rows.at(static_cast<std::size_t>(row));
+        if (entry.status == library::Status::missing &&
+            entry.path == file.getFullPathName().toStdString())
+        {
+            results.selectRow(row);
+            check(results.getSelectedRow() == row, "missing row is the active Load target");
+            return;
+        }
+    }
+    check(false, "find the first missing file in issues");
+}
+
+void checkNativeMissingReview(bool expanded, bool returned = false)
+{
+    const MissingReviewCatalog catalog;
+    auto backend = std::make_unique<audio::test::TestBackend>();
+    auto &hw = backend->hw;
+    app::Session session(std::move(backend));
+    ui::Cabin cabin(session, false, catalog.db);
+    cabin.setSize(1280, 800);
+    auto *browser = find<ui::TrackBrowser>(cabin);
+    auto *sources = find<juce::ListBox>(cabin, "library-sources");
+    auto *results = find<juce::TableListBox>(cabin, "library-results");
+    auto *search = find<juce::TextEditor>(cabin, "library-search");
+    auto *toggle = find<juce::Button>(cabin, "library-toggle");
+    auto *options = find<juce::Button>(cabin, "library-track-actions");
+    auto *remove = find<juce::Button>(cabin, "library-remove-missing");
+    check(browser && sources && results && search && toggle && options && remove,
+          "native missing review controls");
+    if (expanded)
+        toggle->onClick();
+    check(browser->expanded() == expanded, "exercise the requested library view");
+    auto &model = browser->library();
+    const auto wait = [&](const auto &condition, const char *action)
+    {
+        waitFor(
+            &hw, session,
+            [&](const auto &view)
+            {
+                browser->show(view);
+                return condition();
+            },
+            action);
+    };
+    wait([&] { return model.sources.missing == 2 && !model.searching && !model.analyzing; },
+         "scan missing references in the native browser");
+    check(!remove->isVisible(), "Borrar ausentes is hidden in Todas");
+    selectIssues(*sources);
+    wait([&] { return remove->isVisible() && remove->isEnabled() && !model.searching; },
+         "enable Borrar ausentes in Por revisar");
+    check(remove->getButtonText() == juce::String::fromUTF8("Borrar ausentes…") &&
+              options->isVisible() && options->getY() == remove->getY() &&
+              options->getRight() == remove->getX(),
+          "Borrar ausentes sits next to Acciones");
+    search->setText("visible", false);
+    search->onTextChange();
+    wait([&] { return !model.searching && results->getTableListBoxModel()->getNumRows() == 1; },
+         "search hides the second missing reference");
+    const auto screens = juce::File::getCurrentWorkingDirectory().getChildFile("library-screens");
+    check(screens.createDirectory().wasOk(), "create missing review gallery");
+    capture(cabin, screens, expanded ? "borrar-ausentes-ampliada" : "borrar-ausentes-cabina");
+    if (expanded)
+        selectMissingTarget(*search, *results, model, catalog.first.file, wait);
+    exerciseMissingDialog(*remove, model, wait, expanded ? juce::File{} : screens,
+                          returned ? &catalog : nullptr);
+    check(results->getSelectedRow() < 0 &&
+              results->getTableListBoxModel()->getNumRows() == (expanded ? 1 : 0),
+          "purging the selected row does not arm another issue");
+    const auto *loadA = find<juce::Button>(cabin, "library-load-a");
+    auto *loadB = find<juce::Button>(cabin, "library-load-b");
+    check(loadA && loadB && !loadA->isEnabled() && !loadB->isEnabled(),
+          "both Load buttons are disabled");
+    browser->loadFromController(Deck::a);
+    loadB->onClick();
+    const auto state = session.poll();
+    check(!state.tracks[0].loading && !state.tracks[1].loading &&
+              !state.engine.decks[0].commandPending && !state.engine.decks[1].commandPending &&
+              session.loadGeneration(Deck::a) == 0 && session.loadGeneration(Deck::b) == 0,
+          "Load from controller and screen ignore a purged target");
+    catalog.verifyRemoval(returned);
+}
+
 void partial(const std::filesystem::path &db)
 {
     Studio studio(db);
@@ -883,6 +1111,9 @@ void reanalyzeTemporary()
 void checkLibrary()
 {
     checkMissingReview();
+    checkNativeMissingReview(false);
+    checkNativeMissingReview(true);
+    checkNativeMissingReview(true, true);
     keepTemporaryBatchSource();
     reanalyzeTemporary();
     const Workspace workspace;

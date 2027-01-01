@@ -51,6 +51,12 @@ void TrackBrowser::configureControls()
     fifths.onFilter = [this](auto tone) { setTone(tone); };
     configure(manage, "library-manage", tr("Editar lista o guardar carpeta"));
     configure(options, "library-track-actions", tr("Acciones de la pista seleccionada"));
+    configure(removeMissing, "library-remove-missing",
+              tr("Borrar referencias ausentes de toda la biblioteca"), style::kPanel,
+              style::kDanger);
+    removeMissing.setButtonText(tr("Borrar ausentes…"));
+    removeMissing.onClick = [this] { reviewMissing(); };
+    addChildComponent(removeMissing);
     configure(locate, "library-locate", tr("Localizar referencia"), style::kText, style::kWell);
     configure(append, "library-append", tr("Guardar pista o añadir a lista"));
     configure(favorite, "library-favorite", tr("Cambiar favorita"));
@@ -133,6 +139,7 @@ void TrackBrowser::configureControls()
         if (!updatingRows)
         {
             ++selectionEpoch;
+            requireNewSelection = false;
             clearSuggestion();
         }
         updateFooter();
@@ -236,8 +243,9 @@ void TrackBrowser::updateFooter()
             ? (libraryModel.activeHistory()
                    ? tr("Aún no hay pistas con 10 s en el máster")
                    : tr("Guarda en este Mac las pistas de Biblioteca que suenen en el máster"))
-        : temporary ? tr("No hay pistas compatibles")
-        : queue     ? tr("Cola vacía. En Biblioteca, elige una pista y pulsa Añadir a continuación")
+        : source.kind == Origin::issues ? tr("No hay pistas por revisar")
+        : temporary                     ? tr("No hay pistas compatibles")
+        : queue ? tr("Cola vacía. En Biblioteca, elige una pista y pulsa Añadir a continuación")
         : source.kind == Origin::playlist ? tr("Lista vacía")
                                           : tr("Añade referencias para preparar tu biblioteca");
     empty.setText(emptyText, juce::dontSendNotification);
@@ -245,12 +253,20 @@ void TrackBrowser::updateFooter()
     const auto libraryPriority = recentLibraryNotice();
     const auto recommendation = suggestionNotice(true);
     const auto loadWarning = loadConfirmation ? loadFeedback() : juce::String{};
+    const auto cleanupNotice =
+        source.kind == Origin::issues &&
+        (missingReview || missingRemoval ||
+         (libraryPriority && (libraryModel.notice.startsWith(tr("Referencias retiradas")) ||
+                              libraryModel.notice.startsWith(tr("No hay ausencias")) ||
+                              libraryModel.notice.startsWith(tr("No se pudieron")) ||
+                              libraryModel.notice.startsWith(tr("No se pudo iniciar")))));
     const auto prioritizeNotice =
         libraryPriority && (libraryModel.notice == libraryModel.queueMessage ||
                             libraryModel.notice.startsWith(tr("No se pudo")) ||
                             libraryModel.notice.startsWith(tr("Biblioteca ocupada")));
     const auto status =
-        protectedContent                                          ? protectedFileText()
+        cleanupNotice                                             ? libraryModel.notice
+        : protectedContent                                        ? protectedFileText()
         : loadWarning.isNotEmpty()                                ? loadWarning
         : prioritizeNotice                                        ? libraryModel.notice
         : recommendation.isNotEmpty()                             ? recommendation
@@ -262,6 +278,7 @@ void TrackBrowser::updateFooter()
         : docked && !expanded() ? (busy ? tr("Buscando pistas…") : juce::String{})
                                 : tr("⌘ / Ctrl + F para buscar · Flechas para seleccionar");
     const auto queueFeedback =
+        cleanupNotice ||
         (libraryModel.queueMessage.isNotEmpty() && status == libraryModel.queueMessage) ||
         (libraryModel.suggestion.failed && status == recommendation) ||
         status.startsWith(tr("No se pudo guardar la fuente"));
@@ -322,6 +339,9 @@ void TrackBrowser::updateFooter()
     show(empty, open && (noRows || (!docked && busy)));
     const auto preparing = libraryModel.importing || analysisBusy();
     show(manage, direct && (playlist || temporary || preparing));
+    show(removeMissing, open && source.kind == Origin::issues);
+    removeMissing.setEnabled(libraryModel.ready && libraryModel.sources.missing > 0 && !preparing &&
+                             !missingReview && !missingRemoval);
     show(options, docked || (open && (track || (temporary && file != juce::File{}))));
     const auto canLocate = track && !protectedContent &&
                            track->status != library::Status::available &&
@@ -420,6 +440,7 @@ void TrackBrowser::resized()
     lay(footer, loadA, slim ? 86 : 91);
     lay(footer, locate, 105);
     lay(footer, append, 123);
+    lay(footer, removeMissing, 146);
     lay(footer, options, 100);
     lay(footer, favorite, 114);
     lay(footer, down, 57);

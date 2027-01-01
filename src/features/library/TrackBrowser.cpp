@@ -141,7 +141,11 @@ void TrackBrowser::rebuildSources()
             label += tr(" · ") + location.getParentDirectory().getFileName();
         insert({Origin::folder, 0, path}, label);
     }
-    const auto found = std::ranges::find(origins, sourceCursor ? *sourceCursor : source);
+    const auto active = std::ranges::find(origins, activeOrigin());
+    if (active != origins.end() &&
+        (source.kind == Origin::folder || source.kind == Origin::temporary))
+        rows[static_cast<std::size_t>(active - origins.begin())].activeFolder = true;
+    const auto found = sourceCursor ? std::ranges::find(origins, *sourceCursor) : active;
     sources.show(std::move(rows),
                  found == origins.end() ? -1 : static_cast<int>(found - origins.begin()));
 }
@@ -153,6 +157,7 @@ void TrackBrowser::searchPage(bool reset)
     table.setSort(query.sort, query.descending, query.playlist != 0 && !query.playlistSort);
     if (reset)
     {
+        requireNewSelection = false;
         ++selectionEpoch;
         query.offset = 0;
         pendingRow = -1;
@@ -202,7 +207,8 @@ void TrackBrowser::rebuildList(bool preserve)
         std::ranges::find(rows, std::exchange(restoreToneRow, 0), &BrowserRow::key);
     const auto restoredIndex =
         restored == rows.end() ? -1 : static_cast<int>(restored - rows.begin());
-    table.show(std::move(rows), preserve && !moving, !moving && !preserveOnly);
+    table.show(std::move(rows), preserve && !moving,
+               !moving && !preserveOnly && !requireNewSelection);
     if (restoredIndex >= 0)
         table.select(restoredIndex);
     if (moveRow >= 0)

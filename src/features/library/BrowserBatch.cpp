@@ -59,6 +59,8 @@ void TrackBrowser::openFolder(const juce::File &path)
     if (path == juce::File{})
         return;
     table.clearMarks();
+    folderReturns.clear();
+    returningFolder.reset();
     batch = {{path.getFullPathName().toStdString()}, {}};
     multiple = false;
     rootFolder = path;
@@ -82,6 +84,8 @@ void TrackBrowser::openItems(std::vector<juce::File> items)
     if (seen.size() == 1 && !picked.folders.empty())
         return openFolder(first);
     table.clearMarks();
+    folderReturns.clear();
+    returningFolder.reset();
     batch = std::move(picked);
     multiple = seen.size() > 1;
     rootFolder = multiple ? juce::File{} : first.getParentDirectory();
@@ -106,6 +110,23 @@ void TrackBrowser::searchPreview()
             std::next(batch.files.begin(), static_cast<std::ptrdiff_t>(countPaths)));
     }
     libraryModel.search(std::move(lookup));
+}
+
+void TrackBrowser::loadBatchRoot()
+{
+    scan->cancel();
+    for (const auto &name : batch.files)
+    {
+        const juce::File file{juce::String::fromUTF8(name.c_str())};
+        if (file.existsAsFile() && !library::FolderScan::excluded(file))
+            tracks.push_back(file);
+    }
+    for (const auto &name : batch.folders)
+    {
+        const juce::File directory{juce::String::fromUTF8(name.c_str())};
+        if (directory.isDirectory() && !library::FolderScan::excluded(directory))
+            folders.push_back(directory);
+    }
 }
 
 void TrackBrowser::beginPreview()
