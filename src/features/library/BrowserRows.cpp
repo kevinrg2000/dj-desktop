@@ -199,31 +199,11 @@ void TrackBrowser::updatePage(const app::ViewState &view)
         return searchPage(false);
     if (libraryModel.searching || (source.kind == Origin::history && !query.history))
         return;
-    query.offset = libraryModel.page.offset;
     applyQueueReceipt();
-    if (!wasSearching && !libraryModel.suggestion.ticket && followSelection())
-        return;
-    const auto lastOffset = std::max(0, libraryModel.page.total - 1) / 100 * 100;
-    if (query.offset > lastOffset)
-    {
-        query.offset = lastOffset;
-        return searchPage(false);
-    }
+    // A background refresh can drop a track. Never arm its replacement for Load.
+    if (!wasSearching && !libraryModel.suggestion.ticket && table.selectionKey() > 0)
+        requireNewSelection = true;
     rebuildList();
-}
-
-auto TrackBrowser::followSelection() -> bool
-{
-    // A background result can move a song onto another page. Ask the worker
-    // for its new page once, never implicitly load the replacement at that row.
-    const auto key = table.selectionKey();
-    if (key <= 0 || ordering || movingItem || pendingRow >= 0 || libraryModel.page.total <= 100 ||
-        std::ranges::any_of(libraryModel.page.rows,
-                            [key](const auto &t) { return (t.item ? t.item : t.id) == key; }))
-        return false;
-    ordering = true;
-    searchPage(false);
-    return true;
 }
 
 void TrackBrowser::sortRows(library::Sort order, bool descending)
@@ -244,32 +224,18 @@ void TrackBrowser::sortRows(library::Sort order, bool descending)
     ordering = table.selectionKey() > 0;
     searchPage();
 }
-void TrackBrowser::page(int delta)
-{
-    if (source.kind == Origin::temporary || libraryModel.searching)
-        return;
-    const auto nextOffset = query.offset + delta * 100;
-    if (nextOffset >= 0 && nextOffset < libraryModel.page.total)
-    {
-        pendingRow = 0;
-        query.offset = nextOffset;
-        searchPage(false);
-    }
-}
 
 void TrackBrowser::movePlaylist(int delta)
 {
     const auto *track = selectedTrack();
-    const auto target = query.offset + table.selected() + delta;
+    const auto target = table.selected() + delta;
     if (libraryModel.queueEditing() || !track || !track->item ||
         (query.playlistSort || query.descending) || !query.text.empty() || !query.genre.empty() ||
         query.available || query.tone || target < 0 || target >= libraryModel.page.total)
         return;
     movingItem = track->item;
-    moveOrigin = query.offset;
     pendingRow = -1;
     libraryModel.move(movingItem, delta);
-    query.offset = target / 100 * 100;
     searchPage(false);
 }
 
@@ -279,19 +245,8 @@ auto TrackBrowser::resolveMove() -> int
         return -1;
     const auto &rows = libraryModel.page.rows;
     const auto found = std::ranges::find(rows, movingItem, &library::Track::item);
-    if (found != rows.end())
-    {
-        movingItem = 0;
-        return static_cast<int>(found - rows.begin());
-    }
-    if (query.offset != moveOrigin)
-    {
-        query.offset = moveOrigin;
-        searchPage(false);
-    }
-    else
-        movingItem = 0;
-    return -1;
+    movingItem = 0;
+    return found == rows.end() ? -1 : static_cast<int>(found - rows.begin());
 }
 
 } // namespace dj::ui

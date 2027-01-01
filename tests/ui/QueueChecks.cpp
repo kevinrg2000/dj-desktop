@@ -8,6 +8,8 @@ namespace
 using namespace dj;
 using fixture::check;
 
+constexpr int kLargeQueue = 986;
+
 struct QueueFiles
 {
     juce::File folder = juce::File::getCurrentWorkingDirectory().getNonexistentChildFile(
@@ -79,11 +81,12 @@ struct Screen
         wait(
             [&]
             {
-                return model.page.total == size &&
-                       (size == 0 ||
-                        (!model.page.rows.empty() && model.page.rows.front().item != 0));
+                return model.page.total == size && model.page.offset == 0 &&
+                       model.page.rows.size() == static_cast<std::size_t>(size) &&
+                       table.getTableListBoxModel()->getNumRows() == size &&
+                       (size == 0 || model.page.rows.front().item != 0);
             },
-            "queue page loaded");
+            "complete queue loaded");
         idleDecks();
     }
     auto button(const char *id) -> juce::Button & { return control<juce::Button>(browser, id); }
@@ -174,7 +177,30 @@ void checkMissingSource(Screen &screen, const juce::File &track)
     screen.idleDecks();
 }
 
-void checkQueueEdits(Screen &screen, const juce::File &shots)
+void checkRemovalPendingLoad(Screen &screen, const juce::File &fixtureFile)
+{
+    const auto &track = screen.model.page.rows.at(1);
+    check(screen.model.queueEditing() && !screen.model.searching &&
+              screen.table.getSelectedRow() == 1 && track.status == library::Status::available &&
+              track.path == fixtureFile.getFullPathName().toStdString() &&
+              fixtureFile.existsAsFile(),
+          "pending removal still displays the valid fixture");
+    check(screen.session.canLoadFromBrowser(audio::Deck::a) &&
+              screen.session.canLoadFromBrowser(audio::Deck::b),
+          "both decks can receive loads before the pending selection is checked");
+    auto &loadB = screen.button("library-load-b");
+    screen.browser.loadFromController(audio::Deck::a);
+    loadB.onClick();
+    const auto state = screen.session.poll();
+    screen.idleDecks();
+    check(!state.tracks[0].loading && !state.tracks[1].loading &&
+              !state.engine.decks[0].commandPending && !state.engine.decks[1].commandPending,
+          "controller and button leave both decks idle during queue removal");
+    check(!screen.button("library-load-a").isEnabled() && !loadB.isEnabled(),
+          "the queue disables both Load buttons during removal");
+}
+
+void checkQueueEdits(Screen &screen, const juce::File &shots, const juce::File &fixtureFile)
 {
     const auto last = screen.model.page.rows.back().item;
     const auto first = screen.model.page.rows.front().item;
@@ -193,6 +219,7 @@ void checkQueueEdits(Screen &screen, const juce::File &shots)
     check(popup != nullptr, "remove menu visible");
     fixture::capture(*popup, shots, "menu-remove");
     fixture::useTrackMenu(true, false, 3);
+    checkRemovalPendingLoad(screen, fixtureFile);
     screen.wait([&]
                 { return screen.model.page.total == 2 && screen.model.sources.upNext.count == 2; },
                 "remove one occurrence");
@@ -203,32 +230,94 @@ void checkQueueEdits(Screen &screen, const juce::File &shots)
 }
 #endif
 
-void crossPage(Screen &screen)
+void checkQueueScroll(Screen &screen, const juce::File &shots)
 {
-    screen.openQueue(101);
+    auto &table = screen.table;
+    auto &bar = table.getVerticalScrollBar();
+    for (const auto *id : {"library-previous-page", "library-next-page"})
+    {
+        const auto *button = screen.browser.findChildWithID(id);
+        check(!button || !button->isVisible(), "continuous queue has no page controls");
+    }
+    check(bar.isVisible(), "queue has a vertical scrollbar");
+    table.selectRow(99);
+    check(table.keyPressed(juce::KeyPress{juce::KeyPress::downKey}) &&
+              table.getSelectedRow() == 100 && !screen.model.searching,
+          "Down crosses from row 100 to 101 without a query");
+    screen.browser.browse(-1);
+    check(table.getSelectedRow() == 99 && !screen.model.searching,
+          "controller Browse crosses back in the same table");
+
+    bar.setCurrentRangeStart(98 * table.getRowHeight(), juce::sendNotificationSync);
+    const auto now = juce::Time::getCurrentTime();
+    const juce::MouseEvent event{juce::Desktop::getInstance().getMainMouseSource(),
+                                 {},
+                                 {},
+                                 0.F,
+                                 0.F,
+                                 0.F,
+                                 0.F,
+                                 0.F,
+                                 &table,
+                                 &table,
+                                 now,
+                                 {},
+                                 now,
+                                 0,
+                                 false};
+    static_cast<juce::Component &>(table).mouseWheelMove(event, {0.F, -.3F, false, false, false});
+    check(bar.getCurrentRangeStart() >= 100 * table.getRowHeight() && table.getSelectedRow() == 99,
+          "wheel scrolls past row 100 without changing selection");
+    bar.scrollToBottom(juce::sendNotificationSync);
+    check(table.getComponentForRowNumber(kLargeQueue - 1) != nullptr &&
+              table.getSelectedRow() == 99,
+          "scrollbar exposes the final row without changing selection");
+    fixture::capture(screen.browser, shots,
+                     screen.browser.expanded() ? "queue-expanded-986" : "queue-dock-986");
+
+    check(table.keyPressed(juce::KeyPress{juce::KeyPress::endKey}) &&
+              table.getSelectedRow() == kLargeQueue - 1 &&
+              table.keyPressed(juce::KeyPress{juce::KeyPress::homeKey}) &&
+              table.getSelectedRow() == 0,
+          "End and Home select the final and first queue occurrences");
+    screen.browser.browse(kLargeQueue + 1);
+    check(table.getSelectedRow() == kLargeQueue - 1 && screen.sources.getSelectedRow() == 2 &&
+              !screen.model.searching,
+          "controller Browse clamps at the final occurrence in the same origin");
+    screen.idleDecks();
+}
+
+void checkQueueMove(Screen &screen)
+{
     screen.table.selectRow(99);
-    const auto occurrence = screen.model.page.rows.back().item;
+    const auto occurrence = screen.model.page.rows[99].item;
+    const auto neighbor = screen.model.page.rows[100].item;
+    check(occurrence != neighbor && screen.model.page.rows[99].id == screen.model.page.rows[100].id,
+          "adjacent occurrences of the same track have distinct identities");
     auto &down = screen.button("library-item-down");
-    check(down.isEnabled(), "queue can move to next page");
+    check(down.isEnabled(), "queue can move to row 101");
     down.onClick();
     screen.browser.load(audio::Deck::a);
     screen.wait(
         [&]
         {
-            return screen.model.page.offset == 100 && screen.model.page.rows.size() == 1 &&
-                   screen.model.page.rows.front().item == occurrence;
+            return screen.model.page.offset == 0 && screen.model.page.rows.size() == kLargeQueue &&
+                   screen.model.page.rows[99].item == neighbor &&
+                   screen.model.page.rows[100].item == occurrence;
         },
         "move to 101st slot");
+    check(screen.table.getSelectedRow() == 100, "focus follows the moved occurrence");
     screen.idleDecks();
     screen.button("library-item-up").onClick();
     screen.wait(
         [&]
         {
-            return screen.model.page.offset == 0 && screen.model.page.rows.size() == 100 &&
-                   screen.model.page.rows.back().item == occurrence;
+            return screen.model.page.offset == 0 && screen.model.page.rows.size() == kLargeQueue &&
+                   screen.model.page.rows[99].item == occurrence &&
+                   screen.model.page.rows[100].item == neighbor;
         },
         "move back to 100th slot");
-    check(screen.table.getSelectedRow() == 99, "focus follows queue item on page change");
+    check(screen.table.getSelectedRow() == 99, "focus follows the same occurrence back");
     screen.idleDecks();
 }
 } // namespace
@@ -251,7 +340,7 @@ void checkQueue()
         Screen screen(files.database);
         checkMissingSource(screen, first.file);
         enqueueThree(screen, shots);
-        checkQueueEdits(screen, shots);
+        checkQueueEdits(screen, shots, first.file);
     }
     {
         Screen screen(files.database);
@@ -279,11 +368,17 @@ void checkQueue()
         check(sources.total == 2 && sources.lists.size() == 1 && sources.lists.front().count == 1,
               "homonymous playlist and library survive");
         const auto saved = catalog.find(first.file.getFullPathName().toStdString()).value();
-        const auto count = static_cast<std::size_t>(101 - sources.upNext.count);
+        const auto count = static_cast<std::size_t>(kLargeQueue - sources.upNext.count);
         catalog.enqueue(std::vector<dj::library::TrackRef>(count, {saved.id, saved.revision}));
     }
     Screen screen(files.database);
-    crossPage(screen);
+    screen.openQueue(kLargeQueue);
+    screen.browser.setDocked(true);
+    checkQueueScroll(screen, shots);
+    checkQueueMove(screen);
+    screen.browser.restoreDock();
+    screen.browser.setSize(1280, 241);
+    checkQueueScroll(screen, shots);
     std::cout
-        << "PASS: queue menus, duplicate identity, cross-page focus and paused explicit load\n";
+        << "PASS: continuous queue, duplicate identity, reordering and paused explicit load\n";
 }

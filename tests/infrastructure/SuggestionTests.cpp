@@ -284,6 +284,28 @@ TEST_CASE("Suggestion searches every page and retains the first eligible playlis
     CHECK(!sameTrack(alternatives->at(0).track, alternatives->at(1).track));
     CHECK(!sameTrack(alternatives->at(0).track, alternatives->at(2).track));
     CHECK(!sameTrack(alternatives->at(1).track, alternatives->at(2).track));
+
+    int paginatedChecks{};
+    REQUIRE(catalog.suggestions(query, fromDecks,
+                                [&]
+                                {
+                                    ++paginatedChecks;
+                                    return false;
+                                }));
+    query.continuous = true;
+    int continuousRequestChecks{};
+    const auto continuous = catalog.suggestions(query, fromDecks,
+                                                [&]
+                                                {
+                                                    ++continuousRequestChecks;
+                                                    return false;
+                                                });
+    CHECK(continuousRequestChecks == paginatedChecks);
+    REQUIRE(continuous);
+    REQUIRE(continuous->size() == alternatives->size());
+    for (std::size_t index = 0; index < continuous->size(); ++index)
+        CHECK(continuous->at(index).track.item == alternatives->at(index).track.item);
+
     query.descending = true;
     const auto reversed = catalog.suggest(query, fromDecks);
     REQUIRE(reversed);

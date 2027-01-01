@@ -161,14 +161,25 @@ void checkPlacement(Rig &rig)
 void checkCatalogue(Rig &rig)
 {
     rig.source("Prueba de quintas");
-    rig.wait([&] { return rig.model.page.total == 104; }, "load duplicated playlist");
+    rig.wait(
+        [&]
+        {
+            return rig.model.page.total == 104 && rig.model.page.offset == 0 &&
+                   rig.table.getTableListBoxModel()->getNumRows() == 104;
+        },
+        "load every occurrence of the playlist");
     find<juce::Button>(rig.browser, "library-fifths-toggle").onClick();
     rig.wait([&] { return rig.model.page.tones.keys[0] == 102; },
              "count every playlist occurrence");
     checkPlacement(rig);
-    rig.browser.browse(101);
-    rig.wait([&] { return rig.model.page.offset == 100; }, "go to second playlist page");
-    const auto occurrence = rig.model.page.rows.at(1).item;
+    rig.table.selectRow(99);
+    rig.browser.browse(2);
+    check(rig.table.getSelectedRow() == 101 && !rig.model.searching,
+          "browse to a repeated track beyond row 100");
+    const auto occurrence = rig.model.page.rows.at(101).item;
+    check(occurrence != rig.model.page.rows[100].item &&
+              rig.model.page.rows[101].id == rig.model.page.rows[100].id,
+          "distinguish adjacent occurrences of the same title");
     juce::Component &minor = rig.key(21);
     check(minor.keyPressed(juce::KeyPress{juce::KeyPress::returnKey}),
           "activate a fifths sector with Return");
@@ -180,11 +191,19 @@ void checkCatalogue(Rig &rig)
     check(!find<juce::Button>(rig.browser, "library-item-up").isVisible(),
           "filtered list omits reorder action");
     rig.browser.keyPressed(juce::KeyPress{juce::KeyPress::escapeKey});
-    rig.wait([&] { return rig.model.page.offset == 100 && rig.model.page.total == 104; },
-             "clearing tone restores original page");
-    check(rig.model.page.rows.at(static_cast<std::size_t>(rig.table.getSelectedRow())).item ==
-              occurrence,
-          "clearing tone restores the exact original occurrence");
+    rig.wait([&] { return rig.model.page.offset == 0 && rig.model.page.total == 104; },
+             "clearing tone restores the whole playlist");
+    check(rig.table.getSelectedRow() == 101 && rig.model.page.rows.at(101).item == occurrence,
+          "clearing tone restores the exact repeated occurrence");
+
+    auto &header = rig.table.getHeader();
+    header.setSortColumnId(ui::BrowserTable::title, false);
+    // Deliver the asynchronous header event in the headless fixture.
+    rig.table.getTableListBoxModel()->sortOrderChanged(header.getSortColumnId(),
+                                                       header.isSortedForwards());
+    rig.wait([&] { return rig.table.getSelectedRow() == 103; },
+             "sort moves the selected occurrence without losing its identity");
+    check(rig.model.page.rows.at(103).item == occurrence, "sort retains the exact duplicate");
 
     rig.search.setText("Alfa", false);
     rig.search.onTextChange();
@@ -201,7 +220,8 @@ void checkCatalogue(Rig &rig)
     rig.wait([&] { return rig.model.page.total == 0; }, "zero-count wedge filters to no results");
     find<juce::Button>(rig.wheel, "library-fifths-all").onClick();
     rig.wait([&] { return rig.model.page.total == 102; }, "all tones preserve search text");
-    check(rig.search.getText() == "Alfa", "clearing tone leaves search intact");
+    check(rig.search.getText() == "Alfa" && rig.table.getTableListBoxModel()->getNumRows() == 102,
+          "clearing tone leaves the search and all of its rows intact");
     for (const int width : {1100, 1120, 1199, 1280, 960})
     {
         rig.browser.setSize(width, 570);
@@ -217,6 +237,10 @@ void checkCatalogue(Rig &rig)
     rig.search.setText("Alfa", false);
     rig.search.onTextChange();
     rig.wait([&] { return rig.model.page.total == 2; }, "filter history by text");
+    const auto &sessionSelector = find<juce::Button>(rig.browser, "library-history-session");
+    check(sessionSelector.isVisible() && sessionSelector.getButtonText().startsWith("2 ") &&
+              sessionSelector.getTitle().startsWith("2 "),
+          "history selector exposes the filtered count instead of all three entries");
     const auto &history = find<juce::Button>(rig.browser, "library-history-toggle");
     check(history.isVisible() && history.getWidth() >= 157,
           "session history control fits with fifths at minimum width");
@@ -227,6 +251,7 @@ void checkCatalogue(Rig &rig)
           "count repeated history appearances and unknown key separately");
     find<juce::Button>(rig.wheel, "library-fifths-unknown").onClick();
     rig.wait([&] { return rig.model.page.total == 1; }, "filter history by unknown key");
+    check(sessionSelector.getButtonText().startsWith("1 "), "history count follows tone filters");
     rig.source("Todas");
     rig.wait([&] { return rig.model.page.total == 1 && rig.model.page.tones.keys[21] == 1; },
              "carry the selected tone to a new origin");

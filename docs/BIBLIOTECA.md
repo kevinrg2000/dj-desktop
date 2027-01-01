@@ -6,7 +6,7 @@ El pie de Orígenes muestra la búsqueda, el avance y los errores. La tabla mues
 
 ## Recuperar la biblioteca tras reiniciar el Mac
 
-Cierra la versión anterior cuando hayas terminado tu sesión y abre la entrega BibliotecaLimpia. Al arrancar, DJ Desktop comprueba las referencias antiguas con la ruta y los metadatos del sistema de archivos. Si solo cambió el número de montaje, migra la referencia a un identificador estable del volumen cuando está disponible. Conserva los análisis vigentes, las listas, la rejilla y las marcas guardadas. No modifica los archivos de audio. Evita alternar con versiones anteriores que desconocen este identificador.
+Cierra la versión anterior cuando hayas terminado tu sesión y abre la entrega BibliotecaContinua. Al arrancar, DJ Desktop comprueba las referencias antiguas con la ruta y los metadatos del sistema de archivos. Si solo cambió el número de montaje, migra la referencia a un identificador estable del volumen cuando está disponible. Conserva los análisis vigentes, las listas, la rejilla y las marcas guardadas. No modifica los archivos de audio. Evita alternar con versiones anteriores que desconocen este identificador.
 
 Para pistas temporales o retiradas del catálogo, la app recupera las marcas antiguas si el identificador del montaje sigue coincidiendo al cargar el archivo. Si el volumen cambió de número y no hay ruta registrada, conserva las marcas por separado sin asignarlas a otra pista.
 
@@ -21,6 +21,12 @@ El número que aparece en la confirmación abarca **toda la biblioteca**, inclus
 ## Volver a la carpeta anterior
 
 La barra lateral marca la carpeta abierta incluso mientras recorres otros orígenes con Browse. Si su ruta está guardada se marca esa carpeta. En otro caso se marca la ubicación temporal. Con **Subir** recuperas la búsqueda, el orden y la posición de la carpeta que acabas de dejar dentro de su carpeta superior o del lote. Si la carpeta desapareció, elige otra fila antes de cargar. La navegación termina en la raíz que abriste.
+
+## Vaciar para importar desde cero
+
+Si solo quieres ver cuántas pistas tienes, selecciona **Todas**, limpia la búsqueda y quita los filtros. El total incluye las referencias ausentes y las pistas incompatibles. La vista de pistas disponibles permite consultar las reproducibles.
+
+Para empezar de cero elige **Filtros → Vaciar biblioteca…** y confirma. Esto retira las referencias, sus análisis y rejillas, las listas y reglas, la cola, los historiales y la última sesión guardada. Los originales y los decks cargados se conservan. Las marcas guardadas por separado pueden reaparecer al importar la misma pista. Después arrastra tus carpetas y guárdalas en Biblioteca. Reanalizar toda la biblioteca sigue disponible en **Acciones…** si prefieres recalcular las pistas sin vaciar el catálogo.
 
 ## Datos del archivo y análisis de DJ Desktop
 
@@ -110,7 +116,7 @@ La vista de una playlist parte de su orden manual. Pulsa **#** para volver a ese
 ## Buscar y preparar
 
 - En el panel inferior elige la biblioteca o una lista manual. Usa **Cmd+F** en Mac para enfocar Buscar. Filtra por título, artista, álbum, género o nombre de archivo.
-- **Filtros** permite acotar los resultados. Usa **Anterior** y **Siguiente** para recorrer páginas de hasta 100 filas. Browse desplaza la selección y Load envía la pista al deck elegido. El botón de ampliación muestra más filas y Escape restaura la cabina. También puedes arrastrar una fila al deck en pausa. También puedes pulsar **Cargar A** o **Cargar B**.
+- **Filtros** permite acotar los resultados. El encabezado muestra el total filtrado. Usa el trackpad o la barra vertical para recorrer toda la lista sin cambiar la selección. Las flechas y Browse pasan de la pista 100 a la 101 en la misma tabla. Load envía la pista seleccionada al deck elegido. El botón de ampliación muestra más filas y Escape restaura la cabina. También puedes arrastrar una fila al deck en pausa. También puedes pulsar **Cargar A** o **Cargar B**.
 - Usa **Favorita** para marcar pistas. Pulsa **Nueva lista…**, escribe el nombre y guárdala. Elige una pista de la biblioteca y usa **Añadir a lista…** para seleccionar el destino. Abre la lista y usa **Editar lista…** para renombrarla o eliminarla. Una pista puede aparecer varias veces. **Subir** y **Bajar** cambian el orden de la aparición seleccionada.
 - **Acciones…** permite quitar una aparición o retirar la referencia de la biblioteca. Revisa la confirmación. Los archivos originales permanecen intactos.
 
@@ -122,15 +128,15 @@ Si la velocidad cambia, el analizador puede guardar una secuencia de posiciones 
 
 ### Sugerir la siguiente pista
 
-Repite **Acciones → Sugerir siguiente con A** o **con B** para recorrer las tres mejores candidatas de ese deck. Si hay menos, solo verás las disponibles. El prefijo de la fila indica la posición y el total. Si una canción se repite en la cola, cuenta una sola vez. La selección puede saltar de página sin cambiar el orden. Al pasar de la última se vuelve a la primera.
+Repite **Acciones → Sugerir siguiente con A** o **con B** para recorrer las tres mejores candidatas de ese deck. Si hay menos, solo verás las disponibles. El prefijo de la fila indica la posición y el total. Si una canción se repite en la cola, cuenta una sola vez. La tabla se desplaza hasta la sugerencia sin cambiar el orden. Al pasar de la última se vuelve a la primera.
 
-La **energía estimada** mide la frecuencia y el contraste de los ataques en la parte activa de la pista, antes de aplicar ganancia o EQ. Una diferencia de hasta 0,08 en la escala de 0 a 1 se describe como similar. Se favorece la energía más cercana únicamente si coinciden el grupo de compatibilidad y la distancia de tempo. Si falta una medición en el grupo empatado o en el deck, se respeta el orden original de ese grupo, incluso entre páginas.
+La **energía estimada** mide la frecuencia y el contraste de los ataques en la parte activa de la pista, antes de aplicar ganancia o EQ. Una diferencia de hasta 0,08 en la escala de 0 a 1 se describe como similar. Se favorece la energía más cercana únicamente si coinciden el grupo de compatibilidad y la distancia de tempo. Si falta una medición en el grupo empatado o en el deck, se respeta el orden original de ese grupo en toda la lista.
 
 Los análisis guardados antes de esta versión se conservan. Puedes usar **Reanalizar esta pista** con clic derecho para completar la energía de una candidata antigua. Con silencio o pocos ataques puede seguir apareciendo **Energía sin medir**. La pista del deck se mide al cargarla. La etiqueta describe actividad rítmica, sin cambiar el volumen ni la velocidad.
 
 Elegir otra fila manualmente, cambiar la vista, cargar una pista o modificar el tempo o tono de referencia reinicia la selección. Avanzar en la reproducción no reinicia el recorrido. Si ya no se encuentra el archivo, la siguiente petición vuelve a comprobar las alternativas.
 
-La sugerencia se calcula al pedirla, con el tempo efectivo de A o B y todas las páginas de la vista filtrada. Incluye listas y carpetas guardadas. En una ubicación temporal, guarda primero las referencias. Excluye los archivos de ambos decks, las filas que el catálogo marca como no disponibles y las que no tienen BPM. Si hay una rejilla manual, su tempo tiene prioridad.
+La sugerencia se calcula al pedirla, con el tempo efectivo de A o B y todas las pistas de la vista filtrada. Incluye listas y carpetas guardadas. En una ubicación temporal, guarda primero las referencias. Excluye los archivos de ambos decks, las filas que el catálogo marca como no disponibles y las que no tienen BPM. Si hay una rejilla manual, su tempo tiene prioridad.
 
 Con Key se usa el tono de origen. Sin Key se estima el tono transpuesto si está a un cuarto de semitono o menos de una nota. Dentro del 4 % del tempo de referencia se prefieren el mismo tono, su relativo y una cuarta o quinta del mismo modo. Después se busca cercanía de tempo dentro del 4 %, hasta el 8 % y finalmente en el resto. En caso de empate se compara la energía y, a igualdad de condiciones, se conserva el orden de la tabla. Si falta una tonalidad fiable, el criterio es solo tempo. El pie indica los BPM de la candidata menos los de la referencia. Vuelve a pedir la sugerencia si has movido el tempo desde entonces.
 

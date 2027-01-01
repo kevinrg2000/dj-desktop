@@ -37,7 +37,7 @@ struct BrowserRow
     RowAnalysis analysisState{};
     bool protectedContent{};
     juce::String markPath{};
-    bool markFolder{}, measured{};
+    bool markFolder{}, measured{}, pendingFormat{};
 };
 
 class BrowserTable final : public juce::Component, private juce::TableListBoxModel
@@ -85,6 +85,7 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
     auto selectionKey() const -> library::Id;
     [[nodiscard]] auto marks() const -> const std::map<juce::String, bool> & { return markedPaths; }
     void clearMarks();
+    std::function<void(std::size_t, BrowserRow &)> onFormatRow;
     std::function<void(int)> onSelection;
     std::function<void()> onActivate, onPick;
     std::function<void(int)> onBrowse;
@@ -109,6 +110,7 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
         BrowserTable &owner;
     };
 
+    auto displayRow(int row) -> const BrowserRow &;
     auto getNumRows() -> int override;
     auto getNameForRow(int) -> juce::String;
     auto displayedTitle(const BrowserRow &) const -> juce::String;
@@ -127,6 +129,16 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
     void returnKeyPressed(int) override;
     auto getDragSourceDescription(const juce::SparseSet<int> &) -> juce::var override;
     auto mayDragToExternalWindows() const -> bool override { return false; }
+    struct HighlightPass
+    {
+        std::uint64_t job{};
+        library::Id current{}, revision{};
+        int processed{};
+        bool running{};
+        std::size_t count{};
+        bool operator==(const HighlightPass &) const = default;
+    };
+    std::optional<HighlightPass> highlights;
     NamedTable table;
     std::vector<BrowserRow> rows;
     std::map<juce::String, bool> markedPaths;

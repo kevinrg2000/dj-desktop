@@ -560,7 +560,7 @@ auto seedSuggestions(const std::filesystem::path &database, const juce::File &fo
         tracks.push_back(inspect(file.getFullPathName().toStdString(), true));
     }
     Catalog catalog(database);
-    expect(catalog.add(tracks) == 102, "seed two catalog pages for suggestions");
+    expect(catalog.add(tracks) == 102, "seed a suggestion beyond row 100 of the catalog");
     for (std::size_t i = 0; i < tracks.size(); ++i)
     {
         const auto saved = catalog.find(tracks[i].path);
@@ -608,16 +608,19 @@ void checkSuggestions()
         [&](const auto &view)
         {
             return view.engine.decks[0].loadGeneration == generation && model.canSuggest(Deck::a) &&
-                   table.getTableListBoxModel()->getNumRows() == 100 && model.page.offset == 0;
+                   table.getTableListBoxModel()->getNumRows() == 102 && model.page.offset == 0;
         },
-        "first catalog page and deck A reference ready");
+        "complete catalog and deck A reference ready");
     expect(!model.canSuggest(Deck::b) && model.suggest(Deck::a), "suggest from deck A only");
     wait([&](const auto &) { return model.suggestion.ticket != 0 && !model.suggesting; },
-         "select recommendation on its actual catalog page");
+         "select recommendation at its global position");
     auto *notice = dynamic_cast<juce::Label *>(browser.findChildWithID("library-notice"));
-    expect(model.page.offset == 100 && table.getSelectedRow() == 1 && notice &&
+    constexpr int kCandidateRow = 101;
+    expect(model.page.offset == 0 && table.getTableListBoxModel()->getNumRows() == 102 &&
+               table.getSelectedRow() == kCandidateRow && notice && model.suggestion.match &&
+               model.page.rows.at(kCandidateRow).id == model.suggestion.match->track.id &&
                table.getTableListBoxModel()
-                   ->getCellTooltip(1, ui::BrowserTable::title)
+                   ->getCellTooltip(kCandidateRow, ui::BrowserTable::title)
                    .contains("Con A") &&
                notice->getText().contains("+0,6 BPM"),
            "show the selected candidate in its original order and explain the BPM difference");
@@ -631,7 +634,7 @@ void checkSuggestions()
     fixture::capture(browser, screenshots, "sugerencia-960");
     table.selectRow(0);
     expect(!model.suggestion.ticket && !table.getTableListBoxModel()
-                                            ->getCellTooltip(1, ui::BrowserTable::title)
+                                            ->getCellTooltip(kCandidateRow, ui::BrowserTable::title)
                                             .contains("Con A"),
            "choosing another row clears the suggestion and its prefix");
 }

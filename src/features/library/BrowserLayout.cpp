@@ -62,8 +62,6 @@ void TrackBrowser::configureControls()
     configure(favorite, "library-favorite", tr("Cambiar favorita"));
     configure(up, "library-item-up", tr("Subir aparición en la lista"));
     configure(down, "library-item-down", tr("Bajar aparición en la lista"));
-    configure(previousPage, "library-previous-page", tr("Página anterior"));
-    configure(nextPage, "library-next-page", tr("Página siguiente"));
     configure(savedSession, "library-session", tr("Revisar, guardar o eliminar la última sesión"));
     const auto left = juce::Justification::centredLeft;
     style::describeLabel(selection, style::font(14.0F, true), style::kText, left);
@@ -121,8 +119,6 @@ void TrackBrowser::configureControls()
     up.onClick = [this] { movePlaylist(-1); };
     down.onClick = [this] { movePlaylist(1); };
     append.onClick = [this] { addToList(); };
-    previousPage.onClick = [this] { page(-1); };
-    nextPage.onClick = [this] { page(1); };
     savedSession.onClick = [this] { sessionMenu(); };
     loadA.onClick = [this] { loadSelected(audio::Deck::a, LoadInput::button); };
     loadB.onClick = [this] { loadSelected(audio::Deck::b, LoadInput::button); };
@@ -166,11 +162,11 @@ void TrackBrowser::configureControls()
             options.grabKeyboardFocus();
     };
 
-    const std::array<juce::Component *, 26> children{
-        &sources,  &heading, &count,        &search,   &clearSearch,   &filters,       &manage,
-        &table,    &empty,   &notice,       &folder,   &savedSession,  &options,       &locate,
-        &favorite, &up,      &down,         &append,   &historyToggle, &historySelect, &loadA,
-        &loadB,    &toggle,  &previousPage, &nextPage, &selection};
+    const std::array<juce::Component *, 24> children{
+        &sources,       &heading,       &count,    &search, &clearSearch, &filters,
+        &manage,        &table,         &empty,    &notice, &folder,      &savedSession,
+        &options,       &locate,        &favorite, &up,     &down,        &append,
+        &historyToggle, &historySelect, &loadA,    &loadB,  &toggle,      &selection};
     for (auto *child : children)
         addAndMakeVisible(*child);
     addChildComponent(reanalysisLabel);
@@ -307,14 +303,16 @@ void TrackBrowser::updateFooter()
         }
     };
     const bool playlist = source.kind == Origin::playlist;
-    const auto fullHistoryTitle = historyTitle(true) + " ▾";
+    const auto historyCount = docked && historyView ? countText + " · " : juce::String{};
+    const auto fullHistoryTitle = historyCount + historyTitle(true) + " ▾";
     const auto historyWidth =
         docked ? std::clamp(getWidth() * 17 / 100, 168, 310) - 34 : (getWidth() < 1130 ? 90 : 125);
     const auto fitsHistoryTitle = juce::GlyphArrangement::getStringWidthInt(
                                       style::font(13.F, true), fullHistoryTitle) <= historyWidth;
-    historySelect.setButtonText(fitsHistoryTitle ? fullHistoryTitle : historyTitle(false) + " ▾");
-    historySelect.setTooltip(historyTitle(true));
-    historySelect.setTitle(historyTitle(true));
+    historySelect.setButtonText(fitsHistoryTitle ? fullHistoryTitle
+                                                 : historyCount + historyTitle(false) + " ▾");
+    historySelect.setTooltip(historyCount + historyTitle(true));
+    historySelect.setTitle(historyCount + historyTitle(true));
     historySelect.setEnabled(libraryModel.ready && !libraryModel.sources.history.empty());
     const auto historyText = libraryModel.activeHistory()     ? tr("Detener historial")
                              : libraryModel.startingHistory() ? tr("Abriendo historial…")
@@ -351,17 +349,13 @@ void TrackBrowser::updateFooter()
     show(up, direct && query.playlist != 0 && track && !query.tone);
     show(down, direct && query.playlist != 0 && track && !query.tone);
     show(append, direct && !canLocate);
-    show(previousPage, open && !temporary && total > 100);
-    show(nextPage, previousPage.isVisible());
     if (!docked)
         show(savedSession, open && !historyView);
     const auto moveAllowed = !libraryModel.queueEditing() && !query.playlistSort &&
                              !query.descending && query.text.empty() && query.genre.empty() &&
                              !query.available && !query.tone;
-    up.setEnabled(moveAllowed && table.selected() + query.offset > 0);
-    down.setEnabled(moveAllowed && table.selected() + query.offset + 1 < total);
-    previousPage.setEnabled(!busy && query.offset > 0);
-    nextPage.setEnabled(!busy && query.offset + 100 < total);
+    up.setEnabled(moveAllowed && table.selected() > 0);
+    down.setEnabled(moveAllowed && table.selected() + 1 < total);
     const auto canLoad = !protectedContent && file != juce::File{};
     loadA.setEnabled(canLoad && (history[0].canReplace || history[0].canConfirm));
     loadB.setEnabled(canLoad && (history[1].canReplace || history[1].canConfirm));
@@ -461,19 +455,9 @@ void TrackBrowser::resized()
     lay(toolbar, historySelect, slim ? 112 : 148, false);
     lay(toolbar, historyToggle, 157);
     search.setBounds(toolbar.reduced(4, 3));
-    if (previousPage.isVisible())
-    {
-        auto pagination = area.removeFromBottom(31).reduced(gutter, 0);
-        lay(pagination, nextPage, 91);
-        lay(pagination, previousPage, 84);
-        count.setBounds(pagination);
-    }
-    else
-    {
-        auto countArea = notice.getBounds().removeFromRight(104);
-        count.setBounds(countArea);
-        notice.setBounds(notice.getBounds().withTrimmedRight(109));
-    }
+    auto countArea = notice.getBounds().removeFromRight(104);
+    count.setBounds(countArea);
+    notice.setBounds(notice.getBounds().withTrimmedRight(109));
     layoutWheel(area);
     table.setBounds(area);
     empty.setBounds(area.reduced(15, 10));

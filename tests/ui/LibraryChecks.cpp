@@ -7,6 +7,7 @@
 #include "ui/Cabin.h"
 
 #include <cmath>
+#include <limits>
 
 namespace
 {
@@ -14,6 +15,9 @@ using namespace dj;
 using namespace dj::fixture;
 using audio::Deck;
 using audio::State;
+
+constexpr int kBrowseTrackCount = 986;
+constexpr int kLongPlaylistCount = 101;
 
 struct Studio
 {
@@ -238,7 +242,7 @@ void longPlaylist(const std::filesystem::path &db)
     library::Catalog catalog(db);
     const auto rows = catalog.page({}).rows;
     const auto list = catalog.create("Set largo");
-    for (int i = 0; i < 101; ++i)
+    for (int i = 0; i < kLongPlaylistCount; ++i)
         catalog.append(list, rows.at(i == 99 ? 1U : 0U).id);
 }
 
@@ -375,6 +379,38 @@ void manualBrowserLoad(const std::filesystem::path &db, const juce::File &replac
           "manual load and independent restore never start playback");
 }
 
+void checkContinuousLayout(ui::Cabin &cabin, juce::TableListBox &results, juce::Button &expand,
+                           const juce::File &screens)
+{
+    for (const auto [width, height, rows] :
+         {std::array{960, 660, 4}, std::array{1280, 800, 5}, std::array{1920, 1080, 8}})
+    {
+        cabin.setSize(width, height);
+        check(results.getNumRowsOnScreen() == rows,
+              "docked table shows the approved number of full rows");
+        if (width == 960)
+            continue;
+        for (const auto view : {"dock", "expanded"})
+        {
+            auto &scrollbar = results.getVerticalScrollBar();
+            check(scrollbar.isVisible(), "continuous table has a visible scroll bar");
+            scrollbar.scrollToTop(juce::sendNotificationSync);
+            check(results.getVerticalPosition() == 0., "scroll to the start of the playlist");
+            scrollbar.scrollToBottom(juce::sendNotificationSync);
+            const auto *viewport = results.getViewport();
+            const auto end = viewport->getHeight() + viewport->getViewPositionY();
+            check(results.getVerticalPosition() > 0. &&
+                      end >= kLongPlaylistCount * results.getRowHeight() &&
+                      viewport->getViewPositionY() <= 99 * results.getRowHeight(),
+                  "playlist rows 100 and 101 both visible after scrolling");
+            check(results.getSelectedRow() == 0, "scrolling preserves the selected appearance");
+            capture(cabin, screens,
+                    "playlist-100-101-" + juce::String(view) + "-" + juce::String(width));
+            expand.onClick();
+        }
+    }
+}
+
 void nativeBrowser(const std::filesystem::path &db)
 {
     auto backend = std::make_unique<audio::test::TestBackend>();
@@ -387,14 +423,15 @@ void nativeBrowser(const std::filesystem::path &db)
     auto *search = find<juce::TextEditor>(cabin, "library-search");
     auto *expand = find<juce::Button>(cabin, "library-toggle");
     check(browser && results && search && expand, "native catalog controls");
-    const auto waitRows = [&](int count)
+    const auto waitRows = [&](int count, int selected = -1)
     {
         waitFor(
             &hw, session,
             [&](const auto &v)
             {
                 browser->show(v);
-                return results->getTableListBoxModel()->getNumRows() == count;
+                return results->getTableListBoxModel()->getNumRows() == count &&
+                       (selected < 0 || results->getSelectedRow() == selected);
             },
             "native search results");
     };
@@ -418,41 +455,48 @@ void nativeBrowser(const std::filesystem::path &db)
             listRow = i;
     check(listRow > 0, "find saved set by name");
     sources->selectRow(listRow);
-    waitRows(100);
-    for (const auto size :
-         {std::array{960, 660, 4}, std::array{1280, 800, 5}, std::array{1920, 1080, 8}})
-    {
-        const auto [width, height, rows] = size;
-        cabin.setSize(width, height);
-        check(results->getNumRowsOnScreen() == rows,
-              "docked table shows the approved number of full rows");
-    }
-    const auto row = results->getSelectedRow();
+    waitRows(kLongPlaylistCount);
+    check(!find<juce::Button>(cabin, "library-previous-page") &&
+              !find<juce::Button>(cabin, "library-next-page"),
+          "persistent library has no page controls");
+    checkContinuousLayout(cabin, *results, *expand, screens);
+    browser->browse(99);
+    check(results->getSelectedRow() == 99, "Browse jumps to playlist row 100");
+    check(results->keyPressed(juce::KeyPress{juce::KeyPress::downKey}) &&
+              results->getSelectedRow() == 100,
+          "Down crosses to playlist row 101");
+    check(results->keyPressed(juce::KeyPress{juce::KeyPress::upKey}) &&
+              results->getSelectedRow() == 99,
+          "Up crosses back to playlist row 100");
+    browser->browse(1);
+    check(results->getSelectedRow() == 100, "Browse crosses to playlist row 101");
     expand->onClick();
-    check(browser->expanded() && results->getSelectedRow() == row,
+    check(browser->expanded() && results->getSelectedRow() == 100,
           "explicit expansion preserves the selected appearance");
-    browser->browse(100);
-    browser->load(Deck::a);
-    check(session.loadGeneration(Deck::a) == 0, "no stale load while changing pages");
-    waitRows(1);
-    check(results->getSelectedRow() == 0, "browse selects first row on page 2");
-    capture(cabin, screens, "playlist-last-page");
     browser->browse(-1);
     browser->browse(-1);
-    waitRows(100);
-    check(results->getSelectedRow() == 98, "browse keeps both reverse steps across page");
+    check(results->getSelectedRow() == 98 && session.loadGeneration(Deck::a) == 0 &&
+              session.loadGeneration(Deck::b) == 0,
+          "reverse Browse and scrolling never load a deck");
     browser->browse(1);
     auto *down = find<juce::Button>(cabin, "library-item-down");
     auto *up = find<juce::Button>(cabin, "library-item-up");
     check(down && down->isEnabled() && up, "playlist reorder controls available");
+    const auto titleAt = [&](int row)
+    { return results->getTableListBoxModel()->getCellTooltip(row, ui::BrowserTable::title); };
+    const auto movedTitle = titleAt(99);
+    const auto neighborTitle = titleAt(100);
+    check(movedTitle != neighborTitle, "identify the two appearances around the former boundary");
     down->onClick();
     browser->load(Deck::a);
     check(session.loadGeneration(Deck::a) == 0, "reject old selection during playlist edit");
-    waitRows(1);
-    check(results->getSelectedRow() == 0 && up->isEnabled(), "selected appearance crossed page");
+    waitRows(kLongPlaylistCount, 100);
+    check(up->isEnabled() && titleAt(100) == movedTitle && titleAt(99) == neighborTitle,
+          "moved appearance stays selected past row 100");
     up->onClick();
-    waitRows(100);
-    check(results->getSelectedRow() == 99, "selected appearance back across page");
+    waitRows(kLongPlaylistCount, 99);
+    check(titleAt(99) == movedTitle && titleAt(100) == neighborTitle,
+          "same appearance stays selected when moved back to row 100");
     expand->onClick();
     check(!browser->expanded() && results->getSelectedRow() == 99,
           "return to the dock preserves selection");
@@ -501,7 +545,8 @@ void prepareBrowseRows(const std::filesystem::path &db, const juce::File &first,
 {
     library::Catalog catalog(db);
     std::vector<library::Track> tracks;
-    for (int i = 0; i < 305; ++i)
+    tracks.reserve(kBrowseTrackCount);
+    for (int i = 0; i < kBrowseTrackCount; ++i)
     {
         library::Track track{};
         const auto title = browseTitle(i);
@@ -518,7 +563,7 @@ void prepareBrowseRows(const std::filesystem::path &db, const juce::File &first,
         track.title = title.toStdString();
         tracks.push_back(std::move(track));
     }
-    check(catalog.add(tracks) == 305, "seed synthetic references across four pages");
+    check(catalog.add(tracks) == kBrowseTrackCount, "seed 986 synthetic references");
     const auto selected = catalog.find(tracks[23].path);
     check(selected.has_value(), "find synthetic favorite by path");
     catalog.favorite(selected->id, true);
@@ -541,7 +586,7 @@ void browseBursts(const std::filesystem::path &db)
     auto *search = find<juce::TextEditor>(browser, "library-search");
     auto *sources = find<juce::ListBox>(browser, "library-sources");
     check(results && search && sources, "find controls for Browse bursts");
-    const auto waitTitle = [&](const juce::String &title, int pageRow)
+    const auto waitTitle = [&](const juce::String &title, int rowIndex, int rowCount)
     {
         auto *tableModel = results->getTableListBoxModel();
         waitFor(
@@ -550,52 +595,61 @@ void browseBursts(const std::filesystem::path &db)
             {
                 browser.show(view);
                 const auto row = results->getSelectedRow();
-                return results->getParentComponent()->isVisible() && row == pageRow &&
+                return results->getParentComponent()->isVisible() && row == rowIndex &&
+                       tableModel->getNumRows() == rowCount &&
                        fixture::trackTitle(
                            tableModel->getCellTooltip(row, ui::BrowserTable::title)) == title;
             },
             ("browse selects " + title).toRawUTF8());
     };
-    const auto waitSelected = [&](int absolute, int pageRow)
-    { waitTitle(browseTitle(absolute), pageRow); };
+    const auto waitSelected = [&](int row) { waitTitle(browseTitle(row), row, kBrowseTrackCount); };
     const auto rejectPendingLoad = [&]
     {
         browser.load(Deck::a);
-        check(session.loadGeneration(Deck::a) == 0, "load blocked until the latest browse result");
+        check(session.loadGeneration(Deck::a) == 0, "load blocked until the latest query result");
     };
-    waitSelected(0, 0);
+    waitSelected(0);
     browser.browse(99);
     for (int i = 0; i < 3; ++i)
         browser.browse(1);
-    rejectPendingLoad();
-    waitSelected(102, 2);
+    waitSelected(102);
 
     for (const int step : {-3, -1, 3})
         browser.browse(step);
-    rejectPendingLoad();
-    waitSelected(101, 1);
+    waitSelected(101);
 
     for (const int step : {128, 76, -2})
         browser.browse(step);
-    rejectPendingLoad();
-    waitSelected(302, 2);
+    waitSelected(303);
+    browser.browse(std::numeric_limits<int>::max());
+    waitSelected(kBrowseTrackCount - 1);
+    browser.browse(std::numeric_limits<int>::min());
+    waitSelected(0);
+    check(results->keyPressed(juce::KeyPress{juce::KeyPress::endKey}), "End selects the last row");
+    waitSelected(kBrowseTrackCount - 1);
+    check(results->keyPressed(juce::KeyPress{juce::KeyPress::homeKey}),
+          "Home selects the first row");
+    waitSelected(0);
+    check(session.loadGeneration(Deck::a) == 0 && session.loadGeneration(Deck::b) == 0,
+          "navigation through all 986 rows leaves decks empty");
 
-    browser.browse(-210);
-    browser.browse(120);
+    browser.browse(204);
+    waitSelected(204);
     search->setText(browseTitle(7), false);
     search->onTextChange();
     browser.browse(90);
     rejectPendingLoad();
-    waitSelected(7, 0);
+    waitTitle(browseTitle(7), 0, 1);
 
     search->setText({}, false);
     search->onTextChange();
-    waitSelected(7, 7);
-    browser.browse(201);
+    waitSelected(7);
+    browser.browse(197);
+    waitSelected(204);
     sources->selectRow(1);
     browser.browse(-80);
     rejectPendingLoad();
-    waitSelected(23, 0);
+    waitTitle(browseTitle(23), 0, 1);
 
     const auto startDraft = [&](const juce::String &text, Deck deck)
     {
@@ -623,24 +677,24 @@ void browseBursts(const std::filesystem::path &db)
             "confirmed search selection loads silence");
     };
     sources->selectRow(0);
-    waitSelected(0, 0);
+    waitSelected(0);
     browser.browse(204);
-    waitSelected(204, 4);
+    waitSelected(204);
     startDraft(browseTitle(23), Deck::a);
-    waitSelected(23, 0);
+    waitTitle(browseTitle(23), 0, 1);
     verifyLoad(Deck::a, first.file);
 
     browser.openFolder(folder);
-    waitTitle(first.file.getFileName(), 0);
+    waitTitle(first.file.getFileName(), 0, 2);
     browser.browse(1);
-    waitTitle(second.file.getFileName(), 1);
+    waitTitle(second.file.getFileName(), 1, 2);
     startDraft(browseTitle(23), Deck::b);
-    waitTitle(first.file.getFileName(), 0);
+    waitTitle(first.file.getFileName(), 0, 1);
     verifyLoad(Deck::b, first.file);
     startDraft({}, Deck::b);
-    waitTitle(first.file.getFileName(), 0);
+    waitTitle(first.file.getFileName(), 0, 2);
     browser.browse(1);
-    waitTitle(second.file.getFileName(), 1);
+    waitTitle(second.file.getFileName(), 1, 2);
     verifyLoad(Deck::b, second.file);
 }
 

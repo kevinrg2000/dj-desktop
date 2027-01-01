@@ -118,7 +118,6 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
 
     void configureControls();
     void updatePage(const app::ViewState &);
-    auto followSelection() -> bool;
     void sortFolderRows(std::vector<BrowserRow> &);
     void sortRows(library::Sort, bool descending);
     auto makeRow(const juce::File &, const library::Track *, std::int64_t key) const -> BrowserRow;
@@ -156,7 +155,6 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     void rebuildSources();
     void rebuildList(bool preserve = true);
     void searchPage(bool reset = true);
-    void page(int delta);
     void movePlaylist(int delta);
     auto resolveMove() -> int;
     void updateFooter();
@@ -238,6 +236,7 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     [[nodiscard]] auto selectedFile() const -> juce::File;
     [[nodiscard]] auto selectedProtected() const -> bool;
     [[nodiscard]] auto loadSelectionIssue() const -> juce::String;
+    [[nodiscard]] auto selectionPending() const -> bool;
     [[nodiscard]] auto selectedTrack() const -> const library::Track *;
     [[nodiscard]] auto sourceTitle() const -> juce::String;
 
@@ -297,7 +296,7 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     std::uint64_t feedbackGeneration{};
     SearchBox search;
     CabinButton folder, toggle, loadA, loadB, clearSearch, filters, manage, options, locate, append,
-        favorite, up, down, previousPage, nextPage, savedSession;
+        favorite, up, down, savedSession;
     SafePointer<juce::DialogWindow> smartDialog;
     void reviewMissing();
     void updateMissing();
@@ -322,6 +321,5 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     bool showingTemporaryResult{};
     std::uint64_t displayedSuggestion{};
     library::Id movingItem{};
-    int moveOrigin{};
 };
 } // namespace dj::ui

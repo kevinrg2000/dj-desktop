@@ -10,6 +10,7 @@ namespace dj::library
 namespace
 {
 constexpr int kPageSize = 100;
+constexpr int kMaxInitialContinuousRows = 4096;
 constexpr auto kTone = "coalesce(a.key_index,-1)";
 
 auto orderBy(const Query &query) -> std::string
@@ -165,9 +166,10 @@ auto Catalog::page(const Query &query) -> Page
     if (query.folderPreview && query.folder.empty() && query.playlist == 0 &&
         query.smartList == 0 && query.history == 0)
         return previewPage(query);
+    const bool continuous = query.continuous && !query.folderPreview;
     auto matches = search::expression(db.get(), query.text);
     Page result;
-    result.offset = std::max(0, query.offset);
+    result.offset = continuous ? 0 : std::max(0, query.offset);
     if (matches && matches->empty())
         return result;
     sql::Transaction snapshot(db.get(), false);
@@ -203,15 +205,21 @@ auto Catalog::page(const Query &query) -> Page
     const bool preview = query.folderPreview && !query.folder.empty() && query.playlist == 0 &&
                          query.smartList == 0 && query.history == 0;
     const auto order = preview ? " ORDER BY t.path" : orderBy(query);
-    if (query.anchor > 0 && !preview)
+    if (query.anchor > 0 && !preview && !continuous)
         result.offset =
             result.total <= kPageSize ? 0 : anchorOffset(db.get(), query, from, order, matches);
     sql::Statement select(db.get(), std::string("SELECT ") + kTrackColumns + item +
                                         ",g.bpm100,g.first_frame" + occurrence + from + order +
-                                        " LIMIT ? OFFSET ?");
+                                        (continuous ? "" : " LIMIT ? OFFSET ?"));
     const auto parameter = bindFilter(select, query, matches);
-    select.bind(parameter, static_cast<Id>(preview ? 4096 : kPageSize));
-    select.bind(parameter + 1, static_cast<Id>(result.offset));
+    if (continuous)
+        result.rows.reserve(
+            static_cast<std::size_t>(std::clamp(result.total, 0, kMaxInitialContinuousRows)));
+    else
+    {
+        select.bind(parameter, static_cast<Id>(preview ? 4096 : kPageSize));
+        select.bind(parameter + 1, static_cast<Id>(result.offset));
+    }
     std::optional<sql::Statement> offline;
     while (select.step())
     {

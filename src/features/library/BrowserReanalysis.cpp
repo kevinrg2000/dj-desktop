@@ -3,6 +3,7 @@
 #include "app/Text.h"
 
 #include <algorithm>
+#include <unordered_set>
 #include <utility>
 
 namespace dj::ui
@@ -87,6 +88,25 @@ auto batchMessage(const library::ReanalysisProgress &job, int width)
 
 void BrowserTable::setReanalysis(const library::ReanalysisProgress *progress)
 {
+    std::optional<HighlightPass> pass;
+    if (progress)
+        pass = HighlightPass{progress->id,
+                             progress->current,
+                             progress->currentRevision,
+                             progress->processed,
+                             progress->state == library::ReanalysisState::running,
+                             progress->rows.size()};
+    if (pass == highlights)
+        return;
+    highlights = pass;
+    std::unordered_set<library::Id> verified;
+    if (progress)
+    {
+        verified.reserve(progress->rows.size());
+        for (const auto &result : progress->rows)
+            if (result.state == library::ReanalysisRowState::verified)
+                verified.insert(result.id);
+    }
     bool changed = false;
     for (auto &row : rows)
     {
@@ -96,12 +116,9 @@ void BrowserTable::setReanalysis(const library::ReanalysisProgress *progress)
             const auto active = progress->state == library::ReanalysisState::running &&
                                 progress->current == row.trackId &&
                                 progress->currentRevision == row.trackRevision;
-            const auto outcome =
-                std::ranges::find(progress->rows, row.trackId, &library::ReanalysisRow::id);
             if (active)
                 next = RowAnalysis::active;
-            else if (outcome != progress->rows.end() &&
-                     outcome->state == library::ReanalysisRowState::verified)
+            else if (verified.contains(row.trackId))
                 next = RowAnalysis::verified;
         }
         changed |= next != row.analysisState;

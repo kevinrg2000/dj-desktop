@@ -49,8 +49,7 @@ auto TrackBrowser::loadSelectionIssue() const -> juce::String
 {
     if (const auto issue = selectionIssue(); issue.isNotEmpty())
         return issue;
-    if ((source.kind == Origin::temporary ? scanning : libraryModel.searching) || pendingRow >= 0 ||
-        movingItem != 0 || query.text != search.getText().trim().toRawUTF8())
+    if (selectionPending())
         return tr("Espera los resultados y pulsa Load de nuevo.");
     if (selectedDirectory() != juce::File{})
         return tr("Pulsa Browse para abrir la carpeta y elige una pista.");

@@ -117,6 +117,7 @@ struct Query
     Id smartList{}, history{};
     std::optional<int> tone{}; // No filter, -1 for unknown, or Analysis::key.
     bool countTones{};         // Collect before filtering by tone or applying the page limit.
+    bool continuous{};         // All persisted matches in order, with no offset or anchor.
 };
 struct ToneCounts
 {

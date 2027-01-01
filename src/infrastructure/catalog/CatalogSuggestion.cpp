@@ -153,6 +153,7 @@ auto Catalog::rankSuggestions(const Query &query, const SuggestionReference &ref
     auto selection = query;
     selection.offset = 0;
     selection.anchor = 0;
+    selection.continuous = false;
     for (;;)
     {
         if (cancelled && cancelled())

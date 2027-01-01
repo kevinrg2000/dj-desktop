@@ -185,8 +185,7 @@ void TrackBrowser::chooseQueueAction(const TrackMenuTarget &target, bool enqueue
     {
         const auto ticket = libraryModel.dropFromQueue(target.item);
         if (ticket)
-            queueRemoval =
-                QueueRemoval{ticket, selectionEpoch, target.item, query.offset + target.row};
+            queueRemoval = QueueRemoval{ticket, selectionEpoch, target.item, target.row};
     }
     updateFooter();
 }
@@ -201,7 +200,7 @@ void TrackBrowser::applyQueueReceipt()
         libraryModel.page.total == 0)
         return;
     const auto target = std::min(removal.index, libraryModel.page.total - 1);
-    pendingRow = target % 100;
+    pendingRow = target;
 }
 
 auto BrowserTable::isMarked(const BrowserRow &row) const -> bool

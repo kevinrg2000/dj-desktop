@@ -67,12 +67,32 @@ TrackBrowser::TrackBrowser(app::Session &target, std::filesystem::path database,
       folder(tr("Carpeta…")), toggle(tr("Ver lista")), loadA(tr("Cargar A")), loadB(tr("Cargar B")),
       clearSearch(tr("Limpiar")), filters(tr("Filtros")), manage(tr("Editar lista…")),
       options(tr("Acciones…")), locate(tr("Localizar…")), append(tr("Añadir a lista…")),
-      favorite(tr("Favorita")), up(tr("Subir")), down(tr("Bajar")), previousPage(tr("Anterior")),
-      nextPage(tr("Siguiente")), savedSession(tr("Última sesión…"))
+      favorite(tr("Favorita")), up(tr("Subir")), down(tr("Bajar")),
+      savedSession(tr("Última sesión…"))
 {
     folderAnalysis.setAnalysisSource(session.preferFileAnalysis());
     setLookAndFeel(&look);
     setTitle(tr("Biblioteca de pistas"));
+    // Build text only when JUCE paints a row or asks for its accessible name.
+    table.onFormatRow = [this](std::size_t index, BrowserRow &item)
+    {
+        if (index >= libraryModel.page.rows.size() || source.kind == Origin::temporary)
+            return;
+        const auto &track = libraryModel.page.rows[index];
+        if (track.id != item.trackId || track.revision != item.trackRevision ||
+            (track.item ? track.item : track.id) != item.key)
+            return;
+        auto row = makeRow(juce::File{fromUtf8(track.path)}, &track, item.key);
+        row.status = statusText(track.status);
+        row.analysisState = item.analysisState;
+        if (source.kind == Origin::history)
+        {
+            row.decks = juce::String(static_cast<int>(index) + 1);
+            row.when = juce::Time(track.playedAt).formatted("%H:%M:%S");
+            row.playedDeck = track.playedDeck == 0 ? "A" : "B";
+        }
+        item = std::move(row);
+    };
     configureControls();
     rebuildSources();
     setExpanded(false);
@@ -159,7 +179,6 @@ void TrackBrowser::searchPage(bool reset)
     {
         requireNewSelection = false;
         ++selectionEpoch;
-        query.offset = 0;
         pendingRow = -1;
         movingItem = 0;
         query.text = search.getText().trim().toRawUTF8();
@@ -170,10 +189,7 @@ void TrackBrowser::searchPage(bool reset)
     {
         auto request = query;
         request.countTones = fifthsOpen;
-        if (restoreToneRow)
-            request.anchor = restoreToneRow;
-        else if (ordering)
-            request.anchor = table.selectionKey();
+        request.continuous = true;
         libraryModel.search(std::move(request));
     }
     updateFooter();
@@ -188,18 +204,15 @@ void TrackBrowser::rebuildList(bool preserve)
     std::vector<BrowserRow> rows;
     if (source.kind == Origin::temporary)
         return rebuildFolder(preserve);
+    rows.reserve(libraryModel.page.rows.size());
     for (const auto &track : libraryModel.page.rows)
     {
-        const juce::File file{fromUtf8(track.path)};
-        auto row = makeRow(file, &track, track.item ? track.item : track.id);
-        row.status = statusText(track.status);
-        if (source.kind == Origin::history)
-        {
-            row.decks = juce::String(libraryModel.page.offset + static_cast<int>(rows.size()) + 1);
-            row.when = juce::Time(track.playedAt).formatted("%H:%M:%S");
-            row.playedDeck = track.playedDeck == 0 ? "A" : "B";
-        }
-        rows.push_back(std::move(row));
+        auto &row = rows.emplace_back();
+        row.key = track.item ? track.item : track.id;
+        row.trackId = track.id;
+        row.trackRevision = track.revision;
+        row.protectedContent = track.status == library::Status::protectedContent;
+        row.pendingFormat = true;
     }
     const auto preserveOnly = std::exchange(ordering, false);
     const juce::ScopedValueSetter updating{updatingRows, true};
@@ -218,12 +231,21 @@ void TrackBrowser::rebuildList(bool preserve)
     updateFooter();
 }
 
+auto TrackBrowser::selectionPending() const -> bool
+{
+    if (query.text != search.getText().trim().toRawUTF8())
+        return true;
+    if (source.kind == Origin::temporary)
+        return scanning;
+    return libraryModel.searching || libraryModel.suggesting || movingItem != 0 ||
+           pendingRow >= 0 || (source.kind == Origin::upNext && queueRemoval.has_value());
+}
+
 auto TrackBrowser::selectedTrack() const -> const library::Track *
 {
     const auto row = table.selected();
     if (sourceCursor || source.kind == Origin::temporary ||
-        (source.kind == Origin::history && !query.history) || libraryModel.searching ||
-        pendingRow >= 0 || movingItem != 0 || query.text != search.getText().trim().toRawUTF8() ||
+        (source.kind == Origin::history && !query.history) || selectionPending() ||
         !juce::isPositiveAndBelow(row, static_cast<int>(libraryModel.page.rows.size())))
         return nullptr;
     return &libraryModel.page.rows[static_cast<std::size_t>(row)];

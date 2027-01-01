@@ -158,12 +158,6 @@ void TrackBrowser::resizedDocked()
     if (notice.isVisible() && wideNotice)
         notice.setBounds(area.removeFromBottom(22).reduced(edge, 0));
     auto sidebar = area.removeFromLeft(sidebarWidth);
-    if (previousPage.isVisible())
-    {
-        auto pagination = sidebar.removeFromBottom(26).reduced(3, 0);
-        dockButton(pagination, previousPage, pagination.getWidth() / 2);
-        dockButton(pagination, nextPage, pagination.getWidth());
-    }
     if (notice.isVisible() && !wideNotice)
         notice.setBounds(sidebar.removeFromBottom(22).reduced(8, 0));
     sources.setBounds(sidebar);

@@ -1282,6 +1282,80 @@ TEST_CASE("Catalog searches and pages 10000 synthetic references in stable order
     page = db.page(query);
     REQUIRE(page.total == 2500);
     REQUIRE(page.rows.empty());
+
+    query.continuous = true;
+    page = db.page(query);
+    CHECK(page.offset == 0);
+    CHECK(page.total == 2500);
+    REQUIRE(page.rows.size() == 2500);
+    CHECK(page.rows[99].id == 399);
+    CHECK(page.rows[100].id == 403);
+    CHECK(page.rows.back().id == 9999);
+
+    query.text.clear();
+    page = db.page(query);
+    CHECK(page.total == 10000);
+    REQUIRE(page.rows.size() == 10000);
+    CHECK(page.rows.front().id == 1);
+    CHECK(page.rows.back().id == 10000);
+
+    query.folderPreview = true;
+    query.folder = db.sources().folders.front();
+    const auto preview = db.page(query);
+    CHECK(preview.offset == query.offset);
+    CHECK(preview.total == 10000);
+    CHECK(preview.rows.size() == 4096);
+}
+
+TEST_CASE("Continuous catalog reads preserve ordering and filters across the 100 row boundary",
+          "[catalog][continuous]")
+{
+    LocalCatalog local;
+    Catalog db(local.path());
+    constexpr int kCount = 986;
+    Query query{.sort = Sort::title, .offset = 900, .anchor = 801, .continuous = true};
+    const auto empty = db.page(query);
+    CHECK(empty.offset == 0);
+    CHECK(empty.total == 0);
+    CHECK(empty.rows.empty());
+
+    std::vector<Track> inputs;
+    inputs.reserve(kCount);
+    for (int i = 1; i <= kCount; ++i)
+    {
+        auto track = local.track("Synthetic " + std::to_string(i) + ".wav");
+        track.genre = i % 2 == 0 ? "Even" : "Odd";
+        inputs.push_back(std::move(track));
+    }
+    REQUIRE(db.add({inputs.front()}) == 1);
+    const auto single = db.page(query);
+    CHECK(single.total == 1);
+    CHECK(ids(single) == std::vector<Id>{1});
+
+    REQUIRE(db.add(std::vector<Track>(inputs.begin() + 1, inputs.end())) == kCount - 1);
+    const auto all = db.page(query);
+    CHECK(all.offset == 0);
+    CHECK(all.total == kCount);
+    REQUIRE(all.rows.size() == kCount);
+    CHECK(all.rows.front().id == 1);
+    CHECK(all.rows[99].id == 100);
+    CHECK(all.rows[100].id == 101);
+    CHECK(all.rows.back().id == kCount);
+
+    query.descending = true;
+    query.genre = "Even";
+    query.text = "syn";
+    const auto filtered = db.page(query);
+    CHECK(filtered.total == kCount / 2);
+    REQUIRE(filtered.rows.size() == kCount / 2);
+    CHECK(filtered.rows.front().id == kCount);
+    CHECK(filtered.rows.back().id == 2);
+
+    query.text = "— ?!";
+    const auto noTerms = db.page(query);
+    CHECK(noTerms.offset == 0);
+    CHECK(noTerms.total == 0);
+    CHECK(noTerms.rows.empty());
 }
 
 TEST_CASE("Catalog applies exact genre, search and favorites before paging", "[catalog]")
@@ -1624,6 +1698,20 @@ TEST_CASE("A playlist anchor follows an exact occurrence when returning to manua
     REQUIRE_FALSE(reversed.rows.empty());
     CHECK(reversed.rows.front().item == query.anchor);
     CHECK(reversed.rows.front().id == track.id);
+
+    query.continuous = true;
+    query.descending = false;
+    const auto continuous = db.page(query);
+    CHECK(continuous.offset == 0);
+    CHECK(continuous.total == 102);
+    REQUIRE(continuous.rows.size() == 102);
+    CHECK(continuous.rows[100].item == lastPage.rows.front().item);
+    CHECK(continuous.rows.back().item == lastPage.rows.back().item);
+    db.move(continuous.rows.back().item, -1);
+    db.drop(continuous.rows[100].item);
+    const auto edited = db.page(query);
+    REQUIRE(edited.rows.size() == 101);
+    CHECK(edited.rows.back().item == query.anchor);
 }
 TEST_CASE("Catalog title order and BPM ties compare digit runs naturally", "[catalog][analysis]")
 {
@@ -2135,6 +2223,13 @@ TEST_CASE("Tone counts span the filtered source before pagination and preserve r
     query.countTones = false;
     query.tone = 0;
     CHECK(db.page(query).total == 102);
+    query.countTones = true;
+    query.continuous = true;
+    const auto continuous = db.page(query);
+    CHECK(continuous.total == 102);
+    CHECK(continuous.rows.size() == 102);
+    CHECK(continuous.tones.keys == first.tones.keys);
+    CHECK(continuous.tones.unknown == first.tones.unknown);
     query.tone = 24;
     CHECK_THROWS_AS(db.page(query), std::invalid_argument);
     query.tone = -2;
@@ -2182,7 +2277,8 @@ TEST_CASE("Tone filters respect repeated items, smart lists and temporary paths"
     CHECK(page.rows.front().id == track.id);
     CHECK(page.tones.unknown == 0);
     CHECK(page.tones.keys[23] == 1);
-    Query batch{.text = "One", .folderPreview = true, .tone = 23, .countTones = true};
+    Query batch{
+        .text = "One", .folderPreview = true, .tone = 23, .countTones = true, .continuous = true};
     batch.previewPaths.assign(257, a.path);
     batch.previewPaths[255] = b.path;
     batch.previewPaths.emplace_back("missing");

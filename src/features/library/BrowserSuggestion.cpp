@@ -37,8 +37,7 @@ auto rowKey(const library::Track &track) -> library::Id
 auto TrackBrowser::canSuggest(audio::Deck deck) const -> bool
 {
     return source.kind != Origin::temporary && !sourceCursor && libraryModel.ready &&
-           !libraryModel.searching && !libraryModel.suggesting && !movingItem && pendingRow < 0 &&
-           query.text == search.getText().trim().toRawUTF8() && libraryModel.canSuggest(deck);
+           !selectionPending() && libraryModel.canSuggest(deck);
 }
 
 void TrackBrowser::suggestNext(audio::Deck deck)

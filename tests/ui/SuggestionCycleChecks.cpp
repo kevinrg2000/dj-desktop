@@ -89,11 +89,39 @@ struct Cycle
             action);
     }
 
-    void next(const juce::File &file, std::size_t index, std::size_t count, int page)
+    auto request() -> std::uint64_t
     {
         const auto previous = model.suggestion.ticket;
         check(model.suggest(audio::Deck::a), "request next suggestion");
         check(!model.suggest(audio::Deck::a), "block a duplicate request in flight");
+        return previous;
+    }
+
+    void checkPendingLoad(const juce::File &fixtureFile)
+    {
+        const auto &track = model.page.rows.at(0);
+        check(model.suggesting && !model.searching && table.getSelectedRow() == 0 &&
+                  track.path == fixtureFile.getFullPathName().toStdString() &&
+                  track.status == library::Status::available && fixtureFile.existsAsFile(),
+              "pending suggestion still displays the valid previous fixture");
+        check(session.canLoadFromBrowser(audio::Deck::a) &&
+                  session.canLoadFromBrowser(audio::Deck::b),
+              "both decks can receive loads before the pending selection is checked");
+        const auto reference = session.loadGeneration(audio::Deck::a);
+        browser.loadFromController(audio::Deck::b);
+        control<juce::Button>(browser, "library-load-a").onClick();
+        const auto state = session.poll();
+        check(reference != 0 && session.loadGeneration(audio::Deck::a) == reference &&
+                  session.loadGeneration(audio::Deck::b) == 0 && !state.tracks[0].loading &&
+                  !state.tracks[1].loading && !state.engine.decks[0].commandPending &&
+                  !state.engine.decks[1].commandPending,
+              "controller and button leave both decks unchanged during a suggestion");
+    }
+
+    void expectSuggestion(const juce::File &file, std::size_t index, std::size_t count,
+                          int rowIndex, std::uint64_t previous)
+    {
+        const auto origin = origins.getSelectedRow();
         wait(
             [&]
             {
@@ -104,9 +132,11 @@ struct Cycle
         const auto &selected = model.suggestion;
         check(selected.count == count && selected.index == index && selected.match.has_value() &&
                   selected.match->track.path == file.getFullPathName().toStdString() &&
-                  model.page.offset == page,
-              "select expected distinct suggestion in the original playlist page");
-        const auto &row = model.page.rows.at(static_cast<std::size_t>(table.getSelectedRow()));
+                  model.page.offset == 0 && model.page.total == 102 &&
+                  table.getTableListBoxModel()->getNumRows() == 102 &&
+                  table.getSelectedRow() == rowIndex && origins.getSelectedRow() == origin,
+              "select each distinct suggestion at its position in the complete playlist");
+        const auto &row = model.page.rows.at(static_cast<std::size_t>(rowIndex));
         check(row.item == selected.match->track.item, "focus the suggested occurrence");
         const auto fraction = juce::String(index + 1) + "/" + juce::String(count);
         const auto description = notice.getDescription();
@@ -118,13 +148,18 @@ struct Cycle
         check(description.contains(juce::String::fromUTF8(expected)) &&
                   notice.getTooltip().contains(juce::String::fromUTF8(expected)),
               "suggestion explains candidate activity relative to the selected deck");
-        const auto tooltip = table.getTableListBoxModel()->getCellTooltip(table.getSelectedRow(),
-                                                                          ui::BrowserTable::title);
+        const auto tooltip =
+            table.getTableListBoxModel()->getCellTooltip(rowIndex, ui::BrowserTable::title);
         if (!description.contains(fraction) || !description.contains("BPM") ||
             !tooltip.contains(fraction))
             throw std::runtime_error(("Missing " + fraction + " in suggestion notice '" +
                                       description + "' or row '" + tooltip + "'")
                                          .toStdString());
+    }
+
+    void next(const juce::File &file, std::size_t index, std::size_t count, int rowIndex)
+    {
+        expectSuggestion(file, index, count, rowIndex, request());
     }
 };
 } // namespace
@@ -151,16 +186,19 @@ void checkSuggestionCycle()
             playlist = row;
     check(playlist >= 0, "find suggestion test playlist");
     cycle.origins.selectRow(playlist);
-    cycle.wait([&] { return cycle.model.page.total == 102; },
-               "read playlist with repeated occurrences");
+    cycle.wait([&] { return cycle.table.getTableListBoxModel()->getNumRows() == 102; },
+               "read the complete playlist with repeated occurrences");
 
-    cycle.next(a.file, 0, 3, 100);
+    cycle.table.selectRow(0);
+    const auto firstRequest = cycle.request();
+    cycle.checkPendingLoad(c.file);
+    cycle.expectSuggestion(a.file, 0, 3, 100, firstRequest);
     const auto gallery =
         juce::File::getCurrentWorkingDirectory().getChildFile("suggestion-cycle-screens");
     check(gallery.createDirectory().wasOk(), "create suggestion screenshot directory");
     fixture::capture(cycle.browser, gallery, "sugerencia-primera-960");
     cycle.browser.setSize(1280, 360);
-    cycle.next(b.file, 1, 3, 100);
+    cycle.next(b.file, 1, 3, 101);
     fixture::capture(cycle.browser, gallery, "sugerencia-segunda-1280");
     cycle.browser.setSize(1920, 540);
     cycle.next(c.file, 2, 3, 0);
@@ -170,10 +208,16 @@ void checkSuggestionCycle()
     check(!cycle.model.suggestion.ticket, "manual selection clears cycle");
     cycle.next(a.file, 0, 3, 100);
     check(a.file.deleteFile(), "remove one silent fixture after its recommendation");
-    cycle.next(b.file, 0, 2, 100);
+    cycle.next(b.file, 0, 2, 101);
     check(b.file.deleteFile(), "remove second silent fixture");
     cycle.next(c.file, 0, 1, 0);
+    auto *viewport = cycle.table.getViewport();
+    viewport->setViewPosition(viewport->getViewPositionX(), cycle.table.getRowHeight() * 50);
+    check(cycle.table.getSelectedRow() == 0 && cycle.table.getComponentForRowNumber(0) == nullptr,
+          "scroll the selected candidate out of sight without changing selection");
     cycle.next(c.file, 0, 1, 0);
+    check(cycle.table.getComponentForRowNumber(0) != nullptr,
+          "suggesting the same candidate brings its row back into view");
     check(cycle.live.setTargetBpm(audio::Deck::a, generation, 12005), "edit reference tempo");
     cycle.wait([&] { return !cycle.model.suggestion.ticket; },
                "a reference tempo change invalidates the active cycle");

@@ -274,21 +274,8 @@ void TrackBrowser::browse(int delta)
     }
     if (source.kind == Origin::history && !query.history)
         return;
-    if ((libraryModel.searching && pendingRow < 0) || libraryModel.page.total <= 0 || delta == 0)
-        return;
-    // While switching pages, query.offset belongs to the pending selection, not the visible table.
-    const auto row = pendingRow >= 0 ? pendingRow : std::max(0, table.selected());
-    const auto cursor = static_cast<std::int64_t>(query.offset) + row;
-    const auto target = static_cast<int>(std::clamp(
-        cursor + delta, std::int64_t{}, static_cast<std::int64_t>(libraryModel.page.total - 1)));
-    const auto offset = target / 100 * 100;
-    if (offset == query.offset && !libraryModel.searching)
-        return table.select(target - offset);
-    pendingRow = target - offset;
-    if (offset == query.offset)
-        return;
-    query.offset = offset;
-    searchPage(false);
+    if (!libraryModel.searching && !movingItem && pendingRow < 0 && delta != 0)
+        table.navigate(delta);
 }
 
 void TrackBrowser::toggleBrowseSources()

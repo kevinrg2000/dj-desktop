@@ -148,11 +148,20 @@ BrowserTable::BrowserTable() : table(*this)
     addAndMakeVisible(table);
 }
 
+auto BrowserTable::displayRow(int index) -> const BrowserRow &
+{
+    const auto offset = static_cast<std::size_t>(index);
+    auto &row = rows[offset];
+    if (row.pendingFormat && onFormatRow)
+        onFormatRow(offset, row);
+    return row;
+}
+
 auto BrowserTable::getCellTooltip(int row, int column) -> juce::String
 {
     if (!juce::isPositiveAndBelow(row, getNumRows()))
         return {};
-    const auto &item = rows[static_cast<std::size_t>(row)];
+    const auto &item = displayRow(row);
     if (item.protectedContent && (column == bpm || column == status))
         return protectedFileText();
     if (column == folder && item.markPath.isNotEmpty())
@@ -260,6 +269,10 @@ void BrowserTable::setDocked(bool enabled)
 void BrowserTable::show(std::vector<BrowserRow> replacement, bool preserve, bool autoSelect)
 {
     const auto selectedKey = preserve ? selectionKey() : 0;
+    const bool readingElsewhere =
+        selectedKey &&
+        !table.getRowPosition(selected(), true).intersects(table.getViewport()->getBounds());
+    highlights.reset();
     rows = std::move(replacement);
     table.updateContent();
     const auto found = std::ranges::find(rows, selectedKey, &BrowserRow::key);
@@ -270,7 +283,7 @@ void BrowserTable::show(std::vector<BrowserRow> replacement, bool preserve, bool
             table.selectRow(0);
     }
     else
-        table.selectRow(static_cast<int>(found - rows.begin()));
+        table.selectRow(static_cast<int>(found - rows.begin()), readingElsewhere);
 }
 
 auto BrowserTable::selected() const -> int { return table.getSelectedRow(); }
@@ -285,8 +298,11 @@ auto BrowserTable::selectionKey() const -> library::Id
 
 void BrowserTable::select(int row)
 {
-    if (getNumRows() > 0)
-        table.selectRow(std::clamp(row, 0, getNumRows() - 1));
+    if (rows.empty())
+        return;
+    const int target = std::clamp(row, 0, getNumRows() - 1);
+    table.selectRow(target);
+    table.scrollToEnsureRowIsOnscreen(target);
 }
 
 auto BrowserTable::scrollY() const -> int { return table.getViewport()->getViewPositionY(); }
@@ -307,7 +323,7 @@ void BrowserTable::navigate(int delta)
     if (!rows.empty())
     {
         const auto target = static_cast<std::int64_t>(selected()) + delta;
-        table.selectRow(static_cast<int>(
+        select(static_cast<int>(
             std::clamp(target, std::int64_t{}, static_cast<std::int64_t>(getNumRows() - 1))));
     }
 }
@@ -324,7 +340,7 @@ auto BrowserTable::getNameForRow(int row) -> juce::String
 {
     if (!juce::isPositiveAndBelow(row, getNumRows()))
         return {};
-    const auto &item = rows[static_cast<std::size_t>(row)];
+    const auto &item = displayRow(row);
     juce::StringArray parts{
         displayedTitle(item), item.artist,
         item.album,           item.genre,
@@ -389,7 +405,7 @@ void BrowserTable::paintCell(juce::Graphics &graphics, int row, int column, int 
 {
     if (!juce::isPositiveAndBelow(row, getNumRows()))
         return;
-    const auto &item = rows[static_cast<std::size_t>(row)];
+    const auto &item = displayRow(row);
     auto area = juce::Rectangle<int>{0, 0, width, height}.reduced(column == deck ? 3 : 8, 0);
     if (historyView && (column == deck || column == historyDeck))
     {
