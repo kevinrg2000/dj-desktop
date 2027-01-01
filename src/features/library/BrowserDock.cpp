@@ -115,9 +115,14 @@ void TrackBrowser::resizedDocked()
     dockButton(toolbar, fifthsToggle, 80, true);
 
     constexpr int kMinSearchWidth = 80, kSessionWidth = 123;
-    const std::array controls{std::pair{&clearSearch, 63},    std::pair{&filters, 82},
-                              std::pair{&options, 92},        std::pair{&removeMissing, 146},
-                              std::pair{&historyToggle, 164}, std::pair{&manage, 128}};
+    const bool historyBelow =
+        expanded() && historyToggle.isVisible() && removeMissing.isVisible() && width < 1200;
+    const std::array controls{std::pair{&clearSearch, 63},
+                              std::pair{&filters, 82},
+                              std::pair{&options, 92},
+                              std::pair{&removeMissing, 146},
+                              std::pair{&historyToggle, historyBelow ? 0 : 164},
+                              std::pair{&manage, 128}};
     int controlsWidth = 0;
     for (const auto &[button, buttonWidth] : controls)
         if (button->isVisible())
@@ -137,7 +142,8 @@ void TrackBrowser::resizedDocked()
     search.setBounds(toolbar.removeFromLeft(searchWidth).reduced(2, 1));
     for (const auto &[button, buttonWidth] : controls)
     {
-        dockButton(toolbar, *button, buttonWidth);
+        if (buttonWidth > 0)
+            dockButton(toolbar, *button, buttonWidth);
         if (button == &removeMissing)
             dockButton(toolbar, savedSession, kSessionWidth);
     }
@@ -146,6 +152,8 @@ void TrackBrowser::resizedDocked()
     {
         auto actions = area.removeFromBottom(40).reduced(edge, 2);
         dockButton(actions, folder, 94);
+        if (historyBelow)
+            dockButton(actions, historyToggle, 164);
         dockButton(actions, locate, 104);
         dockButton(actions, favorite, 110);
         dockButton(actions, append, 123);

@@ -9,9 +9,12 @@ namespace dj::ui
 {
 void TrackBrowser::reviewMissing()
 {
-    if (source.kind != Origin::issues || missingReview || missingRemoval)
+    if (selectionPending() || !removeMissing.isVisible() || !removeMissing.isEnabled() ||
+        missingReview || missingRemoval || libraryModel.importing || analysisBusy() ||
+        libraryModel.sources.missing <= 0)
         return;
     cancelLoadConfirmation();
+    missingEpoch = selectionEpoch;
     missingReview = libraryModel.reviewMissing();
     libraryModel.notice =
         missingReview ? tr("Comprobando ausencias…") : tr("Biblioteca ocupada. Intenta de nuevo.");
@@ -27,9 +30,12 @@ void TrackBrowser::confirmMissing(std::uint64_t ticket, library::Id count)
     const SafePointer<TrackBrowser> safe{this};
     browserDialog::confirm(
         *this, tr("Borrar ausentes"), body, tr("Borrar ausentes"),
-        [safe, ticket]
+        [safe, ticket, epoch = missingEpoch, origin = source, row = table.selectionKey()]
         {
-            if (!safe || safe->source.kind != Origin::issues)
+            if (!safe || epoch != safe->selectionEpoch || safe->source != origin ||
+                safe->table.selectionKey() != row || safe->selectionPending() ||
+                !safe->removeMissing.isVisible() || !safe->removeMissing.isEnabled() ||
+                safe->libraryModel.importing || safe->analysisBusy())
                 return;
             safe->cancelLoadConfirmation();
             safe->missingRemoval = safe->libraryModel.removeMissing(ticket);
@@ -55,16 +61,18 @@ void TrackBrowser::updateMissing()
     {
         const auto ticket = std::exchange(missingReview, 0);
         libraryModel.notice.clear();
+        if (missingEpoch != selectionEpoch || selectionPending())
+            return;
         if (!review.saved)
             libraryModel.notice = tr("No se pudieron comprobar las ausencias.");
         else if (!review.value)
         {
-            if (source.kind == Origin::issues)
+            if (source.kind != Origin::temporary)
                 requireNewSelection = true;
             libraryModel.notice = tr("No hay ausencias confirmadas.");
             libraryModel.refresh();
         }
-        else if (source.kind == Origin::issues && removeMissing.isVisible())
+        else if (removeMissing.isVisible() && !libraryModel.importing && !analysisBusy())
             confirmMissing(ticket, review.value);
     }
     if (!missingRemoval || removal.ticket != missingRemoval)
@@ -75,10 +83,11 @@ void TrackBrowser::updateMissing()
         libraryModel.notice = tr("No se pudieron retirar las referencias. Intenta de nuevo.");
         return;
     }
-    // A returned file can disappear from Issues one publication after the removal.
-    // Keep selection by identity until the user chooses another row or query.
-    if (source.kind == Origin::issues)
+    // A queued row index can refer to a different track after the catalogue shrinks.
+    // Keep only selections that survive by identity, including subsequent refreshes.
+    if (source.kind != Origin::temporary)
     {
+        ++selectionEpoch;
         cancelLoadConfirmation();
         requireNewSelection = true;
         pendingRow = -1;

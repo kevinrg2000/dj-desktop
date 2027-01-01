@@ -819,18 +819,19 @@ void answerMissingDialog(juce::DialogWindow &window, MissingDialogChoice choice,
         dialog->setVisible(false);
 }
 
-void selectIssues(juce::ListBox &sources)
+void selectMissingSource(juce::ListBox &sources, const juce::String &name)
 {
     auto *model = sources.getListBoxModel();
     for (int row = 0; row < model->getNumRows(); ++row)
     {
-        if (model->getNameForRow(row).startsWith("Por revisar,"))
+        const auto label = model->getNameForRow(row);
+        if (label == name || label.startsWith(name + ","))
         {
             sources.selectRow(row);
             return;
         }
     }
-    check(false, "find Por revisar in the native sources");
+    check(false, "find the requested native source");
 }
 
 struct MissingReviewCatalog
@@ -854,6 +855,12 @@ struct MissingReviewCatalog
         for (const auto &file : {first.file, second.file, keep.file, incompatible})
             tracks.push_back(library::inspect(file.getFullPathName().toStdString(), true));
         check(catalog.add(tracks) == 4, "seed native missing review");
+        const auto keptTrack = catalog.find(keep.file.getFullPathName().toStdString());
+        check(keptTrack.has_value(), "find the available playlist entry");
+        const auto playlist = catalog.create("Lista de ensayo");
+        catalog.append(playlist, keptTrack->id);
+        const auto history = catalog.startHistory(1000);
+        catalog.appendHistory(history, {keptTrack->id, keptTrack->revision}, 0, 2000);
         check(first.file.moveFileTo(parked) && second.file.deleteFile(),
               "remove the two silent sources");
     }
@@ -872,6 +879,23 @@ struct MissingReviewCatalog
     }
 };
 
+auto openMissingDialog(juce::Button &remove, const auto &wait) -> juce::DialogWindow &
+{
+    check(remove.isEnabled() && static_cast<bool>(remove.onClick),
+          "missing review is available in the current source");
+    remove.onClick();
+    juce::DialogWindow *window = nullptr;
+    wait(
+        [&]
+        {
+            window =
+                dynamic_cast<juce::DialogWindow *>(juce::Component::getCurrentlyModalComponent());
+            return window != nullptr;
+        },
+        "review finishes with a native confirmation");
+    return *window;
+}
+
 void exerciseMissingDialog(juce::Button &remove, library::Library &model, const auto &wait,
                            const juce::File &dialogGallery, const MissingReviewCatalog *recover)
 {
@@ -879,22 +903,11 @@ void exerciseMissingDialog(juce::Button &remove, library::Library &model, const 
     for (const auto choice :
          {MissingDialogChoice::escape, MissingDialogChoice::cancel, MissingDialogChoice::remove})
     {
-        check(remove.isEnabled() && static_cast<bool>(remove.onClick),
-              "missing review is available under the search filter");
-        remove.onClick();
-        juce::DialogWindow *window = nullptr;
-        wait(
-            [&]
-            {
-                window = dynamic_cast<juce::DialogWindow *>(
-                    juce::Component::getCurrentlyModalComponent());
-                return window != nullptr;
-            },
-            "review finishes with a native confirmation");
+        auto &window = openMissingDialog(remove, wait);
         if (recover && choice == MissingDialogChoice::remove)
             check(recover->parked.moveFileTo(recover->first.file),
                   "restore selected file while confirming");
-        answerMissingDialog(*window, choice,
+        answerMissingDialog(window, choice,
                             choice == MissingDialogChoice::escape ? dialogGallery : juce::File{});
         if (choice != MissingDialogChoice::remove)
             check(model.receipt(CatalogAction::missingRemoval).ticket == 0 &&
@@ -909,7 +922,75 @@ void exerciseMissingDialog(juce::Button &remove, library::Library &model, const 
                    !remove.isEnabled() && !model.searching;
         },
         "remove only confirmed absences and refresh returned files");
-    check(remove.isVisible(), "Por revisar keeps the disabled action when no reference is absent");
+}
+
+void checkMissingReviewSourceChange(juce::ListBox &sources, juce::Button &remove,
+                                    const library::Library &model, const auto &wait)
+{
+    using library::CatalogAction;
+    const auto previous = model.receipt(CatalogAction::missingReview).ticket;
+    remove.onClick();
+    check(!remove.isEnabled(), "review is pending before the browser consumes the response");
+    selectMissingSource(sources, "Lista de ensayo");
+    wait(
+        [&]
+        {
+            return model.receipt(CatalogAction::missingReview).ticket != previous &&
+                   !model.searching && model.page.rows.size() == 1;
+        },
+        "receive the abandoned review in a playlist with one available track");
+    const auto review = model.receipt(CatalogAction::missingReview);
+    check(review.saved && review.value == 2 && !juce::Component::getCurrentlyModalComponent() &&
+              model.receipt(CatalogAction::missingRemoval).ticket == 0 &&
+              model.sources.missing == 2,
+          "a review from the previous source cannot open a confirmation or remove references");
+    check(model.page.rows.front().status == library::Status::available && remove.isVisible() &&
+              remove.isEnabled(),
+          "the playlist offers global cleanup although its own track is available");
+    answerMissingDialog(openMissingDialog(remove, wait), MissingDialogChoice::cancel, {});
+    check(model.sources.folders.size() == 1, "one saved folder for the cleanup fixture");
+    const juce::File folder{juce::String::fromUTF8(model.sources.folders.front().c_str())};
+    selectMissingSource(sources, folder.getFileName());
+    wait([&] { return !model.searching && model.page.rows.size() == 4; },
+         "show the saved folder before checking missing references");
+    check(remove.isVisible() && remove.isEnabled(), "global cleanup in a saved folder");
+    answerMissingDialog(openMissingDialog(remove, wait), MissingDialogChoice::escape, {});
+    selectMissingSource(sources, "Todas");
+    wait([&] { return remove.isEnabled() && !model.searching && model.page.rows.size() == 4; },
+         "return to Todas and allow a fresh review");
+}
+
+void checkMissingHistory(ui::TrackBrowser &browser, const auto &wait)
+{
+    auto &model = browser.library();
+    auto *sources = find<juce::ListBox>(browser, "library-sources");
+    auto *search = find<juce::TextEditor>(browser, "library-search");
+    auto *remove = find<juce::Button>(browser, "library-remove-missing");
+    auto *session = find<juce::Button>(browser, "library-history-session");
+    auto *toggle = find<juce::Button>(browser, "library-history-toggle");
+    check(sources && search && remove && session && toggle, "history cleanup controls");
+    selectMissingSource(*sources, "Historial");
+    wait([&] { return !model.searching && model.page.total == 1; }, "open a stored session");
+    search->setText("none", false);
+    search->onTextChange();
+    wait([&] { return !model.searching && !model.page.total; }, "empty history filter");
+    const auto original = browser.getBounds();
+    for (const auto width : {960, 1280, 1920})
+    {
+        browser.setSize(width, 480);
+        check(
+            remove->isVisible() && remove->isEnabled() && remove->getWidth() == 146 &&
+                session->isVisible() && session->getWidth() >= 80 && search->getWidth() >= 76 &&
+                toggle->getWidth() >= 157 && !toggle->getBounds().intersects(remove->getBounds()),
+            "global cleanup fits next to an empty filtered history without clipping the selector");
+    }
+    browser.setBounds(original);
+    auto &dialog = openMissingDialog(*remove, wait);
+    selectMissingSource(*sources, "Todas");
+    answerMissingDialog(dialog, MissingDialogChoice::remove, {});
+    wait([&] { return !model.searching && model.page.total == 4; }, "return to all tracks");
+    check(model.receipt(library::CatalogAction::missingRemoval).ticket == 0,
+          "changing the source invalidates even an already open confirmation");
 }
 
 void selectMissingTarget(juce::TextEditor &search, juce::TableListBox &results,
@@ -934,7 +1015,13 @@ void selectMissingTarget(juce::TextEditor &search, juce::TableListBox &results,
     check(false, "find the first missing file in issues");
 }
 
-void checkNativeMissingReview(bool expanded, bool returned = false)
+enum class MissingSource
+{
+    issues,
+    all,
+};
+
+void checkNativeMissingReview(bool expanded, MissingSource origin, bool returned = false)
 {
     const MissingReviewCatalog catalog;
     auto backend = std::make_unique<audio::test::TestBackend>();
@@ -968,10 +1055,15 @@ void checkNativeMissingReview(bool expanded, bool returned = false)
     };
     wait([&] { return model.sources.missing == 2 && !model.searching && !model.analyzing; },
          "scan missing references in the native browser");
-    check(!remove->isVisible(), "Borrar ausentes is hidden in Todas");
-    selectIssues(*sources);
+    const auto issues = origin == MissingSource::issues;
+    selectMissingSource(*sources, issues ? "Por revisar" : "Todas");
     wait([&] { return remove->isVisible() && remove->isEnabled() && !model.searching; },
-         "enable Borrar ausentes in Por revisar");
+         "enable Borrar ausentes in the chosen source");
+    if (!issues && expanded)
+    {
+        checkMissingReviewSourceChange(*sources, *remove, model, wait);
+        checkMissingHistory(*browser, wait);
+    }
     check(remove->getButtonText() == juce::String::fromUTF8("Borrar ausentes…") &&
               options->isVisible() && options->getY() == remove->getY() &&
               options->getRight() == remove->getX(),
@@ -982,13 +1074,16 @@ void checkNativeMissingReview(bool expanded, bool returned = false)
          "search hides the second missing reference");
     const auto screens = juce::File::getCurrentWorkingDirectory().getChildFile("library-screens");
     check(screens.createDirectory().wasOk(), "create missing review gallery");
-    capture(cabin, screens, expanded ? "borrar-ausentes-ampliada" : "borrar-ausentes-cabina");
-    if (expanded)
+    const auto prefix = issues ? "borrar-ausentes-" : "ausentes-todas-";
+    capture(cabin, screens, juce::String(prefix) + (expanded ? "ampliada" : "cabina"));
+    if (expanded && issues)
         selectMissingTarget(*search, *results, model, catalog.first.file, wait);
-    exerciseMissingDialog(*remove, model, wait, expanded ? juce::File{} : screens,
+    exerciseMissingDialog(*remove, model, wait, !expanded && issues ? screens : juce::File{},
                           returned ? &catalog : nullptr);
+    check(remove->isVisible() == issues,
+          "only Por revisar keeps the disabled action with no absences");
     check(results->getSelectedRow() < 0 &&
-              results->getTableListBoxModel()->getNumRows() == (expanded ? 1 : 0),
+              results->getTableListBoxModel()->getNumRows() == (expanded && issues ? 1 : 0),
           "purging the selected row does not arm another issue");
     const auto *loadA = find<juce::Button>(cabin, "library-load-a");
     auto *loadB = find<juce::Button>(cabin, "library-load-b");
@@ -1002,6 +1097,13 @@ void checkNativeMissingReview(bool expanded, bool returned = false)
               session.loadGeneration(Deck::a) == 0 && session.loadGeneration(Deck::b) == 0,
           "Load from controller and screen ignore a purged target");
     catalog.verifyRemoval(returned);
+    if (!issues && expanded)
+    {
+        selectMissingSource(*sources, "Lista de ensayo");
+        wait([&] { return !model.searching && model.page.rows.size() == 1; },
+             "reopen the unaffected playlist after cleanup");
+        check(!remove->isVisible(), "playlist hides the action when no reference is absent");
+    }
 }
 
 void partial(const std::filesystem::path &db)
@@ -1168,9 +1270,11 @@ void reanalyzeTemporary()
 void checkLibrary()
 {
     checkMissingReview();
-    checkNativeMissingReview(false);
-    checkNativeMissingReview(true);
-    checkNativeMissingReview(true, true);
+    checkNativeMissingReview(false, MissingSource::issues);
+    checkNativeMissingReview(true, MissingSource::issues);
+    checkNativeMissingReview(true, MissingSource::issues, true);
+    checkNativeMissingReview(false, MissingSource::all);
+    checkNativeMissingReview(true, MissingSource::all);
     keepTemporaryBatchSource();
     reanalyzeTemporary();
     const Workspace workspace;

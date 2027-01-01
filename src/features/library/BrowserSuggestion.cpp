@@ -67,6 +67,7 @@ void TrackBrowser::applySuggestion()
         return;
     const juce::ScopedValueSetter updating{updatingRows, true};
     cancelLoadConfirmation();
+    ++selectionEpoch;
     displayedSuggestion = result.ticket;
     const auto fraction = juce::String(result.index + 1) + "/" + juce::String(result.count);
     table.setSuggestion(key, tr("Con ") + label(result.deck) + tr(" · ") + fraction);

@@ -311,7 +311,7 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     void reviewMissing();
     void updateMissing();
     void confirmMissing(std::uint64_t ticket, library::Id count);
-    std::uint64_t missingReview{}, missingRemoval{};
+    std::uint64_t missingReview{}, missingRemoval{}, missingEpoch{};
     bool requireNewSelection{};
     CabinButton removeMissing{""};
     std::uint64_t smartErase{}, historyErase{};

@@ -245,12 +245,12 @@ void TrackBrowser::updateFooter()
     const auto recommendation = suggestionNotice(true);
     const auto loadWarning = loadConfirmation ? loadFeedback() : juce::String{};
     const auto cleanupNotice =
-        source.kind == Origin::issues &&
-        (missingReview || missingRemoval ||
-         (libraryPriority && (libraryModel.notice.startsWith(tr("Referencias retiradas")) ||
-                              libraryModel.notice.startsWith(tr("No hay ausencias")) ||
-                              libraryModel.notice.startsWith(tr("No se pudieron")) ||
-                              libraryModel.notice.startsWith(tr("No se pudo iniciar")))));
+        missingReview || missingRemoval ||
+        (libraryPriority &&
+         (libraryModel.notice.startsWith(tr("Referencias retiradas")) ||
+          libraryModel.notice.startsWith(tr("No hay ausencias")) ||
+          libraryModel.notice.startsWith(tr("No se pudieron comprobar las ausencias")) ||
+          libraryModel.notice.startsWith(tr("No se pudieron retirar las referencias"))));
     const auto prioritizeNotice =
         libraryPriority && (libraryModel.notice == libraryModel.queueMessage ||
                             libraryModel.notice.startsWith(tr("No se pudo")) ||
@@ -332,9 +332,10 @@ void TrackBrowser::updateFooter()
     show(empty, open && (noRows || (!docked && busy)));
     const auto preparing = libraryModel.importing || analysisBusy();
     show(manage, direct && (playlist || temporary || preparing));
-    show(removeMissing, open && source.kind == Origin::issues);
+    show(removeMissing,
+         open && (libraryModel.sources.missing > 0 || source.kind == Origin::issues));
     removeMissing.setEnabled(libraryModel.ready && libraryModel.sources.missing > 0 && !preparing &&
-                             !missingReview && !missingRemoval);
+                             !missingReview && !missingRemoval && !selectionPending());
     show(options, docked || (open && (track || (temporary && file != juce::File{}))));
     const auto canLocate = track && !protectedContent &&
                            track->status != library::Status::available &&
