@@ -644,6 +644,81 @@ void browseBursts(const std::filesystem::path &db)
     verifyLoad(Deck::b, second.file);
 }
 
+void checkMissingReview()
+{
+    using library::CatalogAction;
+    const Workspace workspace;
+    const auto folder = workspace.root.getFullPathName().toStdString();
+    const auto db =
+        std::filesystem::path(std::u8string(folder.begin(), folder.end())) / "review.db";
+    const SilentFile restored(workspace.root, "Returned", 44100, 16);
+    const SilentFile gone(workspace.root, "Removed", 44100, 16);
+    const auto parked = workspace.root.getChildFile("hold");
+    {
+        library::Catalog catalog(db);
+        check(catalog.add({library::inspect(restored.file.getFullPathName().toStdString(), true),
+                           library::inspect(gone.file.getFullPathName().toStdString(), true)}) == 2,
+              "create references for missing review");
+    }
+    Studio studio(db);
+    auto &model = studio.model;
+    auto &session = studio.session;
+    check(session.load(Deck::a, restored.file) && session.load(Deck::b, gone.file),
+          "prepare both silent decks before removing files");
+    studio.wait(
+        [&](const auto &)
+        { return model.canSave[0] && model.canSave[1] && model.analyzed == 2 && !model.analyzing; },
+        "both decks reference analyzed files");
+    check(restored.file.moveFileTo(parked) && gone.file.deleteFile(), "disconnect test WAVs");
+    model.refresh();
+    studio.wait([&](const auto &) { return model.sources.missing == 2 && !model.analyzing; },
+                "scan absent references");
+    const auto awaitReceipt = [&](CatalogAction action, std::uint64_t ticket)
+    {
+        check(ticket != 0, "submit missing review action");
+        studio.wait([&](const auto &) { return model.receipt(action).ticket == ticket; },
+                    "receive missing review action");
+        const auto result = model.receipt(action);
+        check(result.saved, "missing action succeeded");
+        return result.value;
+    };
+    session.play(Deck::a);
+    session.play(Deck::b);
+    const auto start = studio.wait(
+        [](const auto &v)
+        {
+            return v.engine.decks[0].positionSeconds > .03 &&
+                   v.engine.decks[1].positionSeconds > .03;
+        },
+        "both silent decks playing");
+    const auto cancelled = model.reviewMissing();
+    check(awaitReceipt(CatalogAction::missingReview, cancelled) == 2 && model.sources.total == 2,
+          "a review alone cannot erase references");
+    const auto review = model.reviewMissing();
+    check(awaitReceipt(CatalogAction::missingReview, review) == 2, "confirm two, not a query");
+    check(!model.removeMissing(cancelled), "superseded review cannot delete");
+    check(parked.moveFileTo(restored.file), "restore original before confirmation");
+    const auto removal = model.removeMissing(review);
+    check(!model.removeMissing(review), "confirmation is single use");
+    check(awaitReceipt(CatalogAction::missingRemoval, removal) == 1 && model.sources.total == 1,
+          "restored reference survived confirmation");
+    check(awaitReceipt(CatalogAction::missingReview, model.reviewMissing()) == 0,
+          "review excludes returned files even before the next scan");
+    const auto after = session.poll();
+    for (std::size_t index = 0; index < 2; ++index)
+    {
+        const auto &deck = after.engine.decks[index];
+        check(deck.loadGeneration == start.engine.decks[index].loadGeneration &&
+                  deck.positionSeconds > start.engine.decks[index].positionSeconds &&
+                  deck.state == State::playing,
+              "both active decks advance across removal");
+    }
+    check(restored.file.existsAsFile(), "review never deletes source files");
+    std::cout << "PASS: two active silent decks, cancelled and stale reviews, returned file, "
+                 "single-use removal"
+              << std::endl;
+}
+
 void partial(const std::filesystem::path &db)
 {
     Studio studio(db);
@@ -807,6 +882,7 @@ void reanalyzeTemporary()
 
 void checkLibrary()
 {
+    checkMissingReview();
     keepTemporaryBatchSource();
     reanalyzeTemporary();
     const Workspace workspace;

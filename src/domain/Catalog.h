@@ -155,5 +155,6 @@ struct Sources
     Playlist upNext;
     std::vector<SmartList> smartLists;
     std::vector<HistorySession> history;
+    int missing{};
 };
 } // namespace dj::library

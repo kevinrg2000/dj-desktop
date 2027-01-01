@@ -55,6 +55,8 @@ class Library final
     auto reanalyzeOne(const Track &track) -> bool { return worker().reanalyzeOne(track); }
     void favorite(Id track, bool enabled);
     void remove(Id track);
+    [[nodiscard]] auto reviewMissing() -> std::uint64_t;
+    [[nodiscard]] auto removeMissing(std::uint64_t reviewTicket) -> std::uint64_t;
     void clear();
     void relink(const Track &, const juce::File &);
     void create(juce::String);
@@ -127,6 +129,8 @@ class Library final
     void writeHistory(bool flush = false);
     ActionReceipts actions{};
     std::uint64_t nextAction{};
+    std::uint64_t missingReviewTicket{};
+    std::shared_ptr<std::vector<Track>> missingReview;
     auto submitAction(CatalogAction, std::function<Id(Catalog &)>) -> std::uint64_t;
     auto worker() -> CatalogWorker &;
     void onImport(bool accepted);

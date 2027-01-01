@@ -2202,6 +2202,170 @@ TEST_CASE("Tone filters respect repeated items, smart lists and temporary paths"
     CHECK(db.page(Query{.history = session, .tone = 23, .countTones = true}).total == 0);
 }
 
+TEST_CASE("Deleting missing tracks requires the confirmed reference and missing status",
+          "[catalog][purge-missing]")
+{
+    LocalCatalog local;
+    Catalog db(local.path());
+    CHECK(db.sources().missing == 0);
+    CHECK(db.missingTracks().empty());
+    CHECK(db.removeMissing({}) == 0);
+    auto absent = local.track("Absent.wav");
+    absent.identity = "volume/first";
+    const auto recovered = local.track("Recovered.wav");
+    const auto unconfirmed = local.track("Unconfirmed.wav");
+    REQUIRE(db.add({absent, recovered, unconfirmed}) == 3);
+    const auto a = db.find(absent.path).value();
+    const auto b = db.find(recovered.path).value();
+    const auto c = db.find(unconfirmed.path).value();
+    db.status(a.id, a.revision, Status::missing);
+    db.status(b.id, b.revision, Status::missing);
+    auto confirmed = db.missingTracks();
+    REQUIRE(confirmed.size() == 2);
+    CHECK(db.sources().missing == 2);
+    CHECK(confirmed[0].id == a.id);
+    CHECK(confirmed[0].revision == a.revision);
+    CHECK(confirmed[0].path == a.path);
+    CHECK(confirmed[0].identity == a.identity);
+    CHECK(confirmed[0].size == a.size);
+    CHECK(confirmed[0].modified == a.modified);
+    CHECK(confirmed[0].status == Status::missing);
+    CHECK(confirmed[1].id == b.id);
+    db.status(c.id, c.revision, Status::missing);
+
+    for (auto status : {Status::available, Status::pending, Status::denied, Status::changed,
+                        Status::incompatible, Status::protectedContent})
+    {
+        db.status(b.id, b.revision, status);
+        CHECK(db.removeMissing({confirmed[1]}) == 0);
+        CHECK(db.find(b.path).value().status == status);
+    }
+    const auto &candidate = confirmed[0];
+    {
+        auto stale = candidate;
+        SECTION("Changed ID") { stale.id = b.id; }
+        SECTION("Changed revision") { ++stale.revision; }
+        SECTION("Changed path") { stale.path = b.path; }
+        SECTION("Changed identity") { stale.identity += "-replacement"; }
+        SECTION("Changed size") { ++stale.size; }
+        SECTION("Changed modification time") { ++stale.modified; }
+        CHECK(db.removeMissing({stale}) == 0);
+        CHECK(db.find(a.path).has_value());
+    }
+
+    CHECK(db.removeMissing(confirmed) == 1);
+    CHECK(db.removeMissing(confirmed) == 0);
+    CHECK_FALSE(db.find(a.path).has_value());
+    CHECK(db.find(b.path).has_value());
+    CHECK(db.find(c.path).has_value());
+    CHECK(db.sources().missing == 1);
+    CHECK(db.sources().total == 2);
+}
+
+TEST_CASE("Deleting missing tracks preserves a file that returned after confirmation",
+          "[catalog][purge-missing]")
+{
+    LocalCatalog local;
+    Catalog db(local.path());
+    const auto recovered = local.track("Recovered.wav");
+    const auto absent = local.track("Absent.wav");
+    REQUIRE(db.add({recovered, absent}) == 2);
+    const auto a = db.find(recovered.path).value();
+    const auto b = db.find(absent.path).value();
+    db.status(a.id, a.revision, Status::missing);
+    db.status(b.id, b.revision, Status::missing);
+    const auto confirmed = db.missingTracks();
+    REQUIRE(confirmed.size() == 2);
+
+    const auto returned = local.path().parent_path() / "Recovered.wav";
+    {
+        std::ofstream output(returned, std::ios::binary);
+        output << "synthetic test data";
+    }
+    REQUIRE(bytes(returned) == "synthetic test data");
+    CHECK(db.removeMissing(confirmed) == 1);
+    CHECK(ids(db.page(Query{.text = "Recovered"})) == std::vector<Id>{a.id});
+    CHECK(db.page(Query{.text = "Absent"}).total == 0);
+    CHECK(bytes(returned) == "synthetic test data");
+}
+
+TEST_CASE("Deleting a missing track removes its index and dependent rows only",
+          "[catalog][purge-missing]")
+{
+    LocalCatalog local;
+    Catalog db(local.path());
+    auto absent = local.track("Absent.wav");
+    absent.identity = "volume/absent";
+    const auto retained = local.track("Retained.wav");
+    REQUIRE(db.add({absent, retained}) == 2);
+    const auto a = db.find(absent.path).value();
+    const auto b = db.find(retained.path).value();
+    const auto list = db.create("Set");
+    db.append(list, a.id);
+    db.append(list, b.id);
+    db.enqueue(std::array{TrackRef{a.id, a.revision}, TrackRef{b.id, b.revision}});
+    db.save(Memory{Saved{a, 0, a.rate, a.revision}, Saved{b, 0, b.rate, b.revision}});
+    db.saveGrid(a, grid::BeatGrid{12000});
+    db.saveAnalysis(a, variableAnalysis());
+    const auto history = db.startHistory(1000);
+    db.appendHistory(history, {a.id, a.revision}, 0, 1200);
+    db.appendHistory(history, {b.id, b.revision}, 1, 1300);
+    db.status(a.id, a.revision, Status::missing);
+
+    REQUIRE(db.removeMissing(db.missingTracks()) == 1);
+    const auto sources = db.sources();
+    CHECK(sources.total == 1);
+    CHECK(sources.missing == 0);
+    CHECK(ids(db.page(Query{.playlist = list})) == std::vector<Id>{b.id});
+    CHECK(ids(db.page(Query{.playlist = sources.upNext.id})) == std::vector<Id>{b.id});
+    CHECK(ids(db.page(Query{.history = history})) == std::vector<Id>{b.id});
+    CHECK_FALSE(sources.saved[0].has_value());
+    REQUIRE(sources.saved[1].has_value());
+    CHECK(sources.saved[1]->track.id == b.id);
+    CHECK(ids(db.page(Query{.text = "Retained"})) == std::vector<Id>{b.id});
+
+    auto raw = sql::open(local.path());
+    sql::Statement dependent(raw.get(), R"SQL(
+        SELECT (SELECT count(*) FROM track_search WHERE rowid=?1)
+             + (SELECT count(*) FROM beat_grid WHERE track=?1)
+             + (SELECT count(*) FROM track_analysis WHERE track=?1)
+    )SQL");
+    dependent.bind(1, a.id);
+    REQUIRE(dependent.step());
+    CHECK(dependent.integer(0) == 0);
+}
+
+TEST_CASE("Deleting missing tracks rolls back earlier deletions if a later deletion fails",
+          "[catalog][purge-missing]")
+{
+    LocalCatalog local;
+    Catalog db(local.path());
+    const auto first = local.track("First.wav");
+    const auto second = local.track("Second.wav");
+    REQUIRE(db.add({first, second}) == 2);
+    const auto a = db.find(first.path).value();
+    const auto b = db.find(second.path).value();
+    const auto list = db.create("Set");
+    db.append(list, a.id);
+    db.append(list, b.id);
+    db.status(a.id, a.revision, Status::missing);
+    db.status(b.id, b.revision, Status::missing);
+    const auto confirmed = db.missingTracks();
+    REQUIRE(confirmed.size() == 2);
+    REQUIRE(confirmed.front().id == a.id);
+
+    auto raw = sql::open(local.path());
+    sql::execute(raw.get(), R"SQL(
+        CREATE TRIGGER reject_missing BEFORE DELETE ON tracks WHEN old.filename='Second.wav'
+        BEGIN SELECT RAISE(ABORT,'injected'); END;
+    )SQL");
+    CHECK_THROWS(db.removeMissing(confirmed));
+    CHECK(db.sources().missing == 2);
+    CHECK(ids(db.page(Query{.text = "First"})) == std::vector<Id>{a.id});
+    CHECK(ids(db.page(Query{.text = "Second"})) == std::vector<Id>{b.id});
+    CHECK(ids(db.page(Query{.playlist = list})) == std::vector<Id>{a.id, b.id});
+}
+
 TEST_CASE("Smart lists apply effective BPM and temporary filters across pages",
           "[catalog][smart-list]")
 {

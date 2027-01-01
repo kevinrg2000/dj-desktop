@@ -91,6 +91,8 @@ enum class CatalogAction : std::size_t
     historyStart,
     historyWrite,
     historyErase,
+    missingReview,
+    missingRemoval,
     count
 };
 struct ActionReceipt

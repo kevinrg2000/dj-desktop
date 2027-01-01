@@ -32,6 +32,8 @@ class Catalog
                      const std::function<bool(const Track &)> &available = {})
         -> std::optional<std::vector<Suggestion>>;
     auto sources() -> Sources;
+    auto missingTracks() -> std::vector<Track>;
+    auto removeMissing(const std::vector<Track> &confirmed) -> int;
     auto find(const std::string &path) -> std::optional<Track>;
     auto analysisCount() -> int;
     auto batch(Id after, int limit, bool forAnalysis = false) -> std::vector<Track>;

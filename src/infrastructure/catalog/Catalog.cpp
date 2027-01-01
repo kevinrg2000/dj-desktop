@@ -1,4 +1,5 @@
 #include "infrastructure/catalog/Catalog.h"
+#include "infrastructure/MediaInfo.h"
 #include "infrastructure/catalog/CatalogSearch.h"
 
 #include <algorithm>
@@ -121,13 +122,15 @@ auto Catalog::sources() -> Sources
 {
     sql::Transaction snapshot(db.get(), false);
     Sources result;
-    sql::Statement totals(db.get(),
-                          "SELECT count(*),sum(status NOT IN (0,1)),sum(favorite) FROM tracks");
+    sql::Statement totals(db.get(), "SELECT count(*),sum(status NOT IN (0,1)),sum(favorite),"
+                                    "sum(status=? AND protected_content=0) FROM tracks");
+    totals.bind(1, static_cast<Id>(Status::missing));
     if (totals.step())
     {
         result.total = static_cast<int>(totals.integer(0));
         result.issues = static_cast<int>(totals.integer(1));
         result.favorites = static_cast<int>(totals.integer(2));
+        result.missing = static_cast<int>(totals.integer(3));
     }
     sql::Statement select(db.get(), "SELECT DISTINCT folder FROM tracks ORDER BY folder");
     while (select.step())
@@ -144,6 +147,27 @@ auto Catalog::sources() -> Sources
     result.history = historySessions();
     snapshot.commit();
     return result;
+}
+
+auto Catalog::missingTracks() -> std::vector<Track>
+{
+    sql::Statement select(db.get(), "SELECT id,revision,path,identity,size,modified FROM tracks "
+                                    "WHERE status=? AND protected_content=0 ORDER BY id");
+    select.bind(1, static_cast<Id>(Status::missing));
+    std::vector<Track> tracks;
+    while (select.step())
+    {
+        Track track;
+        track.id = select.integer(0);
+        track.revision = select.integer(1);
+        track.path = select.text(2);
+        track.identity = select.text(3);
+        track.size = select.integer(4);
+        track.modified = select.integer(5);
+        track.status = Status::missing;
+        tracks.push_back(std::move(track));
+    }
+    return tracks;
 }
 
 auto Catalog::batch(Id after, int limit, bool forAnalysis) -> std::vector<Track>
@@ -306,6 +330,41 @@ void Catalog::remove(Id id)
     removeTrack.finish();
     ensureChanged(db.get());
     write.commit();
+}
+
+auto Catalog::removeMissing(const std::vector<Track> &confirmed) -> int
+{
+    if (confirmed.empty())
+        return 0;
+    sql::Transaction write(db.get());
+    sql::Statement removeTrack(db.get(), "DELETE FROM tracks WHERE id=? AND revision=? AND "
+                                         "path=? AND identity=? AND size=? AND modified=? AND "
+                                         "status=? AND protected_content=0");
+    sql::Statement removeIndex(db.get(), "DELETE FROM track_search WHERE rowid=?");
+    int removed{};
+    for (const auto &track : confirmed)
+    {
+        if (inspect(track.path, false).status != Status::missing)
+            continue;
+        removeTrack.bind(1, track.id);
+        removeTrack.bind(2, track.revision);
+        removeTrack.bind(3, track.path);
+        removeTrack.bind(4, track.identity);
+        removeTrack.bind(5, track.size);
+        removeTrack.bind(6, track.modified);
+        removeTrack.bind(7, static_cast<Id>(Status::missing));
+        removeTrack.finish();
+        const auto matched = sqlite3_changes(db.get()) == 1;
+        removeTrack.reset();
+        if (!matched)
+            continue;
+        removeIndex.bind(1, track.id);
+        removeIndex.finish();
+        removeIndex.reset();
+        ++removed;
+    }
+    write.commit();
+    return removed;
 }
 
 void Catalog::clear()
