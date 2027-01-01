@@ -13,8 +13,10 @@
 #include <cmath>
 #include <fcntl.h>
 #include <memory>
+#include <sys/attr.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <uuid/uuid.h>
 
 namespace dj::library::media
 {
@@ -34,6 +36,30 @@ auto modifiedNs(const timespec &value) -> std::int64_t
     constexpr std::int64_t kMaximumSeconds = 9'223'372'035;
     const auto seconds = std::clamp<std::int64_t>(value.tv_sec, -kMaximumSeconds, kMaximumSeconds);
     return seconds * kNanosecondsPerSecond + value.tv_nsec;
+}
+
+auto volumeUuid(const std::filesystem::path &path, dev_t device) -> std::string
+{
+    struct attrlist request{};
+    request.bitmapcount = ATTR_BIT_MAP_COUNT;
+    request.commonattr = ATTR_CMN_DEVID;
+    request.volattr = ATTR_VOL_INFO | ATTR_VOL_UUID;
+    struct
+    {
+        std::uint32_t length;
+        dev_t device;
+        uuid_t uuid;
+    } attributes{};
+    // Match the device from lstat in case the path moved to another volume.
+    if (getattrlist(path.c_str(), &request, &attributes, sizeof(attributes),
+                    FSOPT_NOFOLLOW | FSOPT_REPORT_FULLSIZE) != 0 ||
+        attributes.length != sizeof(attributes) || attributes.device != device ||
+        uuid_is_null(attributes.uuid) != 0)
+        return {};
+    constexpr std::size_t kUuidTextSize = 37;
+    std::array<char, kUuidTextSize> uuid{};
+    uuid_unparse_lower(attributes.uuid, uuid.data());
+    return uuid.data();
 }
 
 template <typename T> auto property(AudioFileID file, AudioFilePropertyID key, T &value) -> bool
@@ -123,9 +149,8 @@ void tags(AudioFileID file, Track &track)
     track.album = field(dictionary.get(), CFSTR(kAFInfoDictionary_Album));
     track.genre = field(dictionary.get(), CFSTR(kAFInfoDictionary_Genre));
 }
-} // namespace
 
-auto stamp(const std::filesystem::path &path, Track &track) -> Status
+auto readStamp(const std::filesystem::path &path, Track &track, std::string *legacy) -> Status
 {
     struct stat info{};
     if (lstat(path.c_str(), &info) != 0)
@@ -134,11 +159,40 @@ auto stamp(const std::filesystem::path &path, Track &track) -> Status
         return Status::incompatible;
     if (access(path.c_str(), R_OK) != 0)
         return fileError(errno);
-    track.identity = std::to_string(info.st_dev) + ":" + std::to_string(info.st_ino) + ":" +
-                     std::to_string(modifiedNs(info.st_birthtimespec));
+    const auto uuid = volumeUuid(path, info.st_dev);
+    const auto volume = uuid.empty() ? std::to_string(info.st_dev) : "mac1:" + uuid;
+    const auto suffix =
+        ":" + std::to_string(info.st_ino) + ":" + std::to_string(modifiedNs(info.st_birthtimespec));
+    track.identity = volume + suffix;
+    if (legacy && info.st_dev > 0)
+        *legacy = std::to_string(info.st_dev) + suffix;
     track.size = info.st_size;
     track.modified = modifiedNs(info.st_mtimespec);
     return Status::available;
+}
+
+} // namespace
+
+auto stamp(const std::filesystem::path &path, Track &track) -> Status
+{
+    return readStamp(path, track, nullptr);
+}
+
+auto previousMountKey(const Track &source) -> std::optional<Track>
+{
+    // Uncatalogued marks have no path history. Require the entire old mount key.
+    if (!source.identity.starts_with("mac1:") || source.path.empty() ||
+        source.path.find('\0') != std::string::npos)
+        return {};
+    const std::filesystem::path path(std::u8string(source.path.begin(), source.path.end()));
+    Track previous;
+    std::string legacy;
+    if (!path.is_absolute() || readStamp(path, previous, &legacy) != Status::available ||
+        !sameSource(source, previous) || legacy.empty())
+        return {};
+    previous.path = source.path;
+    previous.identity = std::move(legacy);
+    return previous;
 }
 
 auto probe(const std::filesystem::path &path, Format format, Track &track) -> Status

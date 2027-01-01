@@ -4,6 +4,14 @@ Arrastra una o varias carpetas y canciones a Biblioteca. También puedes elegir 
 
 El pie de Orígenes muestra la búsqueda, el avance y los errores. La tabla muestra BPM, tono y ganancia cuando están disponibles. Las mediciones de una ubicación temporal se conservan mientras navegas por sus subcarpetas. Cambiar de origen o abrir otro grupo reemplaza el trabajo temporal. La importación y el análisis de la biblioteca guardada tienen prioridad. Si falla el catálogo aún puedes explorar y analizar temporalmente.
 
+## Recuperar la biblioteca tras reiniciar el Mac
+
+Cierra la versión anterior cuando hayas terminado tu sesión y abre la entrega BibliotecaMac. Al arrancar, DJ Desktop comprueba las referencias antiguas con la ruta y los metadatos del sistema de archivos. Si solo cambió el número de montaje, migra la referencia a un identificador estable del volumen cuando está disponible. Conserva los análisis vigentes, las listas, la rejilla y las marcas guardadas. No modifica los archivos de audio. Evita alternar con versiones anteriores que desconocen este identificador.
+
+Para pistas temporales o retiradas del catálogo, la app recupera las marcas antiguas si el identificador del montaje sigue coincidiendo al cargar el archivo. Si el volumen cambió de número y no hay ruta registrada, conserva las marcas por separado sin asignarlas a otra pista.
+
+Si una pista sigue ausente, conecta su unidad o selecciónala y usa **Acciones… → Localizar…**. Si la pista fue reemplazada, comprueba el archivo antes de volver a vincularlo. Para recalcular los datos de las pistas disponibles, usa **Acciones… → Reanalizar toda la biblioteca** sin borrar el catálogo.
+
 ## Datos del archivo y análisis de DJ Desktop
 
 Las **tres barras** al final del título indican que DJ Desktop completó una medición para esa versión del archivo. Pueden aparecer aunque la pista no tenga una tonalidad fiable o sus BPM procedan de una etiqueta. En una carpeta temporal se conservan mientras esté abierta. Guarda la selección o la carpeta para conservar los resultados.

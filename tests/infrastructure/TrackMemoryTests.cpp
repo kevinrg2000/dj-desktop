@@ -1,6 +1,11 @@
 #include "infrastructure/TrackMemory.h"
 
 #include "domain/FileAnalysis.h"
+#include "infrastructure/MediaInfo.h"
+
+#if defined(__APPLE__)
+#include <sys/stat.h>
+#endif
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -648,4 +653,195 @@ TEST_CASE("Sparse cue edits preserve external provenance and suppress Shift-dele
     ++source.modified;
     CHECK(reopened.read(source, kDuration).cues[0] == 5.);
 }
+TEST_CASE("Rekey preserves local marks and cue suppressions across reopen", "[track-memory]")
+{
+    MemoryFixture files;
+    auto legacy = track();
+    legacy.path = "fixtures/silence.wav";
+    auto current = legacy;
+    current.identity = "stable:file1";
+    auto tags = std::make_shared<library::FileAnalysis>();
+    tags->cues[2] = library::FileCue{5., "Suppressed", {}};
+    auto expected = kFirst;
+    expected.named[0] = NamedLoop{"Inicio", 2., 4.};
+    expected.named[3] = NamedLoop{"Final", 88., kDuration};
+    expected.entry = 1.;
+    expected.exit = 92.;
+    auto otherRevision = legacy;
+    ++otherRevision.modified;
+    auto otherSize = current;
+    ++otherSize.size;
+    {
+        TrackMemory memory(files.path());
+        memory.save(legacy, kDuration, expected);
+        memory.save(otherRevision, kDuration, kSecond);
+        memory.save(otherSize, kDuration, kSecond);
+    }
+    {
+        MarkQueue queue(files.path());
+        REQUIRE(queue.submit(std::make_shared<const library::Track>(legacy), kDuration, {},
+                             1U << 2U) != 0);
+        REQUIRE(waitForResult(queue).success);
+    }
+    {
+        TrackMemory memory(files.path());
+        REQUIRE(memory.rekey(legacy, current));
+    }
+    TrackMemory reopened(files.path());
+    REQUIRE(reopened.rekey(legacy, current));
+    CHECK(reopened.read(legacy, kDuration) == TrackMarks{});
+    CHECK(reopened.read(otherRevision, kDuration) == kSecond);
+    CHECK(reopened.read(otherSize, kDuration) == kSecond);
+    current.fileTags = tags;
+    CHECK(reopened.read(current, kDuration) == expected);
+    legacy.fileTags = tags;
+    CHECK(reopened.read(legacy, kDuration).cues[2] == 5.);
+}
+
+TEST_CASE("Rekey requires matching source revisions and distinct nonempty identities",
+          "[track-memory]")
+{
+    auto legacy = track();
+    legacy.path = "fixtures/silence.wav";
+    auto current = legacy;
+    current.identity = "stable:file1";
+    TrackMemory memory(":memory:");
+    memory.save(legacy, kDuration, kFirst);
+
+    SECTION("path mismatch") { current.path = "fixtures/other.wav"; }
+    SECTION("size mismatch") { ++current.size; }
+    SECTION("modification mismatch") { ++current.modified; }
+    SECTION("same identity") { current.identity = legacy.identity; }
+    SECTION("missing legacy identity")
+    {
+        auto missing = legacy;
+        missing.identity.clear();
+        CHECK_FALSE(memory.rekey(missing, current));
+        CHECK(memory.read(legacy, kDuration) == kFirst);
+        CHECK(memory.read(current, kDuration) == TrackMarks{});
+        return;
+    }
+    SECTION("missing current identity") { current.identity.clear(); }
+
+    CHECK_FALSE(memory.rekey(legacy, current));
+    CHECK(memory.read(legacy, kDuration) == kFirst);
+    if (current.identity != legacy.identity)
+        CHECK(memory.read(current, kDuration) == TrackMarks{});
+}
+
+TEST_CASE("Rekey handles named-only rows and rejects collisions across either table",
+          "[track-memory]")
+{
+    const auto legacy = track();
+    const auto current = track("stable:file1");
+    TrackMemory memory(":memory:");
+    TrackMarks namedOnly;
+    namedOnly.named[1] = NamedLoop{"Loop", 4., 8.};
+
+    SECTION("named-only source moves")
+    {
+        memory.save(legacy, kDuration, namedOnly);
+        REQUIRE(memory.rekey(legacy, current));
+        CHECK(memory.read(legacy, kDuration) == TrackMarks{});
+        CHECK(memory.read(current, kDuration) == namedOnly);
+    }
+    SECTION("destination marks prevent moving named-only source")
+    {
+        memory.save(legacy, kDuration, namedOnly);
+        memory.save(current, kDuration, kFirst);
+        CHECK_FALSE(memory.rekey(legacy, current));
+        CHECK(memory.read(legacy, kDuration) == namedOnly);
+        CHECK(memory.read(current, kDuration) == kFirst);
+    }
+    SECTION("destination named loops prevent moving source marks")
+    {
+        memory.save(legacy, kDuration, kFirst);
+        memory.save(current, kDuration, namedOnly);
+        CHECK_FALSE(memory.rekey(legacy, current));
+        CHECK(memory.read(legacy, kDuration) == kFirst);
+        CHECK(memory.read(current, kDuration) == namedOnly);
+    }
+    SECTION("destination named loops in a different slot also collide")
+    {
+        TrackMarks otherLoop;
+        otherLoop.named[2] = NamedLoop{"Otro", 12., 15.};
+        memory.save(legacy, kDuration, namedOnly);
+        memory.save(current, kDuration, otherLoop);
+        CHECK_FALSE(memory.rekey(legacy, current));
+        CHECK(memory.read(legacy, kDuration) == namedOnly);
+        CHECK(memory.read(current, kDuration) == otherLoop);
+    }
+}
+
+TEST_CASE("Rekey rolls back both tables if the second update fails", "[track-memory]")
+{
+    MemoryFixture files;
+    const auto legacy = track();
+    const auto current = track("stable:file1");
+    TrackMemory memory(files.path());
+    auto marks = kFirst;
+    marks.named[0] = NamedLoop{"Inicio", 2., 4.};
+    memory.save(legacy, kDuration, marks);
+    const auto db = sql::open(files.path());
+    sql::execute(db.get(), "CREATE TRIGGER refuse_rekey BEFORE UPDATE OF identity ON named_loops "
+                           "BEGIN SELECT RAISE(ABORT,'fixture'); END");
+
+    CHECK_THROWS_AS(memory.rekey(legacy, current), std::runtime_error);
+    CHECK(memory.read(legacy, kDuration) == marks);
+    CHECK(memory.read(current, kDuration) == TrackMarks{});
+
+    sql::execute(db.get(), "DROP TRIGGER refuse_rekey");
+    REQUIRE(memory.rekey(legacy, current));
+    CHECK(memory.read(legacy, kDuration) == TrackMarks{});
+    CHECK(memory.read(current, kDuration) == marks);
+}
+
+#if defined(__APPLE__)
+TEST_CASE("Temporary track marks require the entire old device key", "[track-memory][remount]")
+{
+    MemoryFixture files;
+    const auto path = files.path().parent_path().parent_path() / "temporary.wav";
+    std::ofstream(path, std::ios::binary) << "stamp only";
+    auto source = library::inspect(path.string(), false);
+    REQUIRE(source.identity.starts_with("mac1:"));
+    source.rate = 48000;
+    struct stat info{};
+    REQUIRE(lstat(path.c_str(), &info) == 0);
+    auto old = source;
+    old.identity = std::to_string(info.st_dev) + source.identity.substr(41);
+    TrackMarks saved;
+    saved.cues[2] = 1.25;
+    bool migrate = true;
+    SECTION("exact match") {}
+    SECTION("same inode on a different mount")
+    {
+        old.identity = std::to_string(info.st_dev + 1LL) + source.identity.substr(41);
+        migrate = false;
+    }
+    SECTION("the file changed after loading")
+    {
+        std::ofstream(path, std::ios::app) << "modified";
+        migrate = false;
+    }
+    SECTION("the file is gone")
+    {
+        REQUIRE(std::filesystem::remove(path));
+        migrate = false;
+    }
+    {
+        TrackMemory memory(files.path());
+        memory.save(old, kDuration, saved);
+    }
+    {
+        MarkQueue queue(files.path());
+        REQUIRE(queue.submit(std::make_shared<const library::Track>(source), kDuration));
+        const auto result = waitForResult(queue);
+        REQUIRE(result.success);
+        CHECK(result.marks == (migrate ? saved : TrackMarks{}));
+    }
+    TrackMemory memory(files.path());
+    CHECK(memory.read(old, kDuration) == (migrate ? TrackMarks{} : saved));
+    CHECK(memory.read(source, kDuration) == (migrate ? saved : TrackMarks{}));
+}
+#endif
 } // namespace dj::io

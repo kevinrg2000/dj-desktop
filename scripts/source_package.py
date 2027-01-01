@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-DESTINATION = ROOT / "build/package/RitmoFX/DJ-Desktop-source.zip"
+DESTINATION = ROOT / "build/package/BibliotecaMac/DJ-Desktop-source.zip"
 FILES = (
     "AGENTS.md", "README.md", ".clang-format", ".clang-tidy", ".editorconfig", ".gitignore",
     "CMakeLists.txt", "CMakePresets.json", "cmake/Desktop.cmake", "cmake/SQLite.cmake",
@@ -17,7 +17,7 @@ FILES = (
     "docs/BENCHMARK.md", "docs/EVALUACION_STEMS.md", "docs/PLAN_SALTOS_COLA.md", "docs/design/saltos-cola.md", "docs/design/siguiente-cabina.md",
     "docs/PLAN_SELECCION_COMPASES.md", "docs/design/seleccion-compases.md",
     "docs/PLAN_COLORES_DECKS.md", "docs/design/colores-decks.html",
-    "docs/PLAN_RITMO_FX.md", "docs/PLAN_PREANALISIS.md", "docs/design/preanalisis.md",
+    "docs/PLAN_IDENTIDAD_MAC.md", "docs/PLAN_RITMO_FX.md", "docs/PLAN_PREANALISIS.md", "docs/design/preanalisis.md",
     "docs/PLAN_QUINTAS_PIANO.md", "docs/design/quintas.html", "docs/design/piano-carril.html",
     "docs/design/tomar-del-deck.html", "docs/PLAN_TOMAR_EN_VIVO.md", "docs/design/recortes-nombres.md", "docs/design/memorias-fx.md", "docs/design/bancos-sampler.md", "docs/PLAN_AJUSTE_TOMAS.md", "docs/design/seguir-tempo.md",
     "docs/PLAN_VISTAS.md", "docs/design/vistas-decks.html", "docs/PLAN_PREPARACION_MEZCLA.md", "docs/PLAN_ROLL.md", "docs/design/preparacion-mezcla.md", "docs/PLAN_RESPALDO.md", "docs/PLAN_TRANSICIONES.md", "docs/ESTADO_TRANSICIONES.md", "docs/design/siguiente-preparacion.md", "docs/PLAN_ANALISIS.md",

@@ -2430,3 +2430,79 @@ TEST_CASE("Catalog migrates energy without expiring existing analysis", "[catalo
     CHECK_FALSE(db.find(input.path)->analysis);
 }
 } // namespace dj::library
+
+namespace dj::library
+{
+TEST_CASE("Identity promotion rejects changed stamps, competing rows and stale revisions",
+          "[catalog][remount]")
+{
+    LocalCatalog files;
+    auto source = files.track("Before.wav");
+    source.identity = "16777230:1234:98765";
+    Catalog db(files.path());
+    REQUIRE(db.add({source}) == 1);
+    const auto before = db.find(source.path).value();
+    auto now = before;
+    now.identity = "mac1:12345678-1122-3344-aabb-66778899aabb:1234:98765";
+    int moves{};
+    const auto move = [&]
+    {
+        ++moves;
+        return true;
+    };
+    for (const auto *invalid : {"mac1:12345678-1122-3344-aabb-66778899aabb:1235:98765",
+                                "mac1:12345678-1122-3344-aabb-66778899aabb:1234:98766",
+                                "mac1:00000000-0000-0000-0000-000000000000:1234:98765",
+                                "mac1:bogus:1234:98765", "16777231:1234:98765"})
+    {
+        auto other = now;
+        other.identity = invalid;
+        CHECK(!db.upgradeIdentity(before, other, move));
+    }
+    auto bad = now;
+    ++bad.modified;
+    CHECK(!db.upgradeIdentity(before, bad, move));
+    bad = now;
+    --bad.size;
+    CHECK(!db.upgradeIdentity(before, bad, move));
+    bad = now;
+    bad.status = Status::denied;
+    CHECK(!db.upgradeIdentity(before, bad, move));
+    bad = before;
+    ++bad.revision;
+    CHECK(!db.upgradeIdentity(bad, now, move));
+    bad = now;
+    bad.path = files.track("Elsewhere.wav").path;
+    CHECK(!db.upgradeIdentity(before, bad, move));
+    REQUIRE(db.add({bad}) == 1);
+    CHECK(!db.upgradeIdentity(before, now, move));
+    CHECK(moves == 0);
+    db.remove(db.find(bad.path)->id);
+    CHECK(!db.upgradeIdentity(before, now, [] { return false; }));
+    CHECK_THROWS(
+        db.upgradeIdentity(before, now, []() -> bool { throw std::runtime_error("blocked"); }));
+    CHECK(db.find(source.path)->identity == before.identity);
+    REQUIRE(db.upgradeIdentity(before, now, move));
+    CHECK(!db.upgradeIdentity(before, now, move));
+    auto newVolume = now;
+    newVolume.identity[5] = 'a';
+    CHECK(!db.upgradeIdentity(now, newVolume, move));
+    CHECK(moves == 1);
+    CHECK(db.find(source.path)->identity == now.identity);
+}
+
+TEST_CASE("Malformed legacy keys cannot acquire a new volume", "[catalog][remount]")
+{
+    LocalCatalog files;
+    for (const auto *device : {"", "0", "-1", "011", "foo", "2147483648", "99999999999999999999"})
+    {
+        Catalog db(":memory:");
+        auto prior = files.track("Before.wav");
+        prior.identity = std::string(device) + ":1234:98765";
+        REQUIRE(db.add({prior}) == 1);
+        auto current = prior;
+        current.identity = "mac1:12345678-1122-3344-aabb-66778899aabb:1234:98765";
+        CHECK(!db.upgradeIdentity(db.find(prior.path).value(), current, [] { return true; }));
+    }
+}
+} // namespace dj::library

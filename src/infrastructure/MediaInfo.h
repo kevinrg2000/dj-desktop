@@ -3,6 +3,7 @@
 #include "domain/Catalog.h"
 
 #include <filesystem>
+#include <optional>
 
 namespace dj::library
 {
@@ -21,6 +22,9 @@ enum class Format
 };
 
 auto stamp(const std::filesystem::path &, Track &) -> Status;
+#if defined(__APPLE__)
+[[nodiscard]] auto previousMountKey(const Track &) -> std::optional<Track>;
+#endif
 auto probe(const std::filesystem::path &, Format, Track &) -> Status;
 auto text(const std::u8string &) -> std::string;
 } // namespace media

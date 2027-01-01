@@ -45,6 +45,8 @@ class TrackMemory final
     explicit TrackMemory(const std::filesystem::path &database);
     [[nodiscard]] auto read(const library::Track &track, double duration) -> TrackMarks;
     void save(const library::Track &track, double duration, const TrackMarks &marks);
+    // The caller must verify the file identity transition. SQLite errors propagate.
+    [[nodiscard]] auto rekey(const library::Track &legacy, const library::Track &current) -> bool;
 
   private:
     friend class MarkQueue;

@@ -11,7 +11,6 @@ namespace dj::library
 {
 namespace
 {
-constexpr auto kBatch = 64;
 constexpr auto kQueue = 32U;
 
 void prepare(const std::filesystem::path &path)
@@ -26,52 +25,16 @@ void prepare(const std::filesystem::path &path)
         std::filesystem::permissions(folder, std::filesystem::perms::owner_all);
 }
 
-auto statusOf(Catalog &db, const Track &row) -> Status
-{
-    const auto current = inspect(row.path, false);
-    if (current.status != Status::available)
-        return current.status;
-    if (!sameSource(current, row))
-        return Status::changed;
-    if (row.status == Status::protectedContent)
-        return row.status;
-    // A formerly unsupported sample rate has no decoded time base. Restore metadata
-    // before scheduling analysis, without retrying previously failed decodes.
-    if (row.rate == 0.)
-    {
-        const auto verified = inspect(row.path, true);
-        if (!sameSource(verified, row))
-            return Status::changed;
-        if (verified.status == Status::available)
-            db.add({verified});
-        return verified.status;
-    }
-    // Older catalogs recorded protected audio as incompatible. Recheck only
-    // metadata, without promoting a prior decoder failure to a playable file.
-    if (row.status == Status::incompatible)
-    {
-        const auto verified = inspect(row.path, true);
-        if (!sameSource(verified, row))
-            return Status::changed;
-        return verified.status == Status::protectedContent ? verified.status : row.status;
-    }
-    if (row.status != Status::available)
-    {
-        const auto verified = inspect(row.path, true);
-        return sameSource(verified, row) ? verified.status : Status::changed;
-    }
-    return Status::available;
-}
 } // namespace
 
-CatalogWorker::CatalogWorker(std::filesystem::path path, bool useFile)
-    : preferFile(useFile), analyzer(
-                               [this]
-                               {
-                                   const std::scoped_lock lock(mutex);
-                                   decoded = true;
-                                   wake.notify_one();
-                               }),
+CatalogWorker::CatalogWorker(std::filesystem::path path, bool useFile, std::filesystem::path marks)
+    : marksPath(std::move(marks)), preferFile(useFile), analyzer(
+                                                            [this]
+                                                            {
+                                                                const std::scoped_lock lock(mutex);
+                                                                decoded = true;
+                                                                wake.notify_one();
+                                                            }),
       thread([this, path = std::move(path)] { run(path); })
 {
 }
@@ -226,6 +189,10 @@ void CatalogWorker::run(const std::filesystem::path &path)
     {
         prepare(path);
         Catalog db(path);
+#if defined(__APPLE__)
+        // Do not publish a restorable session with the previous mount's identities.
+        restoreLegacy(db);
+#endif
         serve(db);
         return;
     }
@@ -369,29 +336,4 @@ void CatalogWorker::serve(Catalog &db)
     }
 }
 
-void CatalogWorker::checkBatch(Catalog &db)
-{
-    if (scanPass.token != cancellation)
-    {
-        cursor.reset();
-        endReanalysis(scanPass, ReanalysisState::cancelled);
-        if (scanPass.mode != AnalysisMode::automatic)
-            message = "Cancelado · Se conservan los análisis finalizados.";
-        return;
-    }
-    const auto tracks = db.batch(*cursor, kBatch);
-    for (const auto &track : tracks)
-    {
-        const auto status = statusOf(db, track);
-        if (status != track.status)
-            db.status(track.id, track.revision, status);
-        cursor = track.id;
-    }
-    if (tracks.size() < kBatch)
-    {
-        cursor.reset();
-        if (!job && (scanPass.mode != AnalysisMode::automatic || !cache.analyzing))
-            beginAnalysis(db, scanPass);
-    }
-}
 } // namespace dj::library

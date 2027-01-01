@@ -123,7 +123,8 @@ class CatalogWorker final
 {
   public:
     using Change = std::function<std::string(Catalog &)>;
-    explicit CatalogWorker(std::filesystem::path, bool useFile = true);
+    explicit CatalogWorker(std::filesystem::path, bool useFile = true,
+                           std::filesystem::path marks = {});
     void setAnalysisSource(bool useFile) { preferFile.store(useFile); }
     ~CatalogWorker();
     CatalogWorker(const CatalogWorker &) = delete;
@@ -186,6 +187,7 @@ class CatalogWorker final
     void importBatch(Catalog &);
     void previewBatch(Catalog *, std::uint64_t, std::optional<ImportSelection>);
     void checkBatch(Catalog &);
+    void restoreLegacy(Catalog &);
     void publish(Catalog &, bool changed);
     void notifyChange();
     void requestAnalysis(AnalysisMode);
@@ -244,6 +246,7 @@ class CatalogWorker final
         ReanalysisRowState state;
     };
     std::unordered_map<Id, Outcome> reanalysisOutcomes;
+    const std::filesystem::path marksPath;
     std::atomic<bool> preferFile;
     io::DeckLoader analyzer;
     std::jthread thread;

@@ -67,9 +67,9 @@ set(DJ_CATALOG_CPP src/infrastructure/AnalysisChoice.cpp src/infrastructure/File
     src/infrastructure/TagFields.cpp src/infrastructure/DjMarkers.cpp src/infrastructure/MixedKeyTags.cpp
     src/infrastructure/SettingsCopy.cpp src/infrastructure/CopyMarks.cpp
     src/infrastructure/catalog/CatalogGrid.cpp src/infrastructure/catalog/CatalogAnalysis.cpp
-    src/infrastructure/PadStore.cpp src/infrastructure/TrackMemory.cpp src/infrastructure/TrackMemorySchema.cpp src/infrastructure/FolderImport.cpp src/features/waveform/TrackPreparation.cpp src/features/waveform/BandBalance.cpp src/app/CatalogPreparation.cpp src/app/CatalogResults.cpp src/infrastructure/catalog/CatalogSuggestion.cpp
-    src/infrastructure/MediaInfo.cpp src/app/CatalogWorker.cpp src/app/CatalogImport.cpp
-    src/infrastructure/catalog/Catalog.cpp src/infrastructure/catalog/CatalogPage.cpp src/infrastructure/catalog/CatalogLists.cpp
+    src/infrastructure/PadStore.cpp src/infrastructure/TrackMemory.cpp src/infrastructure/MarkQueue.cpp src/infrastructure/TrackMemorySchema.cpp src/infrastructure/FolderImport.cpp src/features/waveform/TrackPreparation.cpp src/features/waveform/BandBalance.cpp src/app/CatalogPreparation.cpp src/app/CatalogResults.cpp src/infrastructure/catalog/CatalogSuggestion.cpp
+    src/infrastructure/MediaInfo.cpp src/app/CatalogWorker.cpp src/app/CatalogVerification.cpp src/app/CatalogImport.cpp
+    src/infrastructure/catalog/Catalog.cpp src/infrastructure/catalog/CatalogIdentity.cpp src/infrastructure/catalog/CatalogPage.cpp src/infrastructure/catalog/CatalogLists.cpp
     src/infrastructure/catalog/CatalogSmart.cpp src/infrastructure/catalog/CatalogHistory.cpp
     src/infrastructure/catalog/CatalogSchema.cpp src/infrastructure/catalog/CatalogSearch.cpp
     src/infrastructure/catalog/Sqlite.cpp)

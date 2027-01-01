@@ -37,6 +37,9 @@ class Catalog
     auto batch(Id after, int limit, bool forAnalysis = false) -> std::vector<Track>;
     // Returns -1 on cancellation. The whole uncommitted batch is rolled back.
     auto add(const std::vector<Track> &, const std::function<bool()> &cancelled = {}) -> int;
+    auto legacyBatch(Id after, int limit) -> std::vector<Track>;
+    auto upgradeIdentity(const Track &old, const Track &current,
+                         const std::function<bool()> &moveMarks) -> bool;
     void status(Id id, Id revision, Status);
     void relink(Id id, Id revision, const Track &replacement);
     void saveGrid(const Track &expected, std::optional<grid::BeatGrid> value);

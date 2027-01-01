@@ -1,6 +1,7 @@
 #include "app/Library.h"
 
 #include "app/CatalogWorker.h"
+#include "app/OutputPreferences.h"
 #include "app/SessionText.h"
 #include "app/Text.h"
 #include "infrastructure/MediaInfo.h"
@@ -33,6 +34,17 @@ auto location(const std::filesystem::path &selected) -> std::filesystem::path
 #endif
 }
 
+auto marksLocation(const std::filesystem::path &selected) -> std::filesystem::path
+{
+    if (!selected.empty())
+        return {};
+    const auto file = app::OutputPreferences::location();
+    if (file == juce::File{})
+        return {};
+    const auto path = file.getSiblingFile("marks.sqlite3").getFullPathName().toStdString();
+    return std::u8string(path.begin(), path.end());
+}
+
 auto eligible(const std::optional<Saved> &saved) -> bool
 {
     return saved && saved->track.status == Status::available &&
@@ -45,7 +57,8 @@ auto eligible(const std::optional<Saved> &saved) -> bool
 struct Library::Impl
 {
     Impl(app::Session &owner, const std::filesystem::path &database)
-        : session(owner), worker(location(database), owner.preferFileAnalysis())
+        : session(owner),
+          worker(location(database), owner.preferFileAnalysis(), marksLocation(database))
     {
     }
 

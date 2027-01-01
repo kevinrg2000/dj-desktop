@@ -1,5 +1,6 @@
 #include "app/CatalogWorker.h"
 #include "infrastructure/MediaInfo.h"
+#include "infrastructure/TrackMemory.h"
 #include "infrastructure/catalog/Catalog.h"
 
 #include <algorithm>
@@ -537,3 +538,96 @@ TEST_CASE("Temporary preview of several roots is cancellable, bounded and never 
     CHECK(selected.page.rows.size() == 1);
     CHECK(selected.sources.total == 1);
 }
+
+#if defined(__APPLE__)
+TEST_CASE("The first library snapshot after remount keeps analysis, session and marks",
+          "[catalog][remount]")
+{
+    Sandbox box;
+    const auto path = box.root / "source.wav";
+    const auto catalog = box.root / "catalog.sqlite3";
+    const auto marks = box.root / "marks.sqlite3";
+    writeSilence(path);
+    const auto current = inspect(pathText(path), true);
+    REQUIRE(current.status == Status::available);
+    REQUIRE(current.identity.starts_with("mac1:"));
+    auto legacy = current;
+    legacy.identity = "16777230" + current.identity.substr(41);
+    const Analysis measured{4, 48000, 12345, 0, 0, 7, -1., .8, .3};
+    dj::io::TrackMarks cues;
+    cues.cues[3] = 1. / 48000.;
+    {
+        Catalog db(catalog);
+        REQUIRE(db.add({legacy}) == 1);
+        legacy = db.find(legacy.path).value();
+        db.saveAnalysis(legacy, measured);
+        db.saveGrid(legacy, dj::grid::BeatGrid{12400, 1});
+        db.favorite(legacy.id, true);
+        db.append(db.create("Set"), legacy.id);
+        db.save(Memory{Saved{legacy, 1, 48000, legacy.revision}, std::nullopt});
+        db.status(legacy.id, legacy.revision, Status::changed);
+        dj::io::TrackMemory memory(marks);
+        memory.save(legacy, legacy.seconds, cues);
+        SECTION("normal upgrade") {}
+        SECTION("restart after the marks commit") { REQUIRE(memory.rekey(legacy, current)); }
+    }
+    for (int visit = 0; visit < 2; ++visit)
+    {
+        {
+            CatalogWorker worker(catalog, true, marks);
+            const auto ready = awaitResult(worker, [](const auto &r) { return r.ready; });
+            const auto &row = rowAt(ready, path);
+            CHECK(row.status == Status::available);
+            CHECK(sameSource(current, row));
+            CHECK(row.id == legacy.id);
+            CHECK(row.revision == legacy.revision);
+            CHECK(row.favorite);
+            REQUIRE(row.grid);
+            CHECK(row.grid->bpm100 == 12400);
+            REQUIRE(row.analysis);
+            CHECK(row.analysis.value() == measured);
+            REQUIRE(ready.sources.saved[0]);
+            CHECK(ready.sources.saved[0]->frame == 1);
+            CHECK(sameSource(ready.sources.saved[0]->track, current));
+            REQUIRE(ready.sources.lists.size() == 1);
+            CHECK(ready.sources.lists.front().count == 1);
+        }
+        dj::io::TrackMemory memory(marks);
+        CHECK(memory.read(current, current.seconds) == cues);
+        CHECK(memory.read(legacy, legacy.seconds) == dj::io::TrackMarks{});
+    }
+    REQUIRE(std::filesystem::remove(path));
+    writeSilence(path);
+    CatalogWorker worker(catalog, true, marks);
+    const auto changed = awaitResult(
+        worker, [&](const auto &r)
+        { return r.ready && !r.page.rows.empty() && rowAt(r, path).status == Status::changed; });
+    CHECK(rowAt(changed, path).identity == current.identity);
+}
+
+TEST_CASE("An unreadable marks store preserves legacy keys and unrelated library rows",
+          "[catalog][remount]")
+{
+    Sandbox box;
+    const auto path = box.root / "legacy.wav";
+    const auto other = box.root / "stable.wav";
+    const auto catalog = box.root / "catalog.sqlite3";
+    const auto marks = box.root / "marks.sqlite3";
+    writeSilence(path);
+    writeSilence(other);
+    auto legacy = inspect(pathText(path), true);
+    REQUIRE(legacy.identity.starts_with("mac1:"));
+    legacy.identity = "16777230" + legacy.identity.substr(41);
+    {
+        Catalog db(catalog);
+        REQUIRE(db.add({legacy, inspect(pathText(other), true)}) == 2);
+        std::ofstream(marks) << "invalid marks database";
+    }
+    CatalogWorker worker(catalog, true, marks);
+    const auto ready = awaitResult(worker, [](const auto &r) { return r.ready; });
+    CHECK(rowAt(ready, other).status == Status::available);
+    CHECK(rowAt(ready, path).identity == legacy.identity);
+    CHECK(rowAt(ready, path).status == Status::changed);
+    CHECK(ready.message.find("marcas") != std::string::npos);
+}
+#endif

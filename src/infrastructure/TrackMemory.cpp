@@ -1,6 +1,7 @@
 #include "infrastructure/TrackMemory.h"
 
 #include "domain/FileAnalysis.h"
+#include "infrastructure/MediaInfo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +17,6 @@ constexpr auto kLoopBit = 1U << TrackMarks::kCueCount;
 static_assert(TrackMarks::kNamedLoopCount == 4);
 static_assert(TrackMarks::kTransitionMask ==
               (TrackMarks::namedLoopBit(TrackMarks::kNamedLoopCount - 1) << 1U));
-constexpr auto kEditMask = (TrackMarks::kTransitionMask << 1U) - 1U;
 
 auto validSource(const library::Track &track, double duration) -> bool
 {
@@ -98,6 +98,18 @@ void bindSource(sql::Statement &statement, const library::Track &track)
     statement.bind(1, track.identity);
     statement.bind(2, track.size);
     statement.bind(3, track.modified);
+}
+
+auto hasStoredMarks(sqlite3 *db, const library::Track &track) -> bool
+{
+    sql::Statement row(db, R"SQL(
+        SELECT 1 FROM track_marks WHERE identity=?1 AND size=?2 AND modified=?3
+        UNION ALL
+        SELECT 1 FROM named_loops WHERE identity=?1 AND size=?2 AND modified=?3
+        LIMIT 1
+    )SQL");
+    bindSource(row, track);
+    return row.step();
 }
 
 void bindPosition(sql::Statement &statement, int index, std::optional<double> value)
@@ -191,6 +203,18 @@ auto TrackMemory::read(const library::Track &track, double duration) -> TrackMar
 {
     if (!validSource(track, duration))
         return {};
+#if defined(__APPLE__)
+    if (!hasStoredMarks(db.get(), track))
+    {
+        const auto legacy = library::media::previousMountKey(track);
+        if (legacy && hasStoredMarks(db.get(), *legacy) && !rekey(*legacy, track))
+        {
+            // A concurrent migration may have supplied this exact destination.
+            if (!hasStoredMarks(db.get(), track))
+                throw std::runtime_error("No se pudieron recuperar las marcas.");
+        }
+    }
+#endif
     sql::Transaction snapshot(db.get(), false);
     auto marks = readMarks(track, duration);
     overlayFileCues(marks, track, duration, readSuppressedCues(track));
@@ -258,6 +282,32 @@ void TrackMemory::save(const library::Track &track, double duration, const Track
     write.commit();
 }
 
+auto TrackMemory::rekey(const library::Track &legacy, const library::Track &current) -> bool
+{
+    if (legacy.path != current.path || legacy.size != current.size ||
+        legacy.modified != current.modified || legacy.identity.empty() ||
+        current.identity.empty() || legacy.identity == current.identity)
+        return false;
+
+    sql::Transaction write(db.get());
+    if (!hasStoredMarks(db.get(), legacy))
+        return true;
+    if (hasStoredMarks(db.get(), current))
+        return false;
+
+    for (const auto *query :
+         {"UPDATE track_marks SET identity=?4 WHERE identity=?1 AND size=?2 AND modified=?3",
+          "UPDATE named_loops SET identity=?4 WHERE identity=?1 AND size=?2 AND modified=?3"})
+    {
+        sql::Statement update(db.get(), query);
+        bindSource(update, legacy);
+        update.bind(4, current.identity);
+        update.finish();
+    }
+    write.commit();
+    return true;
+}
+
 auto TrackMemory::edit(const library::Track &track, double duration, const TrackMarks &edits,
                        unsigned dirty) -> TrackMarks
 {
@@ -323,64 +373,4 @@ void TrackMemory::writeMarks(const library::Track &track, const TrackMarks &mark
     update.finish();
 }
 
-MarkQueue::MarkQueue(std::filesystem::path path) : file(std::move(path)), worker([this] { run(); })
-{
-}
-
-MarkQueue::~MarkQueue()
-{
-    {
-        const std::scoped_lock lock(mutex);
-        closing = true;
-    }
-    ready.notify_one();
-    worker.join();
-}
-
-auto MarkQueue::submit(std::shared_ptr<const library::Track> source, double duration,
-                       TrackMarks marks, unsigned dirty) -> std::uint64_t
-{
-    const std::scoped_lock lock(mutex);
-    if (!source || (dirty & ~kEditMask) != 0 || sent - taken == jobs.size() || closing)
-        return 0;
-    jobs[sent % jobs.size()] = {std::move(source), duration, std::move(marks), dirty};
-    ready.notify_one();
-    return ++sent;
-}
-auto MarkQueue::poll() -> std::optional<Result>
-{
-    const std::scoped_lock lock(mutex);
-    if (taken == finished)
-        return {};
-    return std::move(results[taken++ % results.size()]);
-}
-
-void MarkQueue::run()
-{
-    std::optional<TrackMemory> db;
-    for (;;)
-    {
-        std::unique_lock lock(mutex);
-        ready.wait(lock, [this] { return closing || sent != finished; });
-        if (sent == finished)
-            return;
-        const auto request = std::move(jobs[finished % jobs.size()]);
-        Result result{finished + 1, {}, false};
-        lock.unlock();
-        try
-        {
-            if (!db)
-                db.emplace(file);
-            result.marks =
-                db->edit(*request.source, request.duration, request.marks, request.dirty);
-            result.success = true;
-        }
-        catch (const std::exception &)
-        {
-            result.success = false;
-        }
-        lock.lock();
-        results[finished++ % results.size()] = std::move(result);
-    }
-}
 } // namespace dj::io

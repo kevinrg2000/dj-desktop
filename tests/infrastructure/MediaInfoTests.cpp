@@ -5,6 +5,14 @@
 #include <fstream>
 #include <string_view>
 
+#if defined(__APPLE__)
+#include <array>
+#include <sys/attr.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <uuid/uuid.h>
+#endif
+
 namespace dj::library
 {
 namespace
@@ -107,6 +115,65 @@ TEST_CASE("Catalog stamps detect local changes and keep Unicode paths intact")
     CHECK(newer.modified != original.modified);
     CHECK(newer.size == original.size);
 }
+
+TEST_CASE("Catalog stamps distinguish a replacement with the same size and modification time")
+{
+    const TempFolder fixture;
+    const auto file = fixture.path / "Silence.wav";
+    const auto replacement = fixture.path / "Replacement.wav";
+    const auto bytes = silentWave(16);
+    write(file, bytes);
+    write(replacement, bytes);
+    std::filesystem::last_write_time(replacement, std::filesystem::last_write_time(file));
+    const auto original = inspect(utf8(file), false);
+    REQUIRE(original.status == Status::available);
+    std::filesystem::rename(file, fixture.path / "Original.wav");
+    std::filesystem::rename(replacement, file);
+    const auto current = inspect(utf8(file), false);
+    REQUIRE(current.status == Status::available);
+    CHECK(current.identity != original.identity);
+    CHECK(current.size == original.size);
+    CHECK(current.modified == original.modified);
+}
+
+#if defined(__APPLE__)
+TEST_CASE("Mac catalog stamps use the volume UUID and preserve nanosecond timestamps")
+{
+    const TempFolder fixture;
+    const auto file = fixture.path / "Silence.wav";
+    write(file, silentWave(16));
+    struct stat info{};
+    REQUIRE(lstat(file.c_str(), &info) == 0);
+
+    struct attrlist request{};
+    request.bitmapcount = ATTR_BIT_MAP_COUNT;
+    request.volattr = ATTR_VOL_INFO | ATTR_VOL_UUID;
+    struct
+    {
+        std::uint32_t length;
+        uuid_t uuid;
+    } attributes{};
+    auto volume = std::to_string(info.st_dev);
+    if (getattrlist(file.c_str(), &request, &attributes, sizeof(attributes), FSOPT_NOFOLLOW) == 0 &&
+        attributes.length == sizeof(attributes) && uuid_is_null(attributes.uuid) == 0)
+    {
+        constexpr std::size_t kUuidTextSize = 37;
+        std::array<char, kUuidTextSize> uuid{};
+        uuid_unparse_lower(attributes.uuid, uuid.data());
+        volume = std::string("mac1:") + uuid.data();
+    }
+
+    const auto original = inspect(utf8(file), false);
+    REQUIRE(original.status == Status::available);
+    constexpr std::int64_t kNanosecondsPerSecond = 1'000'000'000;
+    const auto birth =
+        info.st_birthtimespec.tv_sec * kNanosecondsPerSecond + info.st_birthtimespec.tv_nsec;
+    CHECK(original.identity ==
+          volume + ":" + std::to_string(info.st_ino) + ":" + std::to_string(birth));
+    CHECK(original.modified ==
+          info.st_mtimespec.tv_sec * kNanosecondsPerSecond + info.st_mtimespec.tv_nsec);
+}
+#endif
 
 TEST_CASE("Catalog reads WAV duration from headers for supported PCM widths and float")
 {
