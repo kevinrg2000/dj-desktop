@@ -207,21 +207,32 @@ void checkCatalogue(Rig &rig)
 
     rig.search.setText("Alfa", false);
     rig.search.onTextChange();
-    rig.wait([] { return true; }, "publish text search matches");
-    if (rig.model.page.total != 102 || rig.model.page.tones.keys[0] != 102)
-        throw std::runtime_error(
-            ("count only text search matches: " + juce::String(rig.model.page.total) +
-             " results, " + juce::String(rig.model.page.tones.keys[0]) + " Do mayor, " +
-             rig.model.notice)
-                .toStdString());
+    rig.wait([&] { return rig.model.page.total == 1 && rig.model.page.tones.keys[0] == 1; },
+             "the global search counts Alfa once across repeated playlist occurrences");
+    const auto selectedOrigin = [&]
+    { return rig.origins.getListBoxModel()->getNameForRow(rig.origins.getSelectedRow()); };
+    check(selectedOrigin().startsWith("Todas") && rig.model.page.rows.at(0).item == 0,
+          "search from a playlist switches to the global catalog");
     juce::Component &empty = rig.key(7);
     check(empty.keyPressed(juce::KeyPress{juce::KeyPress::spaceKey}),
           "activate a zero-count fifths sector with Space");
     rig.wait([&] { return rig.model.page.total == 0; }, "zero-count wedge filters to no results");
+    rig.search.setText("ALFA", false);
+    rig.search.onTextChange();
+    rig.wait([&] { return rig.model.page.total == 0 && rig.model.page.tones.keys[0] == 1; },
+             "changing global search text preserves the active tone filter");
+    check(rig.key(7).getToggleState(), "the same fifths sector remains selected");
     find<juce::Button>(rig.wheel, "library-fifths-all").onClick();
-    rig.wait([&] { return rig.model.page.total == 102; }, "all tones preserve search text");
-    check(rig.search.getText() == "Alfa" && rig.table.getTableListBoxModel()->getNumRows() == 102,
+    rig.wait([&] { return rig.model.page.total == 1; }, "all tones preserve search text");
+    check(rig.search.getText() == "ALFA" && rig.table.getTableListBoxModel()->getNumRows() == 1,
           "clearing tone leaves the search and all of its rows intact");
+    rig.search.setText({}, false);
+    rig.search.onTextChange();
+    rig.wait([&] { return rig.model.page.total == 104 && rig.model.page.tones.keys[0] == 102; },
+             "clearing global search restores every playlist occurrence");
+    check(selectedOrigin().startsWith("Prueba de quintas") && rig.table.getSelectedRow() == 103 &&
+              rig.model.page.rows.at(103).item == occurrence,
+          "restoring the sorted playlist selects the exact original occurrence");
     for (const int width : {1100, 1120, 1199, 1280, 960})
     {
         rig.browser.setSize(width, 570);
@@ -229,6 +240,18 @@ void checkCatalogue(Rig &rig)
         check(manage.isVisible() && manage.getWidth() >= 128 && rig.search.getWidth() >= 76,
               "playlist management and search fit together with fifths open");
     }
+    rig.table.deselectAllRows();
+    rig.search.setText("Alfa", false);
+    rig.search.onTextChange();
+    rig.wait([&] { return rig.model.page.total == 1; }, "search without an initial selection");
+    rig.search.setText({}, false);
+    rig.search.onTextChange();
+    rig.wait([&] { return rig.model.page.total == 104; }, "restore the playlist without a target");
+    const auto generation = rig.session.loadGeneration(audio::Deck::a);
+    rig.browser.load(audio::Deck::a);
+    check(rig.table.getSelectedRow() == -1 &&
+              rig.session.loadGeneration(audio::Deck::a) == generation,
+          "missing return identity cannot arm Load on the first playlist item");
     rig.source("Historial");
     rig.wait([&] { return rig.model.page.total == 3; }, "switch to stored play history");
     checkToneColumn(rig);
@@ -347,5 +370,35 @@ void checkFifthsWheel()
     fixture::capture(rig.browser, gallery, "quintas-1280");
     rig.browser.setSize(1920, 920);
     fixture::capture(rig.browser, gallery, "quintas-1920", 2);
+    const WheelFixture separate;
+    const fixture::SilentFile outside(separate.directory, "Outside", 48000, 16);
+    rig.browser.openFolder(separate.directory);
+    rig.wait(
+        [&]
+        {
+            return rig.table.getNumRows() == 1 &&
+                   rig.table.getListBoxModel()->getNameForRow(0).contains("Outside");
+        },
+        "open a separate folder without saving it");
+    rig.table.selectRow(0);
+    rig.search.setText("lfa", false);
+    rig.search.onTextChange();
+    rig.wait(
+        [&]
+        {
+            return rig.model.page.total == 1 && rig.table.getNumRows() == 1 &&
+                   rig.table.getListBoxModel()->getNameForRow(0).contains("Alfa");
+        },
+        "search for an internal fragment outside the current folder");
+    fixture::capture(rig.browser, gallery, "busqueda-global");
+    rig.search.setText({}, false);
+    rig.search.onTextChange();
+    rig.wait(
+        [&]
+        {
+            return rig.model.sources.total == 3 && rig.table.getSelectedRow() == 0 &&
+                   rig.table.getListBoxModel()->getNameForRow(0).contains("Outside");
+        },
+        "restore the unsaved folder and its selection without importing the file");
     checkTemporary(rig, isolated.directory);
 }

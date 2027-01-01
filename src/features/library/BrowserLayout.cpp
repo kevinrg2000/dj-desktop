@@ -82,12 +82,7 @@ void TrackBrowser::configureControls()
     search.setColour(juce::TextEditor::outlineColourId, style::kRail);
     search.setColour(juce::TextEditor::focusedOutlineColourId, style::kFocus);
     search.setTextToShowWhenEmpty(tr("Buscar pistas, artistas y más"), style::kSecondary);
-    search.onTextChange = [this]
-    {
-        leaveSources();
-        preferred = juce::File{};
-        searchPage();
-    };
+    search.onTextChange = [this] { editSearch(); };
     search.onEscapeKey = [this] { search.clear(); };
     search.onNext = [this] { table.focusSelection(); };
     clearSearch.onClick = [this]
@@ -383,9 +378,15 @@ void TrackBrowser::updateFooter()
                            ? juce::String::fromUTF8(query.genre.c_str())
                            : tr("Filtros y orden"));
     favorite.setButtonText(track && track->favorite ? tr("Quitar favorita") : tr("Favorita"));
-    search.setTextToShowWhenEmpty(temporary ? tr("Buscar por nombre")
-                                  : docked  ? tr("Buscar título, artista o álbum")
-                                            : tr("Buscar pistas, artistas y más"),
+    const auto globalSearch = source.kind == Origin::catalog || source.kind == Origin::folder ||
+                              source.kind == Origin::playlist || source.kind == Origin::smart ||
+                              (temporary && libraryModel.ready && libraryModel.sources.total > 0);
+    search.setTitle(globalSearch ? tr("Buscar en toda la biblioteca")
+                                 : tr("Buscar en el origen elegido"));
+    search.setTextToShowWhenEmpty(globalSearch ? tr("Buscar en toda la biblioteca")
+                                  : temporary  ? tr("Buscar en esta carpeta")
+                                  : docked     ? tr("Buscar título, artista o álbum")
+                                               : tr("Buscar pistas, artistas y más"),
                                   style::kSecondary);
     if (layoutChanged || noticeLayoutChanged)
         resized();

@@ -651,11 +651,13 @@ void checkBrowser()
 #endif
     checkSuggestions();
     const TestFolder folder, initial;
-    const auto first = folder.file.getChildFile("01.wav");
-    const auto second = folder.file.getChildFile(juce::String::fromUTF8("02 Ñ.WAV"));
+    const auto location = folder.file.getChildFile(juce::String::fromUTF8("Música"));
+    expect(location.createDirectory().wasOk(), "create accented folder for fragment search");
+    const auto first = location.getChildFile("01.wav");
+    const auto second = location.getChildFile(juce::String::fromUTF8("02 Ñ.WAV"));
     putSilentWav(first);
     putSilentWav(second);
-    expect(folder.file.getChildFile("no-audio.txt").create().wasOk(), "create unsupported fixture");
+    expect(location.getChildFile("no-audio.txt").create().wasOk(), "create unsupported fixture");
     putSilentWav(initial.file.getChildFile("discard.wav"));
 
     BrowserFixture test;
@@ -663,7 +665,7 @@ void checkBrowser()
     auto &list = childOf<juce::ListBox>(browser);
     browser.setSize(960, 50);
     browser.openFolder(initial.file);
-    browser.openFolder(folder.file);
+    browser.openFolder(location);
     test.waitFor([&list](const auto &) { return list.getListBoxModel()->getNumRows() == 2; },
                  "index only eligible files in the most recent folder");
     expect(!browser.expanded(), "browser begins collapsed");
@@ -690,12 +692,19 @@ void checkBrowser()
     expect(browser.expanded(), "browse press expands list");
     browser.setSize(960, 260);
     auto &search = childOf<juce::TextEditor>(browser);
-    for (const auto *query : {"\xc3\xb1", "n\xcc\x83"})
+    const auto filter = [&](const char *query)
     {
         search.setText(juce::String::fromUTF8(query), false);
         search.onTextChange();
-        expect(list.getListBoxModel()->getNumRows() == 1,
-               "filter matches both composed and decomposed Unicode");
+        return list.getListBoxModel()->getNumRows();
+    };
+    expect(filter(" ") == 2, "blank query shows all temporary tracks");
+    expect(filter("!?_+ 🎵") == 0, "symbol-only query matches no temporary tracks");
+    expect(filter("USI,02+missing") == 0, "all fragments must match the same row");
+    for (const auto *query : {"\xc3\xb1", "n\xcc\x83", "N/USI 02"})
+    {
+        expect(filter(query) == 1,
+               "temporary search matches Unicode and unordered fragments across fields");
     }
     browser.load(Deck::b);
     test.waitFor(

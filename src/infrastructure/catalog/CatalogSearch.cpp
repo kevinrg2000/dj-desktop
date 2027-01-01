@@ -170,7 +170,7 @@ auto normalized(std::string_view value) -> std::string
 }
 #endif
 
-struct PrefixQuery
+struct Fragments
 {
     int terms{};
     std::string value;
@@ -178,21 +178,14 @@ struct PrefixQuery
 
 auto acceptToken(void *opaque, int, const char *token, int size, int, int) noexcept -> int
 {
-    auto &query = *static_cast<PrefixQuery *>(opaque);
+    auto &query = *static_cast<Fragments *>(opaque);
     if (query.terms == kMaxTerms)
         return SQLITE_DONE;
     try
     {
         if (query.terms++ > 0)
-            query.value += " AND ";
-        query.value += '"';
-        for (const auto c : std::string_view(token, static_cast<std::size_t>(size)))
-        {
-            if (c == '"')
-                query.value += '"';
-            query.value += c;
-        }
-        query.value += "\"*";
+            query.value += ' ';
+        query.value.append(token, static_cast<std::size_t>(size));
         return SQLITE_OK;
     }
     catch (const std::bad_alloc &)
@@ -214,6 +207,98 @@ auto tokenizerApi(sqlite3 *db) -> fts5_api &
     if (api == nullptr)
         throw std::runtime_error("SQLite no incluye el índice de búsqueda FTS5.");
     return *api;
+}
+
+auto createTokenizer(sqlite3 *db, fts5_tokenizer &tokenizer) -> Fts5Tokenizer *
+{
+    auto &api = tokenizerApi(db);
+
+    void *context = nullptr;
+    sql::check(api.xFindTokenizer(&api, "unicode61", &context, &tokenizer));
+    std::array<const char *, 2> options{"remove_diacritics", "2"};
+    Fts5Tokenizer *raw = nullptr;
+    sql::check(tokenizer.xCreate(context, options.data(), static_cast<int>(options.size()), &raw));
+    return raw;
+}
+
+struct Tokenizer
+{
+    fts5_tokenizer api{};
+    std::unique_ptr<Fts5Tokenizer, decltype(api.xDelete)> instance;
+
+    explicit Tokenizer(sqlite3 *db) : instance(nullptr, nullptr)
+    {
+        auto *raw = createTokenizer(db, api);
+        instance = decltype(instance)(raw, api.xDelete);
+    }
+
+    auto scan(std::string_view text, void *state, int flags, decltype(&acceptToken) callback) const
+        -> int
+    {
+        return api.xTokenize(instance.get(), state, flags, text.data(),
+                             static_cast<int>(text.size()), callback);
+    }
+};
+
+struct Match
+{
+    std::array<std::string_view, kMaxTerms> terms{};
+    std::size_t left{};
+
+    explicit Match(std::string_view query)
+    {
+        while (!query.empty() && left < terms.size())
+        {
+            const auto space = query.find(' ');
+            terms[left++] = query.substr(0, space);
+            if (space == std::string_view::npos)
+                break;
+            query.remove_prefix(space + 1);
+        }
+    }
+};
+
+auto matchToken(void *opaque, int, const char *token, int size, int, int) noexcept -> int
+{
+    auto &match = *static_cast<Match *>(opaque);
+    const std::string_view word(token, static_cast<std::size_t>(size));
+    for (auto i = match.left; i > 0; --i)
+        if (word.find(match.terms[i - 1]) != std::string_view::npos)
+            match.terms[i - 1] = match.terms[--match.left];
+    return match.left == 0 ? SQLITE_DONE : SQLITE_OK;
+}
+
+auto column(sqlite3_value *value) noexcept -> std::string_view
+{
+    const void *data = sqlite3_value_text(value);
+    if (!data)
+        return {};
+    return {static_cast<const char *>(data), static_cast<std::size_t>(sqlite3_value_bytes(value))};
+}
+
+void matches(sqlite3_context *context, int count, sqlite3_value **fields) noexcept
+{
+    const auto &tokenizer = *static_cast<const Tokenizer *>(sqlite3_user_data(context));
+    Match match(column(fields[0]));
+    for (int i = 1; i < count && match.left > 0; ++i)
+    {
+        auto value = column(fields[i]);
+        if (i == count - 1)
+        {
+            const auto slash = value.find_last_of("/\\");
+            if (slash != std::string_view::npos)
+                value.remove_prefix(slash + 1);
+        }
+        if (value.empty())
+            continue;
+        const auto result = tokenizer.scan(value, &match, FTS5_TOKENIZE_DOCUMENT, matchToken);
+        if (result != SQLITE_OK && result != SQLITE_DONE)
+        {
+            sqlite3_result_error_code(context, result);
+            return;
+        }
+    }
+    sqlite3_result_int(context, match.left == 0);
 }
 
 auto truncate(std::string_view value) -> std::string_view
@@ -238,29 +323,27 @@ auto key(std::string_view value) -> std::string
 
 void registerNaturalOrder(sqlite3 *db)
 {
+    auto tokenizer = std::make_unique<Tokenizer>(db);
+    // SQLite owns the tokenizer even if function registration fails.
+    sql::check(sqlite3_create_function_v2(
+        db, "dj_fragments", 7, SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_DIRECTONLY,
+        tokenizer.release(), matches, nullptr, nullptr,
+        [](void *raw) { std::unique_ptr<Tokenizer> owner(static_cast<Tokenizer *>(raw)); }));
     sql::check(sqlite3_create_collation(db, "dj_natural", SQLITE_UTF8, nullptr, naturalCompare));
 }
 
 auto expression(sqlite3 *db, std::string_view value) -> std::optional<std::string>
 {
-    const auto folded = key(truncate(value));
+    const auto text = truncate(value);
+    const auto folded = key(text);
     if (std::ranges::all_of(
             folded,
             [](char c) { return std::string_view(" \t\r\n").find(c) != std::string_view::npos; }))
         return std::nullopt;
-    auto &api = tokenizerApi(db);
-    fts5_tokenizer tokenizer{};
-    void *context = nullptr;
-    sql::check(api.xFindTokenizer(&api, "unicode61", &context, &tokenizer));
-    std::array<const char *, 2> options{"remove_diacritics", "2"};
-    Fts5Tokenizer *raw = nullptr;
-    sql::check(tokenizer.xCreate(context, options.data(), static_cast<int>(options.size()), &raw));
-    const std::unique_ptr<Fts5Tokenizer, decltype(tokenizer.xDelete)> instance(raw,
-                                                                               tokenizer.xDelete);
-    PrefixQuery query;
-    const auto result =
-        tokenizer.xTokenize(instance.get(), &query, FTS5_TOKENIZE_QUERY, folded.data(),
-                            static_cast<int>(folded.size()), acceptToken);
+    const Tokenizer tokenizer(db);
+    Fragments query;
+    // Use the same Unicode folding for both sides, including letters such as sharp s.
+    const auto result = tokenizer.scan(text, &query, FTS5_TOKENIZE_QUERY, acceptToken);
     if (result != SQLITE_DONE)
         sql::check(result);
     return query.value;

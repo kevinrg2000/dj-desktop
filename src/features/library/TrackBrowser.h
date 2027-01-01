@@ -155,6 +155,16 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     void rebuildSources();
     void rebuildList(bool preserve = true);
     void searchPage(bool reset = true);
+    void editSearch();
+    struct SearchReturn
+    {
+        Source origin;
+        library::Query filter;
+        library::Id row{};
+        int scroll{};
+    };
+    std::optional<SearchReturn> searchReturn;
+    int searchScroll{-1};
     void movePlaylist(int delta);
     auto resolveMove() -> int;
     void updateFooter();

@@ -6,7 +6,7 @@ El pie de Orígenes muestra la búsqueda, el avance y los errores. La tabla mues
 
 ## Recuperar la biblioteca tras reiniciar el Mac
 
-Cierra la versión anterior cuando hayas terminado tu sesión y abre la entrega BibliotecaContinua. Al arrancar, DJ Desktop comprueba las referencias antiguas con la ruta y los metadatos del sistema de archivos. Si solo cambió el número de montaje, migra la referencia a un identificador estable del volumen cuando está disponible. Conserva los análisis vigentes, las listas, la rejilla y las marcas guardadas. No modifica los archivos de audio. Evita alternar con versiones anteriores que desconocen este identificador.
+Cierra la versión anterior cuando hayas terminado tu sesión y abre la entrega BibliotecaBusqueda. Al arrancar, DJ Desktop comprueba las referencias antiguas con la ruta y los metadatos del sistema de archivos. Si solo cambió el número de montaje, migra la referencia a un identificador estable del volumen cuando está disponible. Conserva los análisis vigentes, las listas, la rejilla y las marcas guardadas. No modifica los archivos de audio. Evita alternar con versiones anteriores que desconocen este identificador.
 
 Para pistas temporales o retiradas del catálogo, la app recupera las marcas antiguas si el identificador del montaje sigue coincidiendo al cargar el archivo. Si el volumen cambió de número y no hay ruta registrada, conserva las marcas por separado sin asignarlas a otra pista.
 
@@ -115,7 +115,7 @@ La vista de una playlist parte de su orden manual. Pulsa **#** para volver a ese
 
 ## Buscar y preparar
 
-- En el panel inferior elige la biblioteca o una lista manual. Usa **Cmd+F** en Mac para enfocar Buscar. Filtra por título, artista, álbum, género o nombre de archivo.
+- Elige **Todas** y pulsa **⌘F** en Mac para buscar en la biblioteca completa. Escribe partes del título, artista, álbum, género, nombre de archivo o carpeta inmediata en cualquier orden. Por ejemplo, `sion rug` encuentra una pista de «Madrugada» del género «Percusión». Admite hasta ocho fragmentos y 128 caracteres, con o sin tildes. Cada fragmento debe aparecer en algún campo de la misma pista. Desde una carpeta o lista, escribir cambia a **Todas** y mantiene el filtro de tonalidad si está activo. Al limpiar vuelves a la carpeta o lista anterior. Si la biblioteca está vacía puedes buscar en las pistas temporales. Historial, cola, Favoritas y Por revisar filtran su propio contenido.
 - **Filtros** permite acotar los resultados. El encabezado muestra el total filtrado. Usa el trackpad o la barra vertical para recorrer toda la lista sin cambiar la selección. Las flechas y Browse pasan de la pista 100 a la 101 en la misma tabla. Load envía la pista seleccionada al deck elegido. El botón de ampliación muestra más filas y Escape restaura la cabina. También puedes arrastrar una fila al deck en pausa. También puedes pulsar **Cargar A** o **Cargar B**.
 - Usa **Favorita** para marcar pistas. Pulsa **Nueva lista…**, escribe el nombre y guárdala. Elige una pista de la biblioteca y usa **Añadir a lista…** para seleccionar el destino. Abre la lista y usa **Editar lista…** para renombrarla o eliminarla. Una pista puede aparecer varias veces. **Subir** y **Bajar** cambian el orden de la aparición seleccionada.
 - **Acciones…** permite quitar una aparición o retirar la referencia de la biblioteca. Revisa la confirmación. Los archivos originales permanecen intactos.

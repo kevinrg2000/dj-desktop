@@ -1,0 +1,5 @@
+# Búsqueda por fragmentos
+
+En Todas se consulta la biblioteca entera. Desde carpetas, listas manuales e inteligentes, escribir cambia a Todas con la tonalidad activa. Al limpiar se recuperan el origen, la selección, el orden y los filtros anteriores. Si el catálogo está vacío se mantiene la búsqueda temporal. Historial, cola, Favoritas y Por revisar conservan su ámbito. Se admiten hasta ocho fragmentos en cualquier orden entre nombre, carpeta inmediata, título, artista, álbum y género. Se ignoran mayúsculas y tildes. Los términos deben aparecer en la misma pista. Una búsqueda vacía restituye la lista y los símbolos aislados no son operadores. En carpetas temporales se usan los datos que ya están disponibles.
+
+Verificar coincidencias internas tras la fila 100, títulos compuestos, acentos, varios campos, negativos y símbolos. Comprobar totales, filtros, carga y rendimiento sobre referencias sintéticas, sin modificar la biblioteca del usuario. La consulta se ejecuta en el trabajador del catálogo sin cambiar el esquema ni requerir reanálisis.

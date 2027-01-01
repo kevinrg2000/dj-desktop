@@ -689,9 +689,12 @@ void browseBursts(const std::filesystem::path &db)
     browser.browse(1);
     waitTitle(second.file.getFileName(), 1, 2);
     startDraft(browseTitle(23), Deck::b);
-    waitTitle(first.file.getFileName(), 0, 1);
+    waitTitle(browseTitle(23), 0, 1);
+    check(sources->getSelectedRow() == 0, "folder search uses all catalog titles");
     verifyLoad(Deck::b, first.file);
     startDraft({}, Deck::b);
+    waitTitle(second.file.getFileName(), 1, 2);
+    browser.browse(-1);
     waitTitle(first.file.getFileName(), 0, 2);
     browser.browse(1);
     waitTitle(second.file.getFileName(), 1, 2);

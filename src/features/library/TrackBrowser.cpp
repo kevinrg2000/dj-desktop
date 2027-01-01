@@ -170,6 +170,45 @@ void TrackBrowser::rebuildSources()
                  found == origins.end() ? -1 : static_cast<int>(found - origins.begin()));
 }
 
+void TrackBrowser::editSearch()
+{
+    leaveSources();
+    const auto emptyText = search.getText().trim().isEmpty();
+    const bool folderScope = source.kind == Origin::folder || source.kind == Origin::temporary;
+    const bool listScope = source.kind == Origin::playlist || source.kind == Origin::smart;
+    const bool global = !emptyText && (folderScope || listScope) && libraryModel.ready &&
+                        libraryModel.sources.total > 0 && query.text.empty();
+    preferred = juce::File{};
+    if (global || (emptyText && searchReturn))
+    {
+        drag.token.clear();
+        cancelLoadConfirmation();
+        toneReturn.reset();
+        restoreToneRow = 0;
+        searchScroll = -1;
+        if (global)
+        {
+            searchReturn = SearchReturn{source, query, table.selectionKey(), table.scrollY()};
+            source = {};
+            query = {};
+            query.tone = searchReturn->filter.tone;
+        }
+        else
+        {
+            source = searchReturn->origin;
+            query = std::move(searchReturn->filter);
+            restoreToneRow = searchReturn->row;
+            searchScroll = searchReturn->scroll;
+            searchReturn.reset();
+            if (source.kind == Origin::temporary)
+                searchPreview();
+        }
+        table.show({}, false);
+        rebuildSources();
+    }
+    searchPage();
+}
+
 void TrackBrowser::searchPage(bool reset)
 {
     clearSuggestion();
@@ -199,7 +238,7 @@ void TrackBrowser::rebuildList(bool preserve)
 {
     const auto moving = movingItem != 0;
     const auto moveRow = moving ? resolveMove() : -1;
-    if (moving && libraryModel.searching)
+    if (source.kind != Origin::temporary && libraryModel.searching)
         return;
     std::vector<BrowserRow> rows;
     if (source.kind == Origin::temporary)
@@ -220,9 +259,13 @@ void TrackBrowser::rebuildList(bool preserve)
         std::ranges::find(rows, std::exchange(restoreToneRow, 0), &BrowserRow::key);
     const auto restoredIndex =
         restored == rows.end() ? -1 : static_cast<int>(restored - rows.begin());
-    table.show(std::move(rows), preserve && !moving,
-               !moving && !preserveOnly && !requireNewSelection);
-    if (restoredIndex >= 0)
+    if (searchScroll >= 0 && restoredIndex < 0)
+        requireNewSelection = true;
+    table.show(std::move(rows), preserve && !moving && searchScroll < 0,
+               !moving && !preserveOnly && !requireNewSelection && searchScroll < 0);
+    if (searchScroll >= 0)
+        table.restorePosition(restoredIndex, std::exchange(searchScroll, -1));
+    else if (restoredIndex >= 0)
         table.select(restoredIndex);
     if (moveRow >= 0)
         table.select(moveRow);

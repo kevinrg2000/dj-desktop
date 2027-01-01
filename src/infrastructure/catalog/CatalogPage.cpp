@@ -73,14 +73,7 @@ auto filter(const Query &query, bool matchesText) -> std::string
     if (query.available)
         clause += " AND t.status=1";
     if (matchesText)
-    {
-        // In a loose-file batch, drive the join by indexed path. Unary + prevents
-        // SQLite from scanning all matching FTS rowids for every requested path.
-        const auto byPath = query.folderPreview && query.folder.empty() && !query.playlist &&
-                            !query.history && !query.smartList;
-        clause += byPath ? " AND +t.id" : " AND t.id";
-        clause += " IN (SELECT rowid FROM track_search WHERE track_search MATCH ?)";
-    }
+        clause += " AND dj_fragments(?,t.filename,t.title,t.artist,t.album,t.genre,t.folder)";
     return clause;
 }
 

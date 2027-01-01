@@ -3,6 +3,8 @@
 #include "app/Text.h"
 #include "features/library/FolderScan.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <type_traits>
 #include <utility>
@@ -20,25 +22,82 @@ namespace dj::ui
 {
 namespace
 {
-auto matchesName(const juce::String &name, const juce::String &query) -> bool
+using Fragments = std::array<juce::String, 8>;
+
+auto fragmentCharacter(juce::juce_wchar character, bool continuing) -> bool
 {
-    if (query.isEmpty())
-        return true;
+#if JUCE_MAC
+    const auto codePoint = static_cast<UTF32Char>(character);
+    if (CFCharacterSetIsLongCharacterMember(CFCharacterSetGetPredefined(kCFCharacterSetNonBase),
+                                            codePoint))
+        return continuing;
+    return CFCharacterSetIsLongCharacterMember(
+        CFCharacterSetGetPredefined(kCFCharacterSetAlphaNumeric), codePoint);
+#elif JUCE_WINDOWS
+    const auto text = juce::String::charToString(character);
+    const auto *wide = text.toWideCharPointer();
+    const int count = character > 0xffff ? 2 : 1;
+    std::array<WORD, 2> type{};
+    if (GetStringTypeW(CT_CTYPE3, wide, count, type.data()) && (type[0] & C3_NONSPACING))
+        return continuing;
+    return GetStringTypeW(CT_CTYPE1, wide, count, type.data()) && (type[0] & (C1_ALPHA | C1_DIGIT));
+#else
+    static_cast<void>(continuing);
+    return juce::CharacterFunctions::isLetterOrDigit(character);
+#endif
+}
+
+auto searchFragments(const juce::String &query) -> Fragments
+{
+    Fragments fragments;
+    std::size_t index{};
+    for (const auto character : query)
+    {
+        auto &fragment = fragments[index];
+        if (fragmentCharacter(character, fragment.isNotEmpty()))
+            fragment += character;
+        else if (fragment.isNotEmpty() && ++index == fragments.size())
+            break;
+    }
+    return fragments;
+}
+
+auto matchesFragments(const juce::File &file, const library::Track *track,
+                      const Fragments &fragments, bool empty) -> bool
+{
+    if (empty || fragments.front().isEmpty())
+        return empty;
+    juce::StringArray fields{file.getFileName(), file.getParentDirectory().getFileName()};
+    if (track)
+        for (const auto *value : {&track->title, &track->artist, &track->album, &track->genre})
+            fields.add(juce::String::fromUTF8(value->c_str()));
+    const auto text = fields.joinIntoString(" ");
 #if JUCE_MAC
     using NativeString = std::unique_ptr<std::remove_pointer_t<CFStringRef>, decltype(&CFRelease)>;
-    const NativeString nativeName(name.toCFString(), CFRelease);
-    const NativeString nativeQuery(query.toCFString(), CFRelease);
-    return nativeName && nativeQuery &&
-           CFStringFind(nativeName.get(), nativeQuery.get(),
-                        kCFCompareCaseInsensitive | kCFCompareNonliteral)
-                   .location != kCFNotFound;
+    const NativeString nativeText(text.toCFString(), CFRelease);
+    const auto contains = [&](const juce::String &fragment)
+    {
+        const NativeString nativeFragment(fragment.toCFString(), CFRelease);
+        return nativeText && nativeFragment &&
+               CFStringFind(nativeText.get(), nativeFragment.get(),
+                            kCFCompareCaseInsensitive | kCFCompareDiacriticInsensitive |
+                                kCFCompareNonliteral)
+                       .location != kCFNotFound;
+    };
 #elif JUCE_WINDOWS
-    return FindNLSStringEx(LOCALE_NAME_INVARIANT, FIND_FROMSTART | LINGUISTIC_IGNORECASE,
-                           name.toWideCharPointer(), -1, query.toWideCharPointer(), -1, nullptr,
-                           nullptr, nullptr, 0) >= 0;
+    const auto contains = [&](const juce::String &fragment)
+    {
+        return FindNLSStringEx(LOCALE_NAME_INVARIANT,
+                               FIND_FROMSTART | NORM_IGNORECASE | NORM_IGNORENONSPACE,
+                               text.toWideCharPointer(), -1, fragment.toWideCharPointer(), -1,
+                               nullptr, nullptr, nullptr, 0) >= 0;
+    };
 #else
-    return name.containsIgnoreCase(query);
+    const auto contains = [&](const juce::String &fragment)
+    { return text.containsIgnoreCase(fragment); };
 #endif
+    return std::ranges::all_of(fragments, [&](const auto &fragment)
+                               { return fragment.isEmpty() || contains(fragment); });
 }
 } // namespace
 
@@ -46,6 +105,8 @@ void TrackBrowser::openLocation(const juce::File &path, const juce::File &select
                                 bool singleFile)
 {
     leaveSources();
+    searchReturn.reset();
+    searchScroll = -1;
     drag.token.clear();
     preferred = selectionTarget;
     if (returningFolder && (returningFolder->parent != path || returningFolder->child != preferred))
@@ -228,6 +289,7 @@ void TrackBrowser::rebuildFolder(bool preserve)
         returningFolder.reset();
     std::vector<BrowserRow> rows;
     const auto text = juce::String::fromUTF8(query.text.c_str());
+    const auto fragments = searchFragments(text);
     visible.clear();
     visibleFolders.clear();
     folderTones = {};
@@ -236,9 +298,9 @@ void TrackBrowser::rebuildFolder(bool preserve)
     for (std::size_t i = 0; i < tracks.size(); ++i)
     {
         const auto &file = tracks[i];
-        if (matchesName(file.getFileName(), text))
+        const auto *record = folderTrack(file);
+        if (matchesFragments(file, record, fragments, text.isEmpty()))
         {
-            const auto *record = folderTrack(file);
             const auto tone = trackTone(record);
             folderTones.add(tone);
             if (query.tone && *query.tone != tone)
@@ -288,8 +350,17 @@ void TrackBrowser::rebuildFolder(bool preserve)
     {
         const auto index =
             query.sort == library::Sort::title && query.descending ? folders.size() - i - 1 : i;
-        if (matchesName(folders[index].getFileName(), text))
+        if (matchesFragments(folders[index], nullptr, fragments, text.isEmpty()))
             addDirectory(folders[index], -static_cast<std::int64_t>(index + 2), tr("Carpeta · "));
+    }
+    if (searchScroll >= 0 && !scanning)
+    {
+        const auto found =
+            std::ranges::find(rows, std::exchange(restoreToneRow, 0), &BrowserRow::key);
+        const auto index = found == rows.end() ? -1 : static_cast<int>(found - rows.begin());
+        table.show(std::move(rows), false, false);
+        table.restorePosition(index, std::exchange(searchScroll, -1));
+        return;
     }
     const bool requested = preferred != juce::File{};
     table.show(std::move(rows), preserve && !requested, !requested);

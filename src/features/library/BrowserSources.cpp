@@ -216,6 +216,8 @@ void TrackBrowser::changeSource(int index)
     updateFooter();
     if (next == source)
         return;
+    searchReturn.reset();
+    searchScroll = -1;
     drag.token.clear();
     table.clearMarks();
     folderAnalysis.cancel();

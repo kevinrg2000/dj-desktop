@@ -1358,6 +1358,52 @@ TEST_CASE("Continuous catalog reads preserve ordering and filters across the 100
     CHECK(noTerms.rows.empty());
 }
 
+TEST_CASE("Continuous catalog search intersects internal fragments across searchable fields",
+          "[catalog][continuous]")
+{
+    LocalCatalog local;
+    Catalog db(local.path());
+    std::vector<Track> tracks;
+    constexpr int kFillerCount = 105;
+    for (int row = 0; row < kFillerCount; ++row)
+    {
+        auto filler = local.track("Synthetic " + std::to_string(row) + ".wav");
+        filler.title = "Synthetic";
+        tracks.push_back(std::move(filler));
+    }
+
+    auto target = local.track("Ancestro/Carpéta/Archívo.wav");
+    target.title = "Zafiró";
+    target.artist = "Madrúgada Straße";
+    target.album = "Horizónte";
+    target.genre = "Percusión";
+    auto wrongFolder = target;
+    wrongFolder.path = local.track("Carpéta/Otra/Archívo.wav").path;
+    wrongFolder.title = "Opción Zafiró";
+    auto wrongGenre = target;
+    wrongGenre.path = local.track("Otra/Carpéta/Archívo.wav").path;
+    wrongGenre.title = "Opción Zafiró";
+    wrongGenre.genre = "Ambiental";
+    tracks.insert(tracks.end(), {wrongFolder, wrongGenre, target});
+    REQUIRE(db.add(tracks) == kFillerCount + 3);
+    const auto targetId = db.find(target.path).value().id;
+
+    Query query{.sort = Sort::title, .continuous = true};
+    const auto all = db.page(query);
+    REQUIRE(all.rows.size() == kFillerCount + 3);
+    REQUIRE(all.rows.back().id == targetId);
+
+    query.text = "RPÉ ZÓNT CHÍ RUG ÁFIR CUS Straße";
+    const auto matches = db.page(query);
+    CHECK(matches.total == 1);
+    CHECK(ids(matches) == std::vector<Id>{targetId});
+
+    query.text = "afir\" OR \"synthetic*";
+    CHECK(db.page(query).total == 0);
+    query.text = "%_*!";
+    CHECK(db.page(query).total == 0);
+}
+
 TEST_CASE("Catalog applies exact genre, search and favorites before paging", "[catalog]")
 {
     LocalCatalog local;
