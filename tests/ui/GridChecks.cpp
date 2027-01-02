@@ -591,6 +591,81 @@ void overviewDynamics()
     }
 }
 
+constexpr int kDenseOverviewRate = 44100;
+constexpr int kDenseOverviewBpm = 130;
+constexpr double kDenseOverviewSeconds = 180.;
+
+auto denseOverviewFixture() -> app::TrackInfo
+{
+    constexpr std::size_t kSectionFrames = kDenseOverviewRate * 45;
+    std::vector<float> samples(4 * kSectionFrames);
+    for (std::size_t i = kSectionFrames; i < samples.size(); ++i)
+    {
+        // Hold the same peaks while varying the energy of the non-musical test signal.
+        const auto density = i < 2 * kSectionFrames ? 2U : i < 3 * kSectionFrames ? 12U : 44U;
+        if (i % 64 < density)
+            samples[i] = i % 2 ? -1.F : 1.F;
+    }
+    app::TrackInfo track;
+    track.generation = 1;
+    track.waveform = wave::analyze(
+        samples, samples, kDenseOverviewRate, [] { return false; }, kDenseOverviewBpm);
+    check(track.waveform != nullptr, "dense overview fixture");
+    return track;
+}
+
+void checkDenseOverviewRows(const juce::Image &plain, const juce::Image &grid, int scale)
+{
+    // The cached image can blend adjacent logical rows when drawn at 2x.
+    const auto bottomBand = plain.getHeight() - 5 * scale;
+    bool bottomMarks{};
+    for (int y = 0; y < plain.getHeight(); ++y)
+        for (int x = 0; x < plain.getWidth(); ++x)
+        {
+            if (grid.getPixelAt(x, y) == plain.getPixelAt(x, y))
+                continue;
+            check(y >= bottomBand, "dense grid leaves the overview top and waveform unchanged");
+            bottomMarks = true;
+        }
+    check(bottomMarks, "dense grid remains visible at the bottom of the overview");
+}
+
+void denseOverviewGrid()
+{
+    const auto track = denseOverviewFixture();
+    const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile("overview-screens");
+    check(folder.createDirectory().wasOk(), "create dense overview gallery");
+    constexpr double kPosition = 26.;
+    for (const auto id : {Deck::a, Deck::b})
+    {
+        ui::WaveOverview overview(id);
+        overview.setRange(0., kDenseOverviewSeconds);
+        overview.setValue(kPosition, juce::dontSendNotification);
+        overview.show(track, {}, kPosition, kDenseOverviewSeconds, 6);
+        for (const int width : {320, 650})
+        {
+            overview.setSize(width, 38);
+            const auto snapshot = [&](int scale)
+            {
+                return overview.createComponentSnapshot(overview.getLocalBounds(), true,
+                                                        static_cast<float>(scale));
+            };
+            overview.setGrid({});
+            const std::array plain{snapshot(1), snapshot(2)};
+            overview.setGrid({kDenseOverviewBpm * 100, 0});
+            for (const int scale : {1, 2})
+            {
+                checkDenseOverviewRows(plain[static_cast<std::size_t>(scale - 1)], snapshot(scale),
+                                       scale);
+                capture(overview, folder,
+                        "overview-dense-grid-" + ui::style::deckLetter(id) + "-" +
+                            juce::String(width) + "-" + juce::String(scale) + "x",
+                        scale);
+            }
+        }
+    }
+}
+
 void loopMarkerPixels()
 {
     using namespace ui;
@@ -680,10 +755,46 @@ void barLineRendering()
               paint(1200, 6.0, {10000}, false).getPixelAt(120, 0) == style::kWell,
           "ordinary beats and pulse without meter have no bar lines");
     const auto overview = paint(30, 30.0, {30000, 384000}, true);
-    check(overview.getPixelAt(8, 10) != style::kWell &&
-              overview.getPixelAt(9, 10) == style::kWell &&
-              overview.getPixelAt(11, 10) != style::kWell,
-          "miniature groups bars without shifting the anchor");
+    check(overview.getPixelAt(8, 19) != style::kWell &&
+              overview.getPixelAt(9, 19) == style::kWell &&
+              overview.getPixelAt(11, 19) != style::kWell &&
+              overview.getPixelAt(8, 10) == style::kWell &&
+              overview.getPixelAt(11, 10) == style::kWell,
+          "miniature groups bars at the bottom without shifting the anchor");
+}
+
+void provisionalOverviewGrid()
+{
+    using namespace ui;
+    const auto waveform = analysisFixture(48000, 200, false).waveform;
+    check(waveform && waveform->pulseAtTempo(10000) && !waveform->pulseAtTempo(12000),
+          "provisional overview distinguishes a measured pulse from tempo alone");
+    const auto render = [&](const grid::BeatGrid &grid, juce::Colour ink)
+    {
+        juce::Image image(juce::Image::RGB, 1200, 34, true);
+        juce::Graphics graphics(image);
+        graphics.fillAll(style::kWell);
+        waveDrawing::rhythmLines(graphics, image.getBounds().toFloat(), {0., 6.}, grid, *waveform,
+                                 ink, true);
+        return image;
+    };
+    const auto a = render({10000}, style::kDeckA);
+    const auto b = render({10000}, style::kDeckB);
+    const auto pulse = *waveform->pulseAtTempo(10000);
+    const auto x = static_cast<int>(pulse / 240);
+    const auto blue = a.getPixelAt(x, 33);
+    const auto orange = b.getPixelAt(x, 33);
+    check(blue != style::kWell && orange != style::kWell && blue != orange &&
+              blue.getBlue() > blue.getRed() && orange.getRed() > orange.getBlue(),
+          "provisional bottom pulse uses its deck colour");
+    check(a.getPixelAt(x, 32) == blue && a.getPixelAt(x, 31) == style::kWell &&
+              a.getPixelAt(x - 1, 33) == style::kWell && a.getPixelAt(x + 1, 33) == style::kWell,
+          "provisional pulse occupies a single column of two logical pixels");
+    const auto estimated = render({12000}, style::kDeckB);
+    check(estimated.getPixelAt(0, 33) != style::kWell &&
+              estimated.getPixelAt(0, 32) == style::kWell &&
+              estimated.getPixelAt(1, 33) == style::kWell,
+          "tempo without a pulse occupies one bottom pixel at the estimated grid origin");
 }
 
 void beatIndicators()
@@ -1237,8 +1348,10 @@ void checkGrid()
     waveformZoomPixels();
     waveformAutoHeightPixels();
     overviewDynamics();
+    denseOverviewGrid();
     loopMarkerPixels();
     barLineRendering();
+    provisionalOverviewGrid();
     beatIndicators();
     headerLightPixels();
     guideGallery();

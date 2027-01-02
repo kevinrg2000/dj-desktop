@@ -66,28 +66,24 @@ void estimatedStroke(juce::Graphics &g, juce::Rectangle<float> area, float left,
 void stroke(juce::Graphics &g, juce::Rectangle<float> area, float x, bool division, Lines lines)
 {
     const auto left = std::floor(x);
-    if (!lines.overview && lines.kind != Guide::bar)
-        return estimatedStroke(g, area, left, division && lines.kind == Guide::pulse, lines.ink);
-    const bool confirmed = lines.kind == Guide::bar && division;
-    const auto width = division && !lines.overview ? 2.F : 1.F;
-    const auto colour = confirmed ? style::kFocus : lines.ink;
-    const auto opacity = division ? (lines.overview ? .52F : .98F) : .55F;
-    const auto dash = lines.kind == Guide::tempo ? 3.F
-                      : division && !confirmed   ? 7.F
-                                                 : area.getHeight();
-    const auto count = static_cast<int>(std::ceil(area.getHeight() / (dash + 3.F)));
-    for (int i = 0; i < count; ++i)
+    if (lines.overview)
     {
-        const auto y = area.getY() + static_cast<float>(i) * (dash + 3.F);
-        const auto height = std::min(dash, area.getBottom() - y);
-        if (!lines.overview)
-        {
-            g.setColour(style::kWell.withAlpha(division ? .9F : .6F));
-            g.fillRect(left - 1.F, y, width + 2.F, height);
-        }
-        g.setColour(colour.withAlpha(opacity));
-        g.fillRect(left, y, width, height);
+        const auto margin = area.getHeight() * (1.F - kOverviewPeakFraction) * .5F;
+        const auto height = std::min(std::floor(margin), lines.kind == Guide::tempo ? 1.F : 2.F);
+        const auto colour = lines.kind == Guide::bar ? style::kSecondary : lines.ink;
+        g.setColour(colour.withAlpha(.65F));
+        g.fillRect(left, area.getBottom() - height, 1.F, height);
+        return;
     }
+    if (lines.kind != Guide::bar)
+        return estimatedStroke(g, area, left, division && lines.kind == Guide::pulse, lines.ink);
+
+    const auto width = division ? 2.F : 1.F;
+    const auto colour = division ? style::kFocus : lines.ink;
+    g.setColour(style::kWell.withAlpha(division ? .9F : .6F));
+    g.fillRect(left - 1.F, area.getY(), width + 2.F, area.getHeight());
+    g.setColour(colour.withAlpha(division ? .98F : .55F));
+    g.fillRect(left, area.getY(), width, area.getHeight());
 }
 
 void drawLines(juce::Graphics &graphics, juce::Rectangle<float> area, Window view,

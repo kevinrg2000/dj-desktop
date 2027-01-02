@@ -6,7 +6,7 @@ El pie de Orígenes muestra la búsqueda, el avance y los errores. La tabla mues
 
 ## Recuperar la biblioteca tras reiniciar el Mac
 
-Cierra la versión anterior cuando hayas terminado tu sesión y abre la entrega BibliotecaAusentes. Al arrancar, DJ Desktop comprueba las referencias antiguas con la ruta y los metadatos del sistema de archivos. Si solo cambió el número de montaje, migra la referencia a un identificador estable del volumen cuando está disponible. Conserva los análisis vigentes, las listas, la rejilla y las marcas guardadas. No modifica los archivos de audio. Evita alternar con versiones anteriores que desconocen este identificador.
+Cierra la versión anterior cuando hayas terminado tu sesión y abre la entrega Miniaturas. Al arrancar, DJ Desktop comprueba las referencias antiguas con la ruta y los metadatos del sistema de archivos. Si solo cambió el número de montaje, migra la referencia a un identificador estable del volumen cuando está disponible. Conserva los análisis vigentes, las listas, la rejilla y las marcas guardadas. No modifica los archivos de audio. Evita alternar con versiones anteriores que desconocen este identificador.
 
 Para pistas temporales o retiradas del catálogo, la app recupera las marcas antiguas si el identificador del montaje sigue coincidiendo al cargar el archivo. Si el volumen cambió de número y no hay ruta registrada, conserva las marcas por separado sin asignarlas a otra pista.
 

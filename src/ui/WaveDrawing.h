@@ -22,6 +22,7 @@ struct DeckControls;
 
 namespace dj::ui::waveDrawing
 {
+inline constexpr float kOverviewPeakFraction = .82F;
 inline constexpr float kSeparateChannelHeight = 36.0F;
 inline constexpr float kBeatLabelHeight = 12.0F;
 inline constexpr float kPulseStripHeight = 10.0F;

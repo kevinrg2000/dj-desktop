@@ -36,7 +36,7 @@ void drawEnvelope(juce::Graphics &graphics, const wave::Waveform &waveform,
             continue;
         const auto rms = waveform.rms(start, end);
         const auto boundedRms = std::min(1.F, rms);
-        const auto edge = half * .82F * peak;
+        const auto edge = half * waveDrawing::kOverviewPeakFraction * peak;
         const auto body = std::min(edge, half * .7F * boundedRms * (2.F - boundedRms));
         const auto x = static_cast<int>(area.getX()) + static_cast<int>(column);
         graphics.setColour(ink.withAlpha(.20F));
