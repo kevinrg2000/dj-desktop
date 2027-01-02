@@ -112,6 +112,8 @@ void DeckProcessor::set(const Parameters &p, bool immediate) noexcept
         send.set(1, length);
     }
     targetTap = p.echoFrames;
+    if (requested == Effect::reverb)
+        room.setDuration(targetTap / sampleRate);
     if (immediate || wet.current == 0)
     {
         tap = nextTap = targetTap;
@@ -175,7 +177,7 @@ auto DeckProcessor::echo(Stereo input) noexcept -> Stereo
             tap = nextTap;
             nextTap = targetTap;
             tapMix = Ramp{0};
-            tapMix.set(1, fade * 2);
+            tapMix.set(1, fade * 5);
         }
     }
     // Retained repetitions can already be audible while the new send is still filling.
@@ -193,7 +195,7 @@ auto DeckProcessor::echo(Stereo input) noexcept -> Stereo
     delayed = scaled(delayed, echoArrival.next());
     const auto feedback = lowPass(sweepState, delayed, damping);
     const auto bass = lowPass(feedbackBass, feedback, bassCut);
-    push(addReturn(input, scaled(difference(feedback, scaled(bass, .75F)), .32F)));
+    push(addReturn(input, scaled(difference(feedback, scaled(bass, .8F)), .41F)));
     return delayed;
 }
 
@@ -209,9 +211,9 @@ void DeckProcessor::releaseEffect() noexcept
     // Seal the input. Repeated control snapshots must not extend the return.
     send.set(0, fade);
     echoBlend.set(0, fade);
-    wet.set(std::min(wet.current, .45F), fade);
+    wet.set(wet.current, 0);
     const auto limit = active == Effect::echo ? std::clamp(4 * sampleRate, nextTap, 6 * nextTap)
-                                              : 1.5F * sampleRate;
+                                              : room.decaySeconds() * sampleRate;
     tailFrames = static_cast<int>(limit) + fade;
 }
 
@@ -224,7 +226,7 @@ auto DeckProcessor::mixTimeEffect(Stereo input, float amount) noexcept -> Stereo
 
     const auto square = amount * amount;
     const auto dry = 1 - square * square * echoBlend.next();
-    const auto level = amount * (.4F + .6F * amount);
+    const auto level = amount * (.55F + .45F * amount);
     return addReturn(scaled(input, dry), scaled(response, level));
 }
 
@@ -270,7 +272,11 @@ auto DeckProcessor::effect(Stereo input) noexcept -> Stereo
 
 auto DeckProcessor::process(Stereo input) noexcept -> Stereo
 {
-    input = equalize(input);
+    return processEffect(equalize(input));
+}
+
+auto DeckProcessor::processEffect(Stereo input, bool timeOnly) noexcept -> Stereo
+{
     const auto step = phaseStep.next();
     if (tailFrames > 0 && --tailFrames == 0)
         wet.set(0, fade * 8);
@@ -291,6 +297,6 @@ auto DeckProcessor::process(Stereo input) noexcept -> Stereo
         phase -= 1.0F;
     if (timeEffect())
         return mixTimeEffect(input, amount);
-    return blend(input, effect(input), amount);
+    return timeOnly ? input : blend(input, effect(input), amount);
 }
 } // namespace dj::audio::detail

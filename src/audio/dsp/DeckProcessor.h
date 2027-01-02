@@ -31,6 +31,8 @@ class DeckProcessor
     auto process(Stereo input) noexcept -> Stereo;
 
   private:
+    friend class ChannelFx;
+    auto processEffect(Stereo input, bool timeOnly = false) noexcept -> Stereo;
     void resetEffect() noexcept;
     auto equalize(Stereo input) noexcept -> Stereo;
     auto effect(Stereo input) noexcept -> Stereo;

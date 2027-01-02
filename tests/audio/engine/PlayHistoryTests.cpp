@@ -59,6 +59,33 @@ void contribute(detail::PlayHistory &history, std::uint64_t generation)
 }
 } // namespace
 
+TEST_CASE("History ignores private repeats even after reopening the fader", "[history][time-fx]")
+{
+    constexpr int rate = 8000;
+    HistoryBus bus;
+    Engine engine;
+    REQUIRE(engine.prepare(rate));
+    REQUIRE(engine.setLevel(Deck::a, 0));
+    REQUIRE(engine.setCrossfader(0));
+    REQUIRE(engine.setMonitor(true, false, 0, 1));
+    bus.advance(engine, 512);
+    auto track = historyPcm(rate);
+    track->right.resize(12 * rate, .5F);
+    track->right.resize(32 * rate, 0.F);
+    track->left.resize(track->right.size());
+    REQUIRE(engine.load(Deck::a, std::move(track), {42}));
+    REQUIRE(engine.setPerformance(Deck::a, {.wet = .6F, .beats = 8, .bpm = 30, .fx = true}));
+    REQUIRE(engine.play(Deck::a));
+    engine.setHistorySession(1);
+    bus.advance(engine, 14 * rate);
+    REQUIRE(engine.setLevel(Deck::a, 1));
+    bus.advance(engine, 13 * rate);
+    CHECK(bus.cueR[0] > 0.F);
+    CHECK(bus.right[0] == 0.F);
+    HistoryEvent event;
+    CHECK_FALSE(engine.popHistory(event));
+}
+
 TEST_CASE("Nine seconds, a minute in pure cue and a final second confirm only one appearance",
           "[history]")
 {

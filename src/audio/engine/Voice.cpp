@@ -114,7 +114,7 @@ void Voice::set(Parameters settings, bool adaptive) noexcept
         keyLock.reset();
         locked = p.keyLock;
         if (state == State::playing)
-            transition.start(fadeFrames);
+            processor.start(fadeFrames);
     }
     speed.set(p.speed, immediate ? 0 : fadeFrames);
 
@@ -127,7 +127,7 @@ void Voice::set(Parameters settings, bool adaptive) noexcept
             state = State::paused;
         resetPosition(loopPosition(position, loopBegin, loopEnd));
         keyLock.reset();
-        transition.start(fadeFrames);
+        processor.start(fadeFrames);
     }
     if (loopChanged || pendingRoll)
         resolveRoll();
@@ -149,14 +149,14 @@ auto Voice::hasBoundaryAttack(double begin, double end) const noexcept -> bool
 
 void Voice::fadeLoop(double step) noexcept
 {
-    // Do not cancel an existing seek or start transition. Scratch always fades.
+    // Do not cancel an existing seek or start processor. Scratch always fades.
     if (roll.slot || (preserveAttack && spinRemaining == 0))
         return;
     const auto length = loopEnd - loopBegin;
     // Keep the seam transition shorter than the loop, even on a short roll.
     const auto fade =
         std::clamp(0.25 * length / std::max(step, 1.e-12), 1.0, static_cast<double>(fadeFrames));
-    transition.start(static_cast<int>(fade));
+    processor.start(static_cast<int>(fade));
 }
 
 void Voice::seek(double seconds, std::optional<double> loopOut) noexcept
@@ -170,7 +170,7 @@ void Voice::seek(double seconds, std::optional<double> loopOut) noexcept
         keyLock.reset();
         state = State::ended;
         resetPosition(static_cast<double>(track->left.size()));
-        transition.silence();
+        processor.silence();
         return;
     }
     // OUT is exclusive. Enter on the last source frame inside the saved interval.
@@ -206,7 +206,7 @@ void Voice::reposition(double frame) noexcept
     processor.reset();
     keyLock.reset();
     if (state == State::playing)
-        transition.start(fadeFrames);
+        processor.start(fadeFrames);
 }
 
 auto Voice::rollBoundaryAttack() const noexcept -> bool
@@ -237,7 +237,7 @@ void Voice::stopRoll() noexcept
     roll = {};
     keyLock.reset();
     if (state == State::playing)
-        transition.start(fadeFrames);
+        processor.start(fadeFrames);
 }
 
 void Voice::resolveRoll() noexcept
@@ -285,6 +285,6 @@ void Voice::advanceRoll() noexcept
 void Voice::fadeRoll(double step) noexcept
 {
     const auto fade = std::clamp(.25 * roll.length / step, 1., static_cast<double>(fadeFrames));
-    transition.start(static_cast<int>(fade));
+    processor.start(static_cast<int>(fade));
 }
 } // namespace dj::audio::detail

@@ -42,7 +42,7 @@ set(DJ_ENGINE_SOURCES
     src/audio/engine/Engine.cpp src/audio/engine/Voice.cpp src/audio/engine/Roll.cpp src/audio/engine/Engine.h src/audio/engine/MasterScope.h
     src/audio/engine/Mixer.h src/audio/engine/Crossfader.h src/audio/engine/PlayHistory.h src/audio/engine/Voice.h src/audio/engine/Roll.h
     src/audio/engine/Performance.h src/audio/engine/Sampler.h src/audio/engine/Latest.h src/audio/engine/BeatPhase.h src/audio/engine/PhaseSync.h src/audio/engine/TempoFollow.h src/audio/engine/TransportQueue.h
-    src/audio/dsp/DeckProcessor.cpp src/audio/dsp/DeckProcessor.h src/audio/dsp/ChannelEq.h src/audio/dsp/EffectReturn.h src/audio/dsp/RoomReverb.h
+    src/audio/dsp/DeckProcessor.cpp src/audio/dsp/DeckProcessor.h src/audio/dsp/ChannelFx.h src/audio/dsp/ChannelEq.h src/audio/dsp/EffectReturn.h src/audio/dsp/RoomReverb.h
     src/audio/dsp/KeyLock.cpp src/audio/dsp/KeyLock.h src/audio/dsp/SpinReader.h)
 set(DJ_RECORDING_CPP src/app/MasterRun.cpp src/infrastructure/MasterWriter.cpp
     src/infrastructure/MasterWriterFiles.cpp src/infrastructure/MasterRecovery.cpp)

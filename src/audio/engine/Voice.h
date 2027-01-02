@@ -4,7 +4,7 @@
 #include "Mixer.h"
 #include "Roll.h"
 #include "Sampler.h"
-#include "audio/dsp/DeckProcessor.h"
+#include "audio/dsp/ChannelFx.h"
 #include "audio/dsp/KeyLock.h"
 #include "audio/dsp/SpinReader.h"
 #include "domain/Vinyl.h"
@@ -34,9 +34,9 @@ class Voice
         reversing = false;
         spinRemaining = 0;
         if (options.replacePlaying)
-            transition.start(fadeFrames);
+            processor.start(fadeFrames);
         else
-            transition.silence();
+            processor.silence();
         resetPosition(static_cast<double>(options.pausedFrame.value_or(0)));
     }
 
@@ -54,7 +54,7 @@ class Voice
             if (launchSpeed != 0.F)
                 startSpin(launchSpeed, 0);
             keyLock.reset();
-            transition.start(fadeFrames);
+            processor.start(fadeFrames);
         }
     }
 
@@ -67,7 +67,7 @@ class Voice
         reversing = enabled;
         resetPosition(position);
         keyLock.reset();
-        transition.start(fadeFrames);
+        processor.start(fadeFrames);
     }
 
     void updateSpin(float velocity) noexcept
@@ -88,7 +88,7 @@ class Voice
             return;
         spinRemaining = 0;
         keyLock.reset();
-        transition.start(fadeFrames);
+        processor.start(fadeFrames);
     }
 
     void pause() noexcept
@@ -100,7 +100,7 @@ class Voice
         {
             state = State::paused;
             processor.reset();
-            transition.start(fadeFrames);
+            processor.start(fadeFrames);
         }
     }
 
@@ -124,7 +124,7 @@ class Voice
         processor.reset();
         sampler.reset();
         keyLock.reset();
-        transition.silence();
+        processor.silence();
     }
 
     auto snapshot() const noexcept -> DeckSnapshot
@@ -181,25 +181,29 @@ class Voice
 
     struct Frame
     {
-        Stereo output, transport;
+        Stereo output, transport, master;
     };
 
     auto generation() const noexcept -> std::uint64_t { return loadGeneration; }
 
-    auto next() noexcept -> Frame
+    auto next(float send = 1.F) noexcept -> Frame
     {
+        processor.begin(send);
         const auto playing = state == State::playing;
-        const auto sample = playing ? advance() : transition.next({});
+        const auto sample = playing ? advance() : processor.next({});
         if (roll.slot)
             advanceRoll();
         const auto gain = filterOutput.next();
         // A pad or the tail of a pause must not credit a silent library track.
-        return {scaled(sampler.addTo(sample, fadeFrames), gain),
-                playing ? scaled(sample, gain) : Stereo{}};
+        const auto pads = sampler.addTo({}, fadeFrames);
+        const Stereo full{sample.left + pads.left, sample.right + pads.right};
+        return {scaled(full, gain), playing ? scaled(processor.master({}), gain) : Stereo{},
+                scaled(processor.master(pads), gain)};
     }
 
+    void gate(bool closed) noexcept { processor.gate(starting, closed || level.target == 0); }
     Ramp level{1.0F};
-    DeckProcessor processor;
+    ChannelFx processor;
 
   private:
     auto duration() const noexcept -> double
@@ -247,7 +251,7 @@ class Voice
         if (spinRemaining > 0)
             return spin(blend(frameAt(index), frameAt(nextFrame), fraction), ratio, multiplier);
         if (reversing && !looping && position <= 0.)
-            return transition.next({});
+            return processor.next({});
         const auto step = ratio * multiplier;
         const auto source = roll.slot
                                 ? roll.read(*track, locked ? &keyLock : nullptr, ratio, multiplier)
@@ -266,20 +270,20 @@ class Voice
             position = origin + static_cast<double>(++elapsed) * step;
         if (looping)
         {
-            const auto output = transition.next(sample);
+            const auto output = processor.next(sample);
             if (position >= loopEnd - loopEnd * kEndTolerance)
                 wrap(step);
             return output;
         }
         const auto tail = std::min(1.0, untilEnd / static_cast<double>(fadeFrames));
-        const auto output = transition.next(scaled(sample, static_cast<float>(tail)));
+        const auto output = processor.next(sample, static_cast<float>(tail));
         // Converting a requested seek time to source frames and back can land
         // a few ULPs before the mathematical end of the final output frame.
         if (position >= end - end * kEndTolerance)
         {
             state = State::ended;
             position = end;
-            transition.silence();
+            processor.silence();
         }
         return output;
     }
@@ -287,8 +291,7 @@ class Voice
     auto reverseFrame(Stereo source, double step, bool looping) noexcept -> Stereo
     {
         const auto fade = looping ? 1. : std::min(1., position / (step * fadeFrames));
-        const auto output =
-            transition.next(scaled(processor.process(source), static_cast<float>(fade)));
+        const auto output = processor.next(processor.process(source), static_cast<float>(fade));
         const auto next = position - step;
         if (looping && next < loopBegin)
         {
@@ -334,7 +337,7 @@ class Voice
         const auto distance = step < 0. ? position : end - position;
         const auto remaining =
             looping || step == 0. ? 1. : std::min(1., distance / (std::abs(step) * fadeFrames));
-        const auto output = transition.next(scaled(sample, static_cast<float>(remaining)));
+        const auto output = processor.next(sample, static_cast<float>(remaining));
         resetPosition(position + step);
         if (looping && (position < loopBegin || position >= loopEnd))
         {
@@ -351,7 +354,7 @@ class Voice
             state = State::ended;
             resetPosition(end);
             spinRemaining = 0;
-            transition.silence();
+            processor.silence();
         }
         if (spinRemaining == 1)
             cancelSpin();
@@ -391,6 +394,5 @@ class Voice
     double origin{};
     std::uint64_t elapsed{};
     int fadeFrames{1};
-    Transition transition;
 };
 } // namespace dj::audio::detail

@@ -159,8 +159,10 @@ TEST_CASE("Full reverb preserves return energy without narrow peaks or sub-bass 
             const auto tail = std::span(response).subspan(1);
             // Normalize for the fixed bandwidth of the return at higher sample rates.
             const auto power = energy(tail) * rate / 48000.;
-            CHECK(power > .025);
-            CHECK(power < .035);
+            // A full send should have about 6 dB more energy than the former
+            // .03 ceiling, while leaving the dry attack unchanged.
+            CHECK(power > .11);
+            CHECK(power < .14);
             for (const auto frequency : {40, 60, 80})
             {
                 CAPTURE(frequency);
@@ -170,7 +172,8 @@ TEST_CASE("Full reverb preserves return energy without narrow peaks or sub-bass 
             for (const auto frequency : {363, 631, 1056, 1185, 1315, 1509})
             {
                 CAPTURE(frequency);
-                CHECK(maxGain(tail, rate, frequency) < .55);
+                // Bound coloration independently of the full-send trim.
+                CHECK(maxGain(tail, rate, frequency) / .76 < 1.3);
             }
         }
     }
@@ -199,7 +202,12 @@ TEST_CASE("Reverb protects the direct attack and increases the return progressiv
             CHECK(response.front().right == response.front().left);
             const auto tail = energy(std::span(response).subspan(1));
             if (amount == .4F)
-                CHECK(tail * rate / 48000. > .010);
+            {
+                CHECK(tail * rate / 48000. > .016);
+                CHECK(tail * rate / 48000. < .021);
+            }
+            if (amount == 1.F)
+                CHECK(tail > 1.6 * previous); // At least 2 dB from 80% to 100%.
             CHECK(tail > previous);
             previous = tail;
         }
@@ -238,10 +246,42 @@ TEST_CASE("Reverb spreads early energy across time and channels with a smooth la
         const auto start = energy(spanAt(response, rate, 100, 200));
         const auto middle = energy(spanAt(response, rate, 500, 600));
         const auto end = energy(spanAt(response, rate, 900, 1000));
-        CHECK(middle > start * .0005);
-        CHECK(middle < start * .01);
-        CHECK(end < middle * .01);
+        CHECK(middle > start * .01);
+        CHECK(middle < start * .02);
+        CHECK(end > middle * .025);
+        CHECK(end < middle * .06);
     }
+}
+
+TEST_CASE("Reverb follows beat duration without changing pre-delay", "[reverb]")
+{
+    constexpr int rate = 48000;
+    DeckProcessor processor;
+    processor.prepare(rate);
+    const auto decayRatio = [&](float beats, float bpm)
+    {
+        processor.set(
+            detail::prepareParameters(
+                {.wet = 1.F, .beats = beats, .bpm = bpm, .effect = Effect::reverb, .fx = true},
+                rate),
+            true);
+        processor.reset();
+        const auto response = impulse(processor, rate, {1.F, -1.F});
+        CHECK(energy(std::span(response).subspan(1, 527)) == 0.);
+        CHECK(energy(spanAt(response, rate, 11, 15)) > 1.e-4);
+        return energy(spanAt(response, rate, 500, 600)) / energy(spanAt(response, rate, 100, 200));
+    };
+    double previous{};
+    for (const auto beats : {.0625F, .125F, .25F, .5F, 1.F, 2.F, 4.F, 8.F})
+    {
+        CAPTURE(beats);
+        const auto ratio = decayRatio(beats, 120.F);
+        CHECK(ratio > previous);
+        previous = ratio;
+    }
+    CHECK(previous > .06);
+    CHECK(decayRatio(1.F, 60.F) == decayRatio(2.F, 120.F));
+    CHECK(decayRatio(1.F, 96.F) > decayRatio(1.F, 140.F));
 }
 
 TEST_CASE("Reverb retains stereo level under repeated activation and full-scale peaks", "[reverb]")

@@ -265,6 +265,7 @@ struct Engine::Impl
         progress = transport.consume(voices, parameters);
         history.begin(clock, rate, {voices[0].generation(), voices[1].generation()});
         follow.adjust(voices, parameters, connected, phase.needsAlignment(request));
+        const auto position = crossfader.load(std::memory_order_relaxed);
         const bool adapt = adaptive.load(std::memory_order_relaxed);
 
         for (std::size_t i = 0; i < voices.size(); ++i)
@@ -273,28 +274,30 @@ struct Engine::Impl
             for (unsigned slot = 0; slot < kSampleSlotCount; ++slot)
                 voices[i].setPadLevel(slot,
                                       controls[i].pads[slot].gain.load(std::memory_order_relaxed));
+            voices[i].gate(position == (i == 0 ? 1.F : 0.F));
             voices[i].set(parameters[i], adapt);
         }
         phase.consume(request, progress.sequence, voices, connected && !capture.busy());
         mix.set(master.load(std::memory_order_relaxed), monitor.read(), fadeLength);
-        cross.set(crossfader.load(std::memory_order_relaxed), curve.load(std::memory_order_relaxed),
-                  fadeLength);
+        cross.set(position, curve.load(std::memory_order_relaxed), fadeLength);
     }
 
-    auto mixFrame(const detail::Voice::Frame &a, const detail::Voice::Frame &b, int offset) noexcept
+    auto mixFrame(detail::Voice::Frame &a, detail::Voice::Frame &b, int offset) noexcept
         -> detail::Stereo
     {
         const auto gains = cross.next();
         const auto levelA = voices[0].level.next(), levelB = voices[1].level.next();
+        a = voices[0].next(levelA * gains.a);
+        b = voices[1].next(levelB * gains.b);
         const auto volume = mix.master.next();
         if (history.listening())
         {
             const auto frame = clock + static_cast<std::uint64_t>(offset);
-            history.count(Deck::a, frame, a.transport, levelA * gains.a * volume);
-            history.count(Deck::b, frame, b.transport, levelB * gains.b * volume);
+            history.count(Deck::a, frame, a.transport, volume);
+            history.count(Deck::b, frame, b.transport, volume);
         }
-        const auto x = detail::scaled(detail::scaled(a.output, levelA), gains.a);
-        const auto y = detail::scaled(detail::scaled(b.output, levelB), gains.b);
+        const auto x = a.master;
+        const auto y = b.master;
         return detail::scaled({x.left + y.left, x.right + y.right}, volume);
     }
 
@@ -885,7 +888,7 @@ void Engine::render(float *left, float *right, int frames, float *cueLeft, float
     {
         if (armed && i == capture.checkFrame())
             capture.validate(a.snapshot(), b.snapshot());
-        const auto frameA = a.next(), frameB = b.next();
+        detail::Voice::Frame frameA, frameB;
         const auto sample = impl->mixFrame(frameA, frameB, i);
         const auto first = frameA.output, second = frameB.output;
         impl->peaks.measure(first, second, publicPreview ? detail::Stereo{} : sample);

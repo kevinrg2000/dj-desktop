@@ -694,4 +694,73 @@ TEST_CASE("Pause never stores an echo for the next play command", "[time-fx]")
         CHECK(isSilent(bus));
     }
 }
+TEST_CASE("Time returns survive a closed fader without transmitting new cue audio", "[time-fx]")
+{
+    for (const auto effect : {Effect::echo, Effect::reverb})
+        for (bool cross : {false, true})
+            for (bool initial : {false, true})
+            {
+                CAPTURE(effect, cross, initial);
+                Engine engine;
+                REQUIRE(engine.prepare(kRate));
+                auto track = silenceForPerformance();
+                if (initial)
+                    track->left[1024] = .5F;
+                track->right[3072] = -.5F;
+                REQUIRE(engine.load(Deck::a, std::move(track)));
+                REQUIRE(engine.setMonitor(true, false, 0, 1));
+                REQUIRE(engine.setCrossfader(0));
+                REQUIRE(engine.setPerformance(
+                    Deck::a, {.wet = .6F, .beats = .25F, .effect = effect, .fx = true}));
+                REQUIRE(engine.play(Deck::a));
+                Bus bus;
+                double publicEnergy{}, privateEnergy{};
+                for (int block = 0; block < 60; ++block)
+                {
+                    if (block == 3)
+                        REQUIRE((cross ? engine.setCrossfader(1) : engine.setLevel(Deck::a, 0)));
+                    bus.render(engine);
+                    if (block < 7)
+                        continue;
+                    for (std::size_t i = 0; i < bus.left.size(); ++i)
+                    {
+                        publicEnergy += bus.left[i] * bus.left[i] + bus.right[i] * bus.right[i];
+                        privateEnergy += bus.cueRight[i] * bus.cueRight[i];
+                    }
+                }
+                CHECK(privateEnergy > 1.e-6);
+                if (initial)
+                    CHECK(publicEnergy > 1.e-6);
+                else
+                    CHECK(publicEnergy == 0.);
+            }
+}
+TEST_CASE("Reopening a full wet echo waits for a fresh public tap", "[time-fx][echo]")
+{
+    for (const bool cross : {true, false})
+    {
+        Engine engine;
+        REQUIRE(engine.prepare(kRate));
+        REQUIRE(engine.load(Deck::a, filterProbe(false)));
+        REQUIRE(engine.setCrossfader(cross ? 1.F : 0.F));
+        REQUIRE(engine.setLevel(Deck::a, cross ? 1.F : 0.F));
+        REQUIRE(engine.setMonitor(true, false, 0, 1));
+        REQUIRE(engine.setPerformance(Deck::a, {.wet = 1, .beats = .25F, .fx = true}));
+        Bus bus;
+        REQUIRE(engine.play(Deck::a));
+        for (int i = 0; i < 20; ++i)
+        {
+            bus.render(engine);
+            CHECK(isConstant(bus.left, 0));
+        }
+        CHECK(bus.cueLeft.back() >= .25F);
+        REQUIRE((cross ? engine.setCrossfader(0) : engine.setLevel(Deck::a, 1)));
+        bus.render(engine);
+        for (int i = 0; i < 10; ++i)
+        {
+            bus.render(engine);
+            CHECK(isConstant(bus.left, .25F));
+        }
+    }
+}
 } // namespace dj::audio
