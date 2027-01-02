@@ -1,3 +1,12 @@
+# Miniaturas de los decks A y B · 1 de enero de 2027
+
+[Código be18d20](https://github.com/kevinrg2000/dj-desktop/commit/be18d20e997d97e9e1db2123d9b3c782428307b9) en `feature/estudio-compases`, sobre `263142a`. QA y auditoría de audio independientes revisaron el árbol `dd9ca48af23c28f7c70d707f44b2e6d09774ac0a`. Las divisiones de compás usan el margen inferior de la miniatura. Las ondas superiores mantienen su rejilla completa. [Diseño y criterios](docs/PLAN_MINIATURA.md).
+
+- [Antes](build/benchmark/miniaturas/before/overview-screens/overview-dense-grid-A-650-2x.png) y resultado [A](build/release/overview-screens/overview-dense-grid-A-650-2x.png) y [B](build/release/overview-screens/overview-dense-grid-B-650-2x.png). Panel JUCE con datos sintéticos de 180 s a 130 BPM. Ocho capturas a 320 y 650 puntos, 1× y 2×. La comparación con la propuesta solo difiere en el borde inferior. La prueba con y sin rejilla conserva los píxeles de la onda. Se verificaron guías confirmadas y estimadas, cursor, cues, loop y navegación.
+- macOS 27.2.1 arm64, Apple Clang 21.0.0, CMake 3.31.6. [Release](build/benchmark/miniaturas/full-release.log) 3/3 en 42,16 s y [Debug](build/benchmark/miniaturas/full-debug.log) 3/3 en 139,34 s, con 575 casos de núcleo, 20 de dispositivos y panel simulado. Formato correcto y clang-tidy sin fallos en las tres unidades modificadas. [Cobertura del panel en WaveOverview.cpp y WaveRhythm.cpp](build/benchmark/miniaturas/changed-coverage.log) de 96,21 % de líneas y 82,08 % de ramas.
+- [App local](build/package/Miniaturas/DJ%20Desktop.app) con firma ad hoc verificada. [Paquete anterior intacto](build/benchmark/miniaturas/package.log) y sesión del usuario abierta. [Kit de fuentes](build/benchmark/miniaturas/repro.log) con 528 archivos reproducidos y 3881 huellas comprobadas. Se subió el código sin binarios ni datos personales.
+- **Pendiente**. GitHub no devolvió ejecuciones de CI para el cambio. Quedan Windows y la consola física para el final. Al terminar la sesión anterior se puede abrir la nueva versión local.
+
 # Biblioteca · Borrar ausentes desde cualquier origen · 31 de diciembre de 2026
 
 [Código 149125c](https://github.com/kevinrg2000/dj-desktop/commit/149125ce65bcabd76d5798b5eb9f1dda19493b93) en `feature/estudio-compases`, sobre `7486ae1`. Árbol revisado `fdd17e585ca4ae316b80fd58502ee27703c569e1`. [Plan](docs/PLAN_AUSENTES.md) y [uso](docs/BIBLIOTECA.md). La operación se limita a referencias ausentes confirmadas del catálogo completo. La sesión real quedó abierta y no se hizo ninguna retirada en ella.
