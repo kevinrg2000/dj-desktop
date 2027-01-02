@@ -58,7 +58,8 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
         key,
         gain,
         historyTime,
-        historyDeck
+        historyDeck,
+        favoriteStar
     };
     BrowserTable();
     ~BrowserTable() override;
@@ -92,9 +93,11 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
     std::function<void(int)> onBrowse;
     std::function<void(juce::Component &, juce::Rectangle<int>)> onTrackMenu;
     std::function<void(library::Sort, bool)> onSort;
+    std::function<void(library::Id, bool)> onFavorite;
     std::function<juce::var(int)> onDrag;
 
   private:
+    class FavoriteButton;
     bool historyView{}, fifthsVisible{};
     app::DeckColours deckColours;
     class NamedTable final : public juce::TableListBox
@@ -124,6 +127,8 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
     void sortOrderChanged(int column, bool forwards) override;
     void paintRowBackground(juce::Graphics &, int, int, int, bool) override;
     void paintCell(juce::Graphics &, int, int, int, int, bool) override;
+    auto refreshComponentForCell(int row, int column, bool selected, juce::Component *)
+        -> juce::Component * override;
     void selectedRowsChanged(int) override;
     void cellClicked(int, int, const juce::MouseEvent &) override;
     void cellDoubleClicked(int, int, const juce::MouseEvent &) override;

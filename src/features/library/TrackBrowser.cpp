@@ -94,6 +94,16 @@ TrackBrowser::TrackBrowser(app::Session &target, std::filesystem::path database,
         }
         item = std::move(row);
     };
+    table.onFavorite = [this](library::Id id, bool enabled)
+    {
+        if (id <= 0 || selectionPending() || libraryModel.searching)
+            return;
+        // A list can contain the same track more than once. Only the catalog ID is stable.
+        const auto &rows = libraryModel.page.rows;
+        const auto track = std::ranges::find(rows, id, &library::Track::id);
+        if (track != rows.end() && track->favorite != enabled)
+            libraryModel.favorite(id, enabled);
+    };
     configureControls();
     rebuildSources();
     setExpanded(false);
@@ -126,7 +136,8 @@ void TrackBrowser::rebuildSources()
     origins.clear();
     const auto insert = [&](Source origin, juce::String label, juce::String total = {})
     {
-        rows.push_back({std::move(label), std::move(total), origin.kind == Origin::heading});
+        rows.push_back({std::move(label), std::move(total), origin.kind == Origin::heading, false,
+                        origin.kind == Origin::favorites});
         origins.push_back(std::move(origin));
     };
     const auto &catalog = libraryModel.sources;

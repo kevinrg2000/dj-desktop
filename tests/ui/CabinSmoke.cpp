@@ -11,6 +11,7 @@
 
 void checkOutputPanel();
 void checkBrowser();
+void checkFavorites();
 void checkQueue();
 void checkSuggestionCycle();
 void checkRoll();
@@ -313,6 +314,7 @@ auto main(int argc, char **argv) -> int
             checkOutputPanel();
             checkMidi();
             checkBrowser();
+            checkFavorites();
             checkQueue();
             checkRoll();
             checkFollowTempo();

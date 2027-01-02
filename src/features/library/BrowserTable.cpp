@@ -1,6 +1,7 @@
 #include "features/library/TrackBrowser.h"
 
 #include "app/Text.h"
+#include "features/library/BrowserFavorites.h"
 
 #include <algorithm>
 #include <array>
@@ -39,9 +40,9 @@ class SortHeader final : public juce::TableHeaderComponent
             return false;
         index = std::min(index, last);
         if (press.isKeyCode(juce::KeyPress::leftKey))
-            index = std::max(0, index - 1);
+            move(-1, last);
         else if (press.isKeyCode(juce::KeyPress::rightKey))
-            index = std::min(last, index + 1);
+            move(1, last);
         else if (press.isKeyCode(juce::KeyPress::returnKey) ||
                  press.isKeyCode(juce::KeyPress::spaceKey))
         {
@@ -60,6 +61,14 @@ class SortHeader final : public juce::TableHeaderComponent
     }
 
   private:
+    void move(int delta, int last)
+    {
+        const auto next = std::clamp(index + delta, 0, last);
+        index = getColumnIdOfIndex(next, true) == Column::favoriteStar
+                    ? std::clamp(next + delta, 0, last)
+                    : next;
+    }
+
     void announce()
     {
         const auto id = getColumnIdOfIndex(index, true);
@@ -143,6 +152,8 @@ BrowserTable::BrowserTable() : table(*this)
         juce::TableHeaderComponent::visible | juce::TableHeaderComponent::sortable;
     for (const auto &column : kColumns)
         table.getHeader().addColumn(tr(column.label), column.id, column.width, 22, -1, flags);
+    table.getHeader().addColumn({}, favoriteStar, kFavoriteCellWidth, kFavoriteCellWidth,
+                                kFavoriteCellWidth, juce::TableHeaderComponent::visible, 3);
     table.getHeader().setColumnVisible(historyTime, false);
     table.getHeader().setColumnVisible(historyDeck, false);
     addAndMakeVisible(table);
@@ -238,12 +249,15 @@ void BrowserTable::resized()
                 : !column.secondary || wide ||
                       (!compact && (column.id == album || column.id == format)));
     header.setColumnWidth(deck, narrowFifths ? 38 : 48);
+    header.setColumnWidth(historyTime, narrowFifths ? 78 : 82);
     header.setColumnWidth(historyDeck, narrowFifths ? 40 : 48);
     header.setColumnWidth(bpm, narrowFifths ? 65 : 78);
     header.setColumnWidth(key, narrowFifths ? 63 : 70);
     header.setColumnWidth(artist, std::clamp(width / 6, narrowFifths ? 64 : 92, 230));
     const auto fixed = header.getTotalWidth() - header.getColumnWidth(title);
-    header.setColumnWidth(title, std::max(narrowFifths ? 96 : 150, width - fixed));
+    const auto narrowTitle = historyView ? 70 : 96;
+    header.setColumnWidth(title,
+                          std::max(fifthsVisible && compact ? narrowTitle : 150, width - fixed));
     table.setMinimumContentWidth(header.getTotalWidth());
 }
 
@@ -437,10 +451,9 @@ void BrowserTable::paintCell(juce::Graphics &graphics, int row, int column, int 
     {
         if (item.decks.isEmpty())
         {
-            graphics.setColour(item.favorite ? style::kFocus : style::kSecondary);
-            graphics.setFont(style::font(item.favorite ? 17.0F : 12.0F, true));
-            const auto flag = item.favorite ? tr("☆") : juce::String{row + 1};
-            graphics.drawText(flag, area, juce::Justification::centred);
+            graphics.setColour(style::kSecondary);
+            graphics.setFont(style::font(12.0F, true));
+            graphics.drawText(juce::String{row + 1}, area, juce::Justification::centred);
         }
         for (const auto deckId : juce::String{"AB"})
         {

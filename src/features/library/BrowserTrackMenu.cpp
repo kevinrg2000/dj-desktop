@@ -320,10 +320,10 @@ void BrowserTable::cellClicked(int row, int, const juce::MouseEvent &event)
         onSelection(row);
 }
 
-void BrowserTable::cellDoubleClicked(int row, int, const juce::MouseEvent &event)
+void BrowserTable::cellDoubleClicked(int row, int column, const juce::MouseEvent &event)
 {
-    if (event.mods.isPopupMenu() || event.mods.isCommandDown() || event.mods.isShiftDown() ||
-        !juce::isPositiveAndBelow(row, getNumRows()))
+    if (column == favoriteStar || event.mods.isPopupMenu() || event.mods.isCommandDown() ||
+        event.mods.isShiftDown() || !juce::isPositiveAndBelow(row, getNumRows()))
         return;
     if (onPick)
         onPick();

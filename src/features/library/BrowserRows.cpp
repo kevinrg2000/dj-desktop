@@ -105,20 +105,20 @@ auto TrackBrowser::makeRow(const juce::File &file, const library::Track *track,
         row.bpm = row.keyName = row.gain = tr("—");
         return row;
     }
-    if (track->id)
+    // A local analysis preview can outlive a favorite edit or removal from the catalog.
+    const auto temporary = source.kind == Origin::temporary;
+    const auto *saved = temporary ? trackMenuRecord(file) : track;
+    if (saved && (saved == track || library::sameSource(*saved, *track)))
     {
-        row.trackId = track->id;
-        row.trackRevision = track->revision;
+        row.trackId = saved->id;
+        row.trackRevision = saved->revision;
+        row.favorite = saved->favorite;
     }
-    if (source.kind != Origin::temporary)
-    {
-        if (!track->title.empty())
-            row.title = juce::String::fromUTF8(track->title.c_str());
-    }
+    if (!temporary && !track->title.empty())
+        row.title = juce::String::fromUTF8(track->title.c_str());
     row.artist = juce::String::fromUTF8(track->artist.c_str());
     row.album = juce::String::fromUTF8(track->album.c_str());
     row.genre = juce::String::fromUTF8(track->genre.c_str());
-    row.favorite = track->favorite;
     row.duration = durationText(track->seconds);
     if (track->status == library::Status::protectedContent)
     {

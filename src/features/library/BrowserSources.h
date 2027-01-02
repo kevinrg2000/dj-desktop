@@ -10,7 +10,7 @@ namespace dj::ui
 struct SourceRow
 {
     juce::String label, count;
-    bool heading{}, activeFolder{};
+    bool heading{}, activeFolder{}, favorites{};
 };
 
 class BrowserSources final : public juce::Component, private juce::ListBoxModel

@@ -1,6 +1,7 @@
 #include "features/library/TrackBrowser.h"
 
 #include "app/Text.h"
+#include "features/library/BrowserFavorites.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -165,6 +166,11 @@ void BrowserSources::paintListBoxItem(int row, juce::Graphics &g, int width, int
     }
     area.reduce(10, 0);
     const auto countArea = area.removeFromRight(source.count.isNotEmpty() ? 36 : 0);
+    if (source.favorites)
+    {
+        drawFavoriteStar(g, area.removeFromLeft(20), true);
+        area.removeFromLeft(4);
+    }
     g.setColour(source.heading ? style::kSecondary : style::kText);
     g.setFont(style::font(docked && getWidth() < 200 ? 12.0F : 13.0F,
                           source.heading || selected || source.activeFolder));
