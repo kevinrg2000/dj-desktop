@@ -40,6 +40,7 @@ set(DJ_ENGINE_SOURCES
     src/audio/dsp/ClipSound.cpp src/audio/dsp/ClipSound.h
     src/audio/engine/ArrangementRender.cpp src/audio/engine/ArrangementRender.h src/audio/engine/TakePitch.h src/audio/engine/ClipPreview.h
     src/audio/engine/Engine.cpp src/audio/engine/Voice.cpp src/audio/engine/Roll.cpp src/audio/engine/Engine.h src/audio/engine/MasterScope.h
+    src/audio/engine/PluginExchange.h src/audio/engine/PluginSend.h
     src/audio/engine/Mixer.h src/audio/engine/Crossfader.h src/audio/engine/PlayHistory.h src/audio/engine/Voice.h src/audio/engine/Roll.h
     src/audio/engine/Performance.h src/audio/engine/Sampler.h src/audio/engine/Latest.h src/audio/engine/BeatPhase.h src/audio/engine/PhaseSync.h src/audio/engine/TempoFollow.h src/audio/engine/TransportQueue.h
     src/audio/dsp/DeckProcessor.cpp src/audio/dsp/DeckProcessor.h src/audio/dsp/ChannelFx.h src/audio/dsp/ChannelEq.h src/audio/dsp/EffectReturn.h src/audio/dsp/RoomReverb.h
@@ -108,7 +109,7 @@ if(BUILD_TESTING)
         FetchContent_MakeAvailable(Catch2)
     endif()
 
-    set(DJ_TEST_SOURCES tests/infrastructure/FlacTests.cpp tests/infrastructure/FileTagsTests.cpp tests/infrastructure/TagFieldsTests.cpp
+    set(DJ_TEST_SOURCES tests/audio/engine/PluginTests.cpp tests/infrastructure/FlacTests.cpp tests/infrastructure/FileTagsTests.cpp tests/infrastructure/TagFieldsTests.cpp
         tests/domain/TempoMatchTests.cpp tests/domain/BeatGridTests.cpp
         tests/audio/engine/MasterTests.cpp tests/audio/engine/MasterConcurrency.cpp
         tests/integration/MasterRunTests.cpp tests/infrastructure/MasterWriterTests.cpp
@@ -162,7 +163,7 @@ if(BUILD_TESTING AND NOT DJ_ENABLE_COVERAGE AND NOT DJ_ENABLE_SANITIZERS AND NOT
     dj_set_project_warnings(dj_smart_benchmark)
 endif()
 
-set(DJ_OWN_SOURCES ${DJ_COPY_SOURCE} ${DJ_DOMAIN_SOURCES} ${DJ_ENGINE_SOURCES} ${DJ_IO_SOURCES} ${DJ_TEST_SOURCES}
+set(DJ_OWN_SOURCES ${DJ_PLUGIN_CPP} ${DJ_PLUGIN_HEADERS} ${DJ_COPY_SOURCE} ${DJ_DOMAIN_SOURCES} ${DJ_ENGINE_SOURCES} ${DJ_IO_SOURCES} ${DJ_TEST_SOURCES}
     ${DJ_APP_CPP} ${DJ_HARNESS_SOURCES} ${DJ_DEVICE_TESTS} ${DJ_APP_HEADERS} ${DJ_TEST_HEADERS} ${DJ_BENCHMARK} ${DJ_SMART_BENCHMARK})
 set(DJ_CORE_CPP src/audio/devices/CueBridge.cpp src/domain/BeatGrid.cpp ${DJ_RECORDING_CPP} src/audio/engine/MasterRecorder.cpp
     src/domain/Arrangement.cpp src/domain/ArrangementEdits.cpp src/domain/Sequence.cpp src/audio/dsp/ClipSound.cpp src/audio/engine/Capture.cpp src/audio/engine/ArrangementRender.cpp
@@ -188,7 +189,7 @@ if(DJ_CLANG_TIDY)
     endif()
     add_custom_target(lint
         COMMAND "${DJ_CLANG_TIDY}" -p "${CMAKE_CURRENT_BINARY_DIR}" ${dj_lint_options}
-            ${DJ_CORE_CPP} ${DJ_COPY_SOURCE} ${DJ_TEST_SOURCES} ${DJ_APP_CPP} ${DJ_HARNESS_SOURCES} ${DJ_DEVICE_TESTS} ${DJ_BENCHMARK} ${DJ_SMART_BENCHMARK}
+            ${DJ_PLUGIN_CPP} ${DJ_CORE_CPP} ${DJ_COPY_SOURCE} ${DJ_TEST_SOURCES} ${DJ_APP_CPP} ${DJ_HARNESS_SOURCES} ${DJ_DEVICE_TESTS} ${DJ_BENCHMARK} ${DJ_SMART_BENCHMARK}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         VERBATIM)
 endif()
@@ -242,6 +243,13 @@ if(DJ_ENABLE_COVERAGE)
             -object "$<TARGET_FILE:dj_cabin_check>")
     endif()
 
+    if(TARGET dj_plugin_check)
+        # The parent uses the instrumented PluginProcess source. Keep the auxiliary
+        # process separate so it cannot overwrite the parent's coverage profile.
+        target_link_options(dj_plugin_check PRIVATE -fprofile-instr-generate)
+        list(APPEND test_binaries dj_plugin_check)
+        list(APPEND coverage_objects -object "$<TARGET_FILE:dj_plugin_check>")
+    endif()
     get_property(test_names DIRECTORY PROPERTY TESTS)
     set(profiles)
     foreach(name IN LISTS test_names)

@@ -73,7 +73,8 @@ TEST_CASE("History ignores private repeats even after reopening the fader", "[hi
     track->right.resize(12 * rate, .5F);
     track->right.resize(32 * rate, 0.F);
     track->left.resize(track->right.size());
-    REQUIRE(engine.load(Deck::a, std::move(track), {42}));
+    const auto loaded = engine.load(Deck::a, std::move(track), {42});
+    REQUIRE(loaded);
     REQUIRE(engine.setPerformance(Deck::a, {.wet = .6F, .beats = 8, .bpm = 30, .fx = true}));
     REQUIRE(engine.play(Deck::a));
     engine.setHistorySession(1);

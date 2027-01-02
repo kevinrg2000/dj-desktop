@@ -4,6 +4,7 @@
 #include "Latest.h"
 #include "PhaseSync.h"
 #include "PlayHistory.h"
+#include "PluginSend.h"
 #include "TempoFollow.h"
 #include "TransportQueue.h"
 #include "domain/Vinyl.h"
@@ -89,6 +90,8 @@ auto validLoop(const Control &control, const Performance &settings) noexcept -> 
 
 struct Engine::Impl
 {
+    explicit Impl(PluginExchange *exchange) : plugins(exchange) {}
+    detail::PluginSend plugins;
     detail::TransportQueue transport;
     detail::PhaseSync phase;
     detail::TempoFollow follow;
@@ -296,9 +299,7 @@ struct Engine::Impl
             history.count(Deck::a, frame, a.transport, volume);
             history.count(Deck::b, frame, b.transport, volume);
         }
-        const auto x = a.master;
-        const auto y = b.master;
-        return detail::scaled({x.left + y.left, x.right + y.right}, volume);
+        return detail::scaled(plugins.mix(a.master, b.master), volume);
     }
 
     // REC has copied the deck mix. Meter the entire public block exactly once,
@@ -342,7 +343,8 @@ struct Engine::Impl
     }
 };
 
-Engine::Engine() : impl(std::make_unique<Impl>()) {}
+Engine::Engine() : Engine(nullptr) {}
+Engine::Engine(PluginExchange *exchange) : impl(std::make_unique<Impl>(exchange)) {}
 Engine::~Engine() = default;
 
 auto Engine::prepare(double sampleRateHz) noexcept -> bool
@@ -365,6 +367,7 @@ auto Engine::prepare(double sampleRateHz) noexcept -> bool
             impl->connected = false;
         }
     }
+    impl->plugins.configure(impl->connected ? rate : 0.);
     impl->recorder.configure(impl->connected ? rate : 0.0);
     impl->capture.configure(impl->connected ? rate : 0.0, impl->clock);
     for (std::size_t i = 0; i < kDeckCount; ++i)
@@ -851,6 +854,7 @@ void Engine::render(float *left, float *right, int frames, float *cueLeft, float
 
     if (!impl->connected || !left || !right)
     {
+        impl->plugins.invalidate();
         impl->recorder.interrupt();
         impl->capture.interrupt();
         impl->preview.begin(false, false);
@@ -882,6 +886,7 @@ void Engine::render(float *left, float *right, int frames, float *cueLeft, float
     const bool armed = capture.begin(impl->clock, frames);
     auto &a = impl->voices[0];
     auto &b = impl->voices[1];
+    impl->plugins.begin(a.generation(), b.generation());
     if (armed && capture.followsDeck())
         capture.validate(a.snapshot(), b.snapshot());
     for (int i = 0; i < frames; ++i)

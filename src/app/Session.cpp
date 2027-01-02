@@ -1,4 +1,7 @@
 #include "Session.h"
+#if JUCE_MAC
+#include "PluginProcess.h"
+#endif
 #include "EffectMemories.h"
 #include "OutputPreferences.h"
 #include "PlayingReplacement.h"
@@ -27,7 +30,12 @@ struct Session::Impl
         rejectedAt = juce::Time::getMillisecondCounter();
     }
 
+#if JUCE_MAC
+    PluginProcess plugins;
+    audio::Engine engine{plugins.exchange()};
+#else
     audio::Engine engine;
+#endif
     std::array<io::DeckLoader, 2> loaders;
     std::array<TrackInfo, 2> tracks;
     audio::StereoOutput output;
@@ -276,6 +284,20 @@ Session::~Session()
     masterRun.finishAfterDisconnect();
 }
 
+#if JUCE_MAC
+auto Session::openPlugins(const juce::String &argument, unsigned percent) -> bool
+{
+    const auto executable = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
+    const auto host = executable.getSiblingFile("dj_fx_host");
+    auto *link = impl->plugins.exchange();
+    if (!link || impl->plugins.running() || !link->rate.load() || percent > 100 ||
+        !host.existsAsFile())
+        return false;
+    link->percent.store(percent);
+    return impl->plugins.open(host.getFullPathName().toStdString(), argument.toStdString());
+}
+#endif
+
 auto Session::effectMemories() noexcept -> EffectMemories & { return impl->effects; }
 
 auto Session::poll() -> ViewState
@@ -283,6 +305,13 @@ auto Session::poll() -> ViewState
     impl->output.poll();
     masterRun.poll();
     impl->effects.poll();
+#if JUCE_MAC
+    if (!impl->plugins.poll())
+    {
+        impl->rejected = tr("El proceso de efectos terminó. Se conserva la señal directa.");
+        impl->rejectedAt = juce::Time::getMillisecondCounter();
+    }
+#endif
     if (shelf.busy())
     {
         shelf.poll();

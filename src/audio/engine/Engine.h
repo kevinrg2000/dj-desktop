@@ -145,10 +145,13 @@ struct Snapshot
 // One serialized control thread owns all methods except render. Never call control
 // methods from the real-time thread. Quiesce render before prepare, disconnect or
 // destruction. Without an output, edits apply immediately and play is rejected.
+struct PluginExchange;
 class Engine final
 {
   public:
     Engine();
+    // Optional exchange must outlive this engine and all callbacks.
+    explicit Engine(PluginExchange *);
     ~Engine();
     Engine(const Engine &) = delete;
     auto operator=(const Engine &) -> Engine & = delete;

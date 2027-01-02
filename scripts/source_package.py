@@ -5,10 +5,10 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-DESTINATION = ROOT / "build/package/Favoritas/DJ-Desktop-source.zip"
+DESTINATION = ROOT / "build/package/FxStudio/DJ-Desktop-source.zip"
 FILES = (
     "AGENTS.md", "README.md", ".clang-format", ".clang-tidy", ".editorconfig", ".gitignore",
-    "CMakeLists.txt", "CMakePresets.json", "cmake/Desktop.cmake", "cmake/SQLite.cmake",
+    "CMakeLists.txt", "CMakePresets.json", "cmake/Desktop.cmake", "cmake/Plugins.cmake", "docs/FX_MAC.md", "cmake/SQLite.cmake",
     "docs/PLAN_PULSOS_FX.md", "docs/PLAN_PROTECCION.md", "docs/PLAN_REVERB.md", "docs/PLAN_LOOP_ACTIVO.md", "docs/PLAN_SYNC_RELATIVO.md", "docs/PLAN_MINIATURA.md", "docs/PLAN_REANALISIS_PISTA.md", "docs/PLAN_TEMPO_SUGERENCIA.md", "docs/PLAN_MEZCLA_ADAPTATIVA.md", "docs/PLAN_BIBLIOTECA.md", "docs/design/biblioteca.md", "docs/design/biblioteca.html",
     "docs/PLAN_CABINA_DJ.md", "docs/design/cabina-dj.md", "docs/design/cabina-dj.html",
     "docs/PLAN_MIXTRACK_RESPUESTA.md", "docs/PLAN_NAVEGACION.md", "docs/AUDITORIA_AUDIO.md",

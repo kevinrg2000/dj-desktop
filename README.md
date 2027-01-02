@@ -2,6 +2,7 @@
 
 Native offline DJ application in Phase 0, with a local macOS build and a pending Windows x64 hardware and build gate. Uses C++20, JUCE, CoreAudio and WASAPI.
 
+- [Reverb, Echo y efectos externos en Mac](docs/FX_MAC.md)
 - [FLAC, fuentes de análisis, tres barras y color por bandas](docs/BIBLIOTECA.md#datos-del-archivo-y-análisis-de-dj-desktop)
 - [Copia y recuperación de la biblioteca](docs/BIBLIOTECA.md#copiar-la-biblioteca-o-recuperar-una-copia)
 - [Benchmark de 21 tareas y próximos pasos](docs/BENCHMARK.md)
@@ -61,11 +62,11 @@ On Windows, use `py -3 scripts/bootstrap.py Catch2 JUCE SQLite` if Python is ava
 ## Package and run locally
 
 ```sh
-cmake --install build/release --prefix build/package/Favoritas
+cmake --install build/release --prefix build/package/FxStudio
 python3 scripts/source_package.py
 ```
 
-The Mac app is installed at `build/package/Favoritas/DJ Desktop.app`. The source ZIP is in the same folder. Previous packages remain separate. Do not open another instance over an active session. Windows x64 builds use the same source and install commands on Windows, producing `build/package/Favoritas/DJ Desktop.exe`. Windows execution and physical controller validation remain pending. See [Windows verification](docs/WINDOWS.md) and [the checkpoint](CHECKPOINT.md) for actual results.
+The Mac app is installed at `build/package/FxStudio/DJ Desktop.app`. The source ZIP is in the same folder. Previous packages remain separate. Do not open another instance over an active session. Windows x64 builds use the same source and install commands on Windows, producing `build/package/FxStudio/DJ Desktop.exe`. Windows execution and physical controller validation remain pending. See [Windows verification](docs/WINDOWS.md) and [the checkpoint](CHECKPOINT.md) for actual results.
 
 ## Quality checks
 

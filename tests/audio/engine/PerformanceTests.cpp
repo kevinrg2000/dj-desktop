@@ -707,7 +707,8 @@ TEST_CASE("Time returns survive a closed fader without transmitting new cue audi
                 if (initial)
                     track->left[1024] = .5F;
                 track->right[3072] = -.5F;
-                REQUIRE(engine.load(Deck::a, std::move(track)));
+                const auto loaded = engine.load(Deck::a, std::move(track));
+                REQUIRE(loaded);
                 REQUIRE(engine.setMonitor(true, false, 0, 1));
                 REQUIRE(engine.setCrossfader(0));
                 REQUIRE(engine.setPerformance(

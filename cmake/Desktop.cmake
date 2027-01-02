@@ -38,6 +38,9 @@ set(DJ_APP_CPP src/app/GridStudio.cpp src/features/grid/GridPanel.cpp
     src/features/midi/MidiBindings.cpp src/features/midi/MixtrackInput.cpp src/features/midi/MixtrackLights.cpp src/ui/MidiPanel.cpp
     src/features/library/FolderAnalysis.cpp src/features/library/FolderReanalysis.cpp src/features/library/TrackBrowser.cpp src/audio/devices/StereoOutput.cpp src/audio/devices/HeadphoneOutput.cpp src/app/Main.cpp src/app/Session.cpp src/ui/Cabin.cpp src/ui/CabinLayout.cpp
     src/ui/DeckView.cpp src/ui/MixerView.cpp src/ui/Crossfader.cpp src/ui/NamedLoops.cpp src/ui/OutputPanel.cpp src/app/OutputDialog.cpp src/app/OutputPreferences.cpp)
+if(APPLE)
+    list(APPEND DJ_APP_CPP src/app/PluginProcess.cpp)
+endif()
 target_sources(DjDesktop PRIVATE ${DJ_APP_CPP})
 target_link_libraries(DjDesktop PRIVATE dj_infrastructure)
 if(BUILD_TESTING)
@@ -65,6 +68,7 @@ if(BUILD_TESTING)
 endif()
 
 if(APPLE)
+    include(cmake/Plugins.cmake)
     # Seal only the installed local bundle. This uses no identity or timestamp service.
     install(CODE [[
         set(bundle "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/DJ Desktop.app")

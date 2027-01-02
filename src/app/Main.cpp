@@ -1,6 +1,8 @@
 #include "app/Session.h"
 #include "ui/Cabin.h"
 
+#include <cstdio>
+
 namespace dj::app
 {
 class MainWindow final : public juce::DocumentWindow
@@ -47,6 +49,19 @@ class Application final : public juce::JUCEApplication
     {
         session = std::make_unique<Session>();
         window = std::make_unique<MainWindow>(*session);
+#if JUCE_MAC
+        const auto args = getCommandLineParameterArray();
+        if (args.size() == 2 && (args[0].startsWith("--fx-a=") || args[0].startsWith("--fx-b=")) &&
+            args[1].startsWith("--fx-return="))
+        {
+            const auto level = args[1].substring(12);
+            if (level.isEmpty() || level.length() > 3 || !level.containsOnly("0123456789") ||
+                !session->openPlugins(args[0], static_cast<unsigned>(level.getIntValue())))
+                std::fputs("DJ Desktop: revisa la salida de audio, el auxiliar y el nivel de "
+                           "retorno (0-100).\n",
+                           stderr);
+        }
+#endif
     }
     void shutdown() override
     {

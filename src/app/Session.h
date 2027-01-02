@@ -88,6 +88,9 @@ class Session final
     ~Session();
     Session(const Session &) = delete;
     auto operator=(const Session &) -> Session & = delete;
+#if JUCE_MAC
+    auto openPlugins(const juce::String &argument, unsigned percent) -> bool;
+#endif
     auto effectMemories() noexcept -> EffectMemories &;
     auto pads() noexcept -> PadShelf & { return shelf; }
     auto recording() noexcept -> recording::MasterRun & { return masterRun; }
