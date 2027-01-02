@@ -968,7 +968,7 @@ TEST_CASE("Selection reanalysis updates only unique current tracks",
     REQUIRE(fs::remove(fixture.root / "absent.wav"));
     REQUIRE(fs::remove(fixture.root / "witness.wav"));
 
-    CHECK_FALSE(worker.reanalyzeSelection({}));
+    CHECK(worker.reanalyzeSelection({}) == 0);
     const auto ticket = worker.reanalyzeSelection({first, old, absent, locked, occurrence, second});
     REQUIRE(ticket != 0);
     const auto done = waitForRetry(

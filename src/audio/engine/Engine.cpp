@@ -78,14 +78,12 @@ struct Control
 
 auto validLoop(const Control &control, const Performance &settings) noexcept -> bool
 {
-    if (settings.loop &&
-        (!control.loaded || settings.loopStart < 0 || settings.loopEnd > control.duration ||
-         std::ceil(settings.loopStart * control.sourceRate) >=
-             std::ceil(settings.loopEnd * control.sourceRate) ||
-         std::round(settings.loopStart * control.sourceRate) >=
-             std::round(settings.loopEnd * control.sourceRate)))
-        return false;
-    return true;
+    if (!settings.loop)
+        return true;
+    const auto start = settings.loopStart * control.sourceRate;
+    const auto end = settings.loopEnd * control.sourceRate;
+    return control.loaded && settings.loopStart >= 0. && settings.loopEnd <= control.duration &&
+           std::ceil(start) < std::ceil(end) && std::round(start) < std::round(end);
 }
 } // namespace
 

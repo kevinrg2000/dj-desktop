@@ -162,15 +162,15 @@ TEST_CASE("Hot Cue changes loop and position at the same boundary or rejects bot
         };
         REQUIRE(block().confirmedLoop);
         const LoopBounds moved{.02, .12};
-        CHECK_FALSE(engine.recallHotCue(deck, 11, .02, moved));
-        CHECK_FALSE(engine.recallHotCue(deck, 12, .02, LoopBounds{.02, .31}));
-        CHECK_FALSE(engine.recallHotCue(deck, 12, .02, LoopBounds{.02, .02}));
-        CHECK_FALSE(engine.recallHotCue(deck, 12, .03, moved));
-        CHECK_FALSE(engine.recallHotCue(deck, 12, -1., {}));
+        CHECK(!engine.recallHotCue(deck, 11, .02, moved));
+        CHECK(!engine.recallHotCue(deck, 12, .02, LoopBounds{.02, .31}));
+        CHECK(!engine.recallHotCue(deck, 12, .02, LoopBounds{.02, .02}));
+        CHECK(!engine.recallHotCue(deck, 12, .03, moved));
+        CHECK(!engine.recallHotCue(deck, 12, -1., {}));
         for (int n = 0; n < 32; ++n)
             REQUIRE(engine.seek(deck, .15));
-        CHECK_FALSE(engine.recallHotCue(deck, 12, .02, moved));
-        CHECK_FALSE(engine.recallHotCue(deck, 12, .02, {}));
+        CHECK(!engine.recallHotCue(deck, 12, .02, moved));
+        CHECK(!engine.recallHotCue(deck, 12, .02, {}));
         const auto retained = block();
         REQUIRE(retained.confirmedLoop);
         CHECK(retained.confirmedLoop->start == .1);
@@ -191,7 +191,7 @@ TEST_CASE("Hot Cue changes loop and position at the same boundary or rejects bot
         REQUIRE(engine.recallHotCue(deck, 12, .02, moved));
         REQUIRE(engine.recallHotCue(deck, 12, .23, {}));
         const auto free = block();
-        CHECK_FALSE(free.confirmedLoop);
+        CHECK(!free.confirmedLoop);
         CHECK(free.state == State::playing);
         CHECK(std::abs(free.positionSeconds - .23 - source.time(128)) < 1.e-8);
     }
