@@ -13,6 +13,7 @@
 #include <memory>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -219,6 +220,145 @@ void checkTransportCues(const fixture::SilentFile &first, const fixture::SilentF
     checkShiftCuePlaying(rig);
     checkShiftCueAudition(rig);
     std::cout << "PASS: Shift CUE clears the transport cue in both decks using simulated MIDI\n";
+}
+
+void checkLoop(const audio::DeckSnapshot &voice, double start, double end)
+{
+    check(voice.confirmedLoop && std::abs(voice.confirmedLoop->start - start) < 1.e-8 &&
+              std::abs(voice.confirmedLoop->end - end) < 1.e-8,
+          "the motor confirms the expected loop boundaries");
+}
+
+void startManualLoop(Rig &rig, Deck deck, double start, double end)
+{
+    const juce::String prefix = deck == Deck::a ? "a." : "b.";
+    rig.seek(deck, start);
+    rig.shifted(prefix + "shift", prefix + "half");
+    rig.seek(deck, end);
+    rig.shifted(prefix + "shift", prefix + "double");
+    checkLoop(rig.tick().engine.decks[static_cast<std::size_t>(deck)], start, end);
+}
+
+void checkPausedLoopHotCue(Rig &rig)
+{
+    for (const auto &[pad, position] :
+         std::array{std::pair{"a.pad1", 3.}, std::pair{"a.pad2", 6.}, std::pair{"a.pad3", 59.},
+                    std::pair{"a.pad4", 58.}})
+    {
+        rig.seek(Deck::a, position);
+        rig.press(pad);
+    }
+    startManualLoop(rig, Deck::a, 5., 7.);
+    const auto expectMove = [&rig](const char *pad, double position)
+    {
+        rig.press(pad);
+        const auto voice = rig.tick().engine.decks[0];
+        Rig::checkPosition(voice, position);
+        checkLoop(voice, position, position + 2.);
+    };
+    expectMove("a.pad2", 6.);
+    expectMove("a.pad1", 3.);
+    rig.press("a.pad3");
+    const auto rejected = rig.tick().engine.decks[0];
+    Rig::checkPosition(rejected, 3.);
+    checkLoop(rejected, 3., 5.);
+    check(rig.live.notice.contains("Hot Cue"), "a loop beyond the end explains the rejection");
+    expectMove("a.pad4", 58.);
+    rig.shifted("a.shift", "a.pad3");
+    check(!rig.live.decks[0].marks[2], "Shift deletes a mark without moving the active loop");
+    rig.press("a.pad3");
+    check(rig.live.decks[0].marks[2] == 58., "pressing an empty pad stores the current position");
+    checkLoop(rig.tick().engine.decks[0], 58., 60.);
+    check(rig.live.decks[0].savedLoop == std::pair{5., 7.},
+          "moving a loop leaves the remembered interval intact");
+}
+
+void checkPlayingLoopHotCue(Rig &rig)
+{
+    rig.seek(Deck::b, 11.);
+    rig.press("b.pad1");
+    startManualLoop(rig, Deck::b, 7., 10.);
+    rig.session.play(Deck::b);
+    rig.tick();
+    const auto midiPad = [&rig]
+    {
+        rig.midiNote(6, 20, 127);
+        rig.midiNote(6, 20, 0);
+        return rig.tick().engine;
+    };
+    const auto moved = midiPad();
+    checkLoop(moved.decks[1], 11., 14.);
+    constexpr auto kBlockSeconds = 128. / 48000.;
+    check(moved.decks[1].state == State::playing &&
+              std::abs(moved.decks[1].positionSeconds - 11. - kBlockSeconds) < 1.e-8,
+          "MIDI Hot Cue continues playing from the relocated start on the 44.1 kHz source");
+    checkLoop(moved.decks[0], 58., 60.);
+    rig.live.exitLoopOnHotCue = true;
+    checkLoop(rig.tick().engine.decks[1], 11., 14.);
+    const auto exited = midiPad();
+    check(!exited.decks[1].confirmedLoop && exited.decks[1].state == State::playing &&
+              std::abs(exited.decks[1].positionSeconds - 11. - kBlockSeconds) < 1.e-8 &&
+              rig.live.decks[1].savedLoop == std::pair{7., 10.},
+          "MIDI exits the loop at the Hot Cue without stopping or losing the saved bounds");
+    checkLoop(exited.decks[0], 58., 60.);
+    rig.press("a.pad1");
+    const auto paused = rig.tick().engine.decks[0];
+    Rig::checkPosition(paused, 3.);
+    check(!paused.confirmedLoop && !rig.live.decks[0].sound.loop,
+          "the global Exit mode also applies on deck A and respects its pause");
+}
+
+void checkMeasuredLoopHotCue(Rig &rig)
+{
+    auto &d = rig.live.decks[0];
+    rig.live.exitLoopOnHotCue = false;
+    const auto beats =
+        std::make_shared<const std::vector<std::int64_t>>(std::initializer_list<std::int64_t>{
+            0, 24000, 48000, 72000, 96000, 132000, 168000, 204000, 240000});
+    d.detectedReady = true;
+    d.detected = d.tempo = 120.;
+    d.sourceRate = 48000.;
+    d.loopBeats = 4.;
+    d.measuredGrid = {12000, 0, beats};
+    rig.seek(Deck::a, 2.);
+    rig.press("a.pad5");
+    rig.seek(Deck::a, 20.);
+    rig.press("a.pad6");
+    rig.seek(Deck::a, 0.);
+    rig.press("a.loop");
+    checkLoop(rig.tick().engine.decks[0], 0., 2.);
+    rig.press("a.pad5");
+    const auto measured = rig.tick().engine.decks[0];
+    Rig::checkPosition(measured, 2.);
+    checkLoop(measured, 2., 5.);
+    check(std::abs(d.loopBeats - 4.) < 1.e-8, "the new measured section preserves four beats");
+    rig.press("a.pad6");
+    const auto fallback = rig.tick().engine.decks[0];
+    Rig::checkPosition(fallback, 20.);
+    checkLoop(fallback, 20., 22.);
+    check(d.fixedLoopFallback, "a cue outside the measured map uses the source BPM");
+
+    rig.press("a.loop");
+    rig.tick();
+    startManualLoop(rig, Deck::a, 0., 2.);
+    rig.press("a.pad5");
+    const auto manual = rig.tick().engine.decks[0];
+    Rig::checkPosition(manual, 2.);
+    checkLoop(manual, 2., 4.);
+    check(std::abs(d.loopBeats - 8. / 3.) < 1.e-8,
+          "manual loops keep their seconds and report the local number of beats");
+}
+
+void checkLoopHotCues(const fixture::SilentFile &first, const fixture::SilentFile &second)
+{
+    MarkFiles files;
+    Rig rig(files.preferences());
+    rig.wait(Deck::a, rig.session.load(Deck::a, first.file));
+    rig.wait(Deck::b, rig.session.load(Deck::b, second.file));
+    checkPausedLoopHotCue(rig);
+    checkPlayingLoopHotCue(rig);
+    checkMeasuredLoopHotCue(rig);
+    std::cout << "PASS: Hot Cue moves or exits an active loop via deck controls or MIDI\n";
 }
 
 auto saveMarks(const MarkFiles &files, const juce::File &first, const juce::File &second)
@@ -487,6 +627,7 @@ void checkMarks()
     const fixture::SilentFile first(files.directory, "marks-a", 48000, 16);
     const fixture::SilentFile second(files.directory, "marks-b", 44100, 16);
     checkTransportCues(first, second);
+    checkLoopHotCues(first, second);
     const auto source = saveMarks(files, first.file, second.file);
     recoverMarks(files, first.file, second.file, *source);
     checkNamedStorage(files, first.file, second.file);

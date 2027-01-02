@@ -141,6 +141,7 @@ auto CatalogWorker::take() -> std::optional<CatalogResult>
 void CatalogWorker::publish(Catalog &db, bool changed)
 {
     std::unique_lock lock(mutex);
+    analysisActive = cache.analyzing || cursor.has_value();
     const auto token = requestId;
     if (request.tone && *request.tone != -1 && !validKey(*request.tone))
     {
@@ -186,9 +187,9 @@ void CatalogWorker::publish(Catalog &db, bool changed)
     cache.ready = true;
     auto prepared = cache;
     lock.lock();
-    if (singleTicket && cache.reanalysis.id == singleTicket &&
+    if (targetedTicket && cache.reanalysis.id == targetedTicket &&
         cache.reanalysis.state != ReanalysisState::running)
-        singleTicket = 0;
+        targetedTicket = 0;
     if (token != requestId)
         return;
     selection.reset();

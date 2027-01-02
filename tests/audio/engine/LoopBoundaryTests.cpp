@@ -3,11 +3,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
+#include <barrier>
 #include <cmath>
 #include <cstddef>
 #include <functional>
 #include <memory>
 #include <span>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -139,5 +142,96 @@ TEST_CASE("Loop seam keeps the crossfade between sustained levels", "[loop-seam]
         for (const auto reverse : {false, true})
             for (const auto locked : {false, true})
                 checkSustainedStep({rate, rate / 10, rate / 10, reverse, locked});
+}
+TEST_CASE("Hot Cue changes loop and position at the same boundary or rejects both", "[hot-loop]")
+{
+    for (const auto rate : {44100, 48000})
+    {
+        CAPTURE(rate);
+        const LoopSource source{rate, rate / 10, rate / 10, false, false};
+        constexpr auto deck = Deck::a;
+        Engine engine;
+        REQUIRE(engine.load(deck, source.track(), {.generation = 12}));
+        REQUIRE(engine.prepare(rate));
+        REQUIRE(engine.setPerformance(deck, {.loopStart = .1, .loopEnd = .2, .loop = true}));
+        std::array<float, 128> left{}, right{};
+        auto block = [&]
+        {
+            engine.render(left.data(), right.data(), 128);
+            return engine.snapshot().decks[0];
+        };
+        REQUIRE(block().confirmedLoop);
+        const LoopBounds moved{.02, .12};
+        CHECK_FALSE(engine.recallHotCue(deck, 11, .02, moved));
+        CHECK_FALSE(engine.recallHotCue(deck, 12, .02, LoopBounds{.02, .31}));
+        CHECK_FALSE(engine.recallHotCue(deck, 12, .02, LoopBounds{.02, .02}));
+        CHECK_FALSE(engine.recallHotCue(deck, 12, .03, moved));
+        CHECK_FALSE(engine.recallHotCue(deck, 12, -1., {}));
+        for (int n = 0; n < 32; ++n)
+            REQUIRE(engine.seek(deck, .15));
+        CHECK_FALSE(engine.recallHotCue(deck, 12, .02, moved));
+        CHECK_FALSE(engine.recallHotCue(deck, 12, .02, {}));
+        const auto retained = block();
+        REQUIRE(retained.confirmedLoop);
+        CHECK(retained.confirmedLoop->start == .1);
+        CHECK(std::abs(retained.positionSeconds - .15) < 1.e-8);
+
+        REQUIRE(engine.recallHotCue(deck, 12, .02, moved));
+        REQUIRE(engine.play(deck));
+        const auto playing = block();
+        REQUIRE(playing.confirmedLoop);
+        CHECK(std::abs(playing.confirmedLoop->end - .12) < 1.e-8);
+        CHECK(std::abs(playing.positionSeconds - .02 - source.time(128)) < 1.e-8);
+        REQUIRE(engine.setReverse(deck, true));
+        REQUIRE(engine.recallHotCue(deck, 12, .1, LoopBounds{.1, .2}));
+        const auto reversed = block();
+        REQUIRE(reversed.reversing);
+        REQUIRE(reversed.confirmedLoop);
+        CHECK(std::abs(reversed.positionSeconds - .2 + source.time(129)) < 1.e-8);
+        REQUIRE(engine.recallHotCue(deck, 12, .02, moved));
+        REQUIRE(engine.recallHotCue(deck, 12, .23, {}));
+        const auto free = block();
+        CHECK_FALSE(free.confirmedLoop);
+        CHECK(free.state == State::playing);
+        CHECK(std::abs(free.positionSeconds - .23 - source.time(128)) < 1.e-8);
+    }
+}
+TEST_CASE("Concurrent Hot Cues publish a paused position and matching interval together",
+          "[hot-loop]")
+{
+    constexpr auto deck = Deck::a;
+    const LoopSource source{48000, 4800, 4800, false, false};
+    Engine engine;
+    REQUIRE(engine.load(deck, source.track(), {.generation = 15, .pausedFrame = 4800}));
+    REQUIRE(engine.setPerformance(deck, {.loopStart = .1, .loopEnd = .2, .loop = true}));
+    REQUIRE(engine.prepare(source.rate));
+    std::barrier sync(2);
+    constexpr int iterations = 1000;
+    std::thread audio(
+        [&]
+        {
+            std::array<float, 128> left{}, right{};
+            for (int n = 0; n < iterations; ++n)
+            {
+                sync.arrive_and_wait();
+                engine.render(left.data(), right.data(), 128);
+                sync.arrive_and_wait();
+            }
+        });
+    bool consistent = true;
+    for (int n = 0; n < iterations; ++n)
+    {
+        const auto target = n % 2 == 0 ? .0125 : .1525;
+        sync.arrive_and_wait();
+        const auto accepted =
+            engine.recallHotCue(deck, 15, target, LoopBounds{target, target + .1});
+        sync.arrive_and_wait();
+        const auto observed = engine.snapshot().decks[0];
+        consistent = consistent && accepted && observed.confirmedLoop &&
+                     std::abs(observed.positionSeconds - observed.confirmedLoop->start) < 1.e-8 &&
+                     observed.state == State::paused;
+    }
+    audio.join();
+    REQUIRE(consistent);
 }
 } // namespace dj::audio

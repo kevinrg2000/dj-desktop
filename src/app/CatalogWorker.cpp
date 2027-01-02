@@ -4,7 +4,9 @@
 #include "infrastructure/catalog/Catalog.h"
 
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 
 namespace dj::library
@@ -100,26 +102,35 @@ auto CatalogWorker::submitQueue(std::uint64_t ticket, std::function<int(Catalog 
 
 auto CatalogWorker::reanalyzeOne(const Track &target) -> bool
 {
-    const std::scoped_lock lock(mutex);
-    if (closing || busy || singleTicket || pendingAnalysis || checking || resume ||
-        writes.size() >= kQueue || target.id <= 0 || target.status != Status::available ||
-        target.path.empty() || target.identity.empty())
+    if (target.id <= 0 || target.status != Status::available || target.path.empty() ||
+        target.identity.empty())
         return false;
-    const AnalysisPass pass{cancellation.load(), AnalysisMode::single, ++nextReanalysis,
-                            preferFile.load()};
-    singleTicket = pass.id;
+    return requestTargets({target}, AnalysisMode::single) != 0;
+}
+
+auto CatalogWorker::reanalyzeSelection(std::vector<Track> targets) -> std::uint64_t
+{
+    std::unordered_set<Id> ids;
+    std::erase_if(targets, [&](const Track &track) { return !ids.insert(track.id).second; });
+    return requestTargets(std::move(targets), AnalysisMode::selection);
+}
+
+auto CatalogWorker::requestTargets(std::vector<Track> targets, AnalysisMode mode) -> std::uint64_t
+{
+    if (targets.empty() ||
+        targets.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        return 0;
+    const std::scoped_lock lock(mutex);
+    if (closing || busy || analysisActive || targetedTicket || pendingAnalysis || checking ||
+        resume || writes.size() >= kQueue)
+        return 0;
+    const AnalysisPass pass{cancellation.load(), mode, ++nextReanalysis, preferFile.load()};
     writes.emplace_back(
-        [this, target, pass](Catalog &db)
+        [this, targets = std::move(targets), pass](Catalog &db) mutable
         {
-            if (cache.analyzing || cursor || job)
-            {
-                const std::scoped_lock guard(mutex);
-                singleTicket = 0;
-                return std::string{"Análisis en curso. Intenta de nuevo."};
-            }
             try
             {
-                beginSingle(db, target, pass);
+                beginTargets(db, std::move(targets), pass);
             }
             catch (const std::runtime_error &)
             {
@@ -129,8 +140,9 @@ auto CatalogWorker::reanalyzeOne(const Track &target) -> bool
             }
             return std::string{};
         });
+    targetedTicket = pass.id;
     wake.notify_one();
-    return true;
+    return pass.id;
 }
 
 auto CatalogWorker::saveGrid(std::size_t index, const Track &track,
@@ -159,7 +171,7 @@ auto CatalogWorker::saveGrid(std::size_t index, const Track &track,
 auto CatalogWorker::add(std::vector<std::string> files) -> bool
 {
     const std::scoped_lock lock(mutex);
-    if (closing || busy || singleTicket || files.empty() || files.size() > 4096)
+    if (closing || busy || targetedTicket || files.empty() || files.size() > 4096)
         return false;
     incoming = Job{std::move(files), 0, 0, 0, ++cancellation};
     incoming->useFile = preferFile.load();
@@ -223,16 +235,18 @@ void CatalogWorker::serve(Catalog &db)
         wake.wait(lock,
                   [this]
                   {
-                      return closing || dirty || checking || incoming || job || cursor ||
-                             (discovering && !previewResult) || !writes.empty() || decoded ||
-                             (resume && !singleTicket) ||
+                      return closing || dirty || (checking && !targetedTicket) || incoming || job ||
+                             cursor || (discovering && !previewResult) || !writes.empty() ||
+                             decoded || (resume && !targetedTicket) ||
                              (cache.analyzing && (!selected || analysisPass.token != cancellation));
                   });
         if (closing && writes.empty())
             return; // Drain explicit edits, never unfinished scans.
+        // A maintenance refresh waits for the exact selection to finish.
+        const bool willCheck = checking && !targetedTicket;
         // Preview never delays an explicit edit, a view change or a pending import.
-        if (!closing && discovering && !previewResult && !dirty && !checking && !incoming && !job &&
-            writes.empty() && !decoded && !cursor && (!resume || singleTicket))
+        if (!closing && discovering && !previewResult && !dirty && !willCheck && !incoming &&
+            !job && writes.empty() && !decoded && !cursor && (!resume || targetedTicket))
         {
             const auto ticket = previewVersion.load();
             auto items = std::exchange(previewRequest, {});
@@ -241,8 +255,9 @@ void CatalogWorker::serve(Catalog &db)
             continue;
         }
         bool explicitRequest = false;
-        if (checking)
+        if (willCheck)
         {
+            checking = false;
             // A device or load refresh may restart the availability scan. Keep
             // the explicit analysis only while this scan is still current.
             if (pendingAnalysis)
@@ -260,14 +275,15 @@ void CatalogWorker::serve(Catalog &db)
             }
             cursor = 0;
         }
-        checking = false;
         if (incoming)
             job = std::exchange(incoming, std::nullopt);
         const bool completed = writes.empty() && std::exchange(decoded, false);
         const auto restartToken = cancellation.load();
-        const bool restart = resume && !singleTicket && !job && !cursor && writes.empty() && !dirty;
+        const bool restart =
+            resume && !targetedTicket && !job && !cursor && writes.empty() && !dirty;
         if (restart)
             resume = false;
+        analysisActive = cache.analyzing || cursor.has_value() || restart;
         Change edit;
         if (!writes.empty())
         {

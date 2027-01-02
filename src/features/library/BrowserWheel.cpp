@@ -18,13 +18,16 @@ auto TrackBrowser::trackTone(const library::Track *track) -> int
 void TrackBrowser::toggleFifths()
 {
     fifthsOpen = !fifthsOpen;
-    if (fifthsOpen && docked && !expanded())
+    // The arrangement view can leave less than one compact wheel below the toolbar.
+    if (fifthsOpen && docked && !expanded() && getHeight() < 134)
         setExpanded(true);
     if (fifthsOpen && source.kind != Origin::temporary)
         searchPage(false);
     updateFooter();
     if (fifthsOpen)
         fifths.focusWheel();
+    else if (fifthsToggle.isShowing())
+        fifthsToggle.grabKeyboardFocus();
 }
 
 void TrackBrowser::setTone(std::optional<int> tone)
@@ -92,8 +95,7 @@ void TrackBrowser::layoutWheel(juce::Rectangle<int> &area)
     table.setFifthsVisible(fifths.isVisible());
     if (!fifths.isVisible())
         return;
-    const auto width =
-        std::clamp(area.getHeight(), 230, std::min(545, std::max(230, area.getWidth() / 2)));
+    const auto width = std::min(FifthsWheel::preferredWidth(area.getHeight()), area.getWidth() / 2);
     fifths.setBounds(area.removeFromLeft(width));
 }
 } // namespace dj::ui

@@ -150,7 +150,12 @@ void TrackBrowser::namePlaylist(bool rename)
 void TrackBrowser::manageSource()
 {
     if (libraryModel.importing || analysisBusy())
-        return libraryModel.cancel();
+    {
+        folderAnalysis.cancelSelection();
+        if (libraryModel.importing || catalogBusy())
+            libraryModel.cancel();
+        return updateFooter();
+    }
     if (source.kind == Origin::temporary)
         return confirmImport(true);
     if (source.kind != Origin::playlist || !libraryModel.ready)

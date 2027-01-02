@@ -939,6 +939,110 @@ TEST_CASE("Single reanalysis rejects invalid rows and cancels before any write",
     CHECK(fixture.updates(selected) == 0);
 }
 
+TEST_CASE("Selection reanalysis updates only unique current tracks",
+          "[catalog-analysis][retry-selected]")
+{
+    RetryLibrary fixture;
+    for (const auto *name : {"first", "second", "stale", "absent", "locked", "witness"})
+        fixture.add(name, kPrior, kAnalysisVersion, kManual);
+    {
+        Catalog db(fixture.database);
+        const auto locked = db.find(asUtf8(fixture.root / "locked.wav"));
+        REQUIRE(locked);
+        db.status(locked->id, locked->revision, Status::protectedContent);
+    }
+    fixture.watchUpdates();
+
+    CatalogWorker worker(fixture.database);
+    const auto idle =
+        waitForRetry(worker, [](const auto &r) { return !r.analyzing && r.analyzed == 5; });
+    const auto &first = fixture.track(idle, "first");
+    const auto &second = fixture.track(idle, "second");
+    const auto &stale = fixture.track(idle, "stale");
+    const auto &absent = fixture.track(idle, "absent");
+    const auto &locked = fixture.track(idle, "locked");
+    const auto &witness = fixture.track(idle, "witness");
+    auto old = stale, occurrence = first;
+    ++old.revision;
+    occurrence.item = 42;
+    REQUIRE(fs::remove(fixture.root / "absent.wav"));
+    REQUIRE(fs::remove(fixture.root / "witness.wav"));
+
+    CHECK_FALSE(worker.reanalyzeSelection({}));
+    const auto ticket = worker.reanalyzeSelection({first, old, absent, locked, occurrence, second});
+    REQUIRE(ticket != 0);
+    const auto done = waitForRetry(
+        worker, [ticket](const auto &r)
+        { return r.reanalysis.id == ticket && r.reanalysis.state == ReanalysisState::completed; });
+    CHECK(done.reanalysis.selection);
+    CHECK(done.reanalysis.singleId == 0);
+    CHECK(done.reanalysis.total == 5);
+    CHECK(done.reanalysis.processed == 5);
+    CHECK(done.reanalysis.skipped == 3);
+    CHECK(done.reanalysis.errors == 0);
+
+    for (const auto *track : {&first, &second})
+    {
+        const auto row = std::ranges::find(done.reanalysis.rows, track->id, &ReanalysisRow::id);
+        REQUIRE(row != done.reanalysis.rows.end());
+        CHECK(row->state == ReanalysisRowState::verified);
+        CHECK(fixture.updates(*track) == 1);
+        const auto stored = Catalog(fixture.database).find(track->path);
+        REQUIRE(stored);
+        REQUIRE(stored->analysis);
+        CHECK(stored->analysis->gainDb == 0.);
+        CHECK(stored->grid == kManual);
+    }
+    for (const auto *unprocessed : {&stale, &absent, &locked, &witness})
+    {
+        fixture.checkStored(*unprocessed, kPrior, kAnalysisVersion);
+        CHECK(fixture.updates(*unprocessed) == 0);
+    }
+    CHECK(fixture.track(done, "witness").status == Status::available);
+}
+
+TEST_CASE("Cancelled selection reanalysis cannot fall back to a catalog scan",
+          "[catalog-analysis][retry-selected]")
+{
+    RetryLibrary fixture;
+    fixture.add("first", kPrior, kAnalysisVersion, kManual);
+    fixture.add("second", kPrior, kAnalysisVersion);
+    fixture.watchUpdates();
+    CatalogWorker worker(fixture.database);
+    const auto idle =
+        waitForRetry(worker, [](const auto &r) { return !r.analyzing && r.analyzed == 2; });
+    const auto &first = fixture.track(idle, "first");
+    const auto &second = fixture.track(idle, "second");
+    std::promise<void> started, release;
+    auto released = release.get_future();
+    REQUIRE(worker.submit(
+        [&](Catalog &)
+        {
+            started.set_value();
+            released.wait_for(10s);
+            return std::string{};
+        }));
+    const auto running = started.get_future().wait_for(5s);
+    const auto ticket = worker.reanalyzeSelection({first, second});
+    const auto duplicate = worker.reanalyzeSelection({first});
+    worker.reanalyzeAll();
+    worker.cancel();
+    release.set_value();
+    REQUIRE(running == std::future_status::ready);
+    REQUIRE(ticket != 0);
+    CHECK(duplicate == 0);
+    const auto stopped = waitForRetry(
+        worker, [ticket](const auto &r)
+        { return r.reanalysis.id == ticket && r.reanalysis.state == ReanalysisState::cancelled; });
+    CHECK(stopped.reanalysis.selection);
+    CHECK(stopped.reanalysis.total == 2);
+    CHECK(stopped.reanalysis.processed == 0);
+    CHECK(stopped.reanalysis.current == 0);
+    CHECK(stopped.retryCompleted == 0);
+    CHECK(fixture.updates(first) == 0);
+    CHECK(fixture.updates(second) == 0);
+}
+
 TEST_CASE("Protected sources are never submitted during a full, incomplete or individual retry",
           "[catalog-analysis][retry][drm]")
 {

@@ -62,6 +62,7 @@ struct DeckControls
     void useWaveform(const TrackInfo &);
     [[nodiscard]] auto performanceGrid() const -> grid::BeatGrid;
     [[nodiscard]] auto loopLengthBeats() const -> double;
+    void updateLoopBeats();
     [[nodiscard]] auto reversing(const audio::DeckSnapshot &track) const -> bool
     {
         return reverseHeld && track.playRequested && (track.reversing || track.commandPending);
@@ -127,6 +128,7 @@ struct DeckControls
     [[nodiscard]] auto effectiveTempo() const -> double;
     // Fader speed for the waveform scale, independent of transient bends and scratch.
     [[nodiscard]] auto nominalSpeed() const -> double;
+    [[nodiscard]] auto finePitchDistance() const -> double;
     [[nodiscard]] auto speed() const -> float;
 };
 
@@ -166,6 +168,7 @@ class LiveControls final
     void inform(const juce::String &message);
     auto setTargetBpm(audio::Deck, std::uint64_t generation, int bpm100) -> bool;
     void nudgePitch(audio::Deck, int steps);
+    void movePitch(audio::Deck, double position);
     void stepPitch(audio::Deck, int steps);
     void centerPitch(audio::Deck);
     void gridTempo(audio::Deck, std::optional<double>, std::optional<double> anchor = {});
@@ -178,9 +181,9 @@ class LiveControls final
     std::array<DeckControls, 2> decks;
     float master{1}, cueMix{}, cueGain{0.5F};
     bool monitor{};
+    bool exitLoopOnHotCue{};
     juce::String notice, pickupMessage;
     static constexpr auto kRanges = tempo::kRanges;
-    static constexpr double kCoarsePitchStep = .005;
 
   private:
     using Deck = audio::Deck;
@@ -204,7 +207,6 @@ class LiveControls final
     auto targetFor(const String &id) const -> std::optional<float>;
     void rearm(const String &id);
     void manualPitch(Deck, double position);
-    void movePitch(Deck, double position);
     void routeAction(const String &id, float value);
     void global(const String &id, float value);
     void channel(Deck id, const String &name, float value);
@@ -226,6 +228,7 @@ class LiveControls final
     void cut(Deck id, std::size_t index, bool down);
     void shortcut(Deck id, std::size_t index);
     void pad(Deck id, std::size_t index, bool down);
+    void recallHotCue(Deck id, double seconds, double duration);
     void loop(Deck id, const String &name, std::optional<double> padBeats = {});
     void tap(Deck id);
     void match(Deck id);

@@ -98,6 +98,8 @@ auto TrackBrowser::makeRow(const juce::File &file, const library::Track *track,
         !folderAnalysis.singlePath().getFullPathName().isEmpty() &&
         file == folderAnalysis.singlePath() && (!track || !track->id))
         row.trackId = -1; // One in-memory reanalysis, never a catalog key.
+    if (source.kind == Origin::temporary && includeTemporary && (!track || !track->id))
+        row.trackId = folderAnalysis.temporaryId(file);
     if (!track)
     {
         row.bpm = row.keyName = row.gain = tr("—");
@@ -170,6 +172,8 @@ void TrackBrowser::updatePage(const app::ViewState &view)
     const auto updated = libraryModel.update(view);
     if (updated)
     {
+        if (!libraryModel.ready || libraryModel.reanalysis.id >= selectionTicket)
+            selectionSavedCount = 0;
         updatePreparation();
         updateMissing();
         rebuildSources();
@@ -187,7 +191,13 @@ void TrackBrowser::updatePage(const app::ViewState &view)
                 found = true;
             }
         }
-        const auto suspended = libraryModel.searching || analysisBusy() || libraryModel.importing;
+        const auto &pass = libraryModel.reanalysis;
+        if (includeTemporary && selectionTicket &&
+            (!libraryModel.ready ||
+             (pass.id == selectionTicket && (pass.state == library::ReanalysisState::cancelled ||
+                                             pass.state == library::ReanalysisState::failed))))
+            folderAnalysis.cancelSelection();
+        const auto suspended = libraryModel.searching || catalogBusy() || libraryModel.importing;
         if (!scanning &&
             (folderAnalysis.update(libraryModel.page.rows, suspended) || updated || found))
             rebuildFolder(true);

@@ -101,6 +101,7 @@ EffectBar::EffectBar(app::LiveControls &controller) : live(controller), memoryPa
     setTitle(tr("Efectos y ecualización"));
     setFocusContainerType(FocusContainerType::focusContainer);
     configureEq();
+    configureHotCue();
     configureMemories();
     for (std::size_t i = 0; i < decks.size(); ++i)
         configureDeck(i);
@@ -136,13 +137,29 @@ void EffectBar::configureEq()
     addAndMakeVisible(eq);
 }
 
+void EffectBar::configureHotCue()
+{
+    hotCue.setComponentID("fx-hot-cue-loop");
+    style::describeButton(hotCue, tr("Hot Cue con loop activo en A y B"));
+    hotCue.setColour(juce::TextButton::buttonOnColourId, style::kText);
+    hotCue.setExplicitFocusOrder(7);
+    hotCue.setClickingTogglesState(true);
+    hotCue.onClick = [this]
+    {
+        live.exitLoopOnHotCue = hotCue.getToggleState();
+        showHotCue();
+    };
+    addAndMakeVisible(hotCue);
+    showHotCue();
+}
+
 void EffectBar::configureMemories()
 {
     memories.setComponentID("fx-memories");
     memories.setButtonText(tr("Memorias FX"));
     style::describeButton(memories, tr("Memorias de efectos compartidas entre A y B"));
     memories.setTooltip(memories.getTitle());
-    memories.setExplicitFocusOrder(7);
+    memories.setExplicitFocusOrder(8);
     memories.onClick = [this] { showMemories(memories); };
     memoryPanel.pendingChoice = [this] { return hasPendingChoice(); };
     memoryPanel.onPrepared = [this] { show(); };
@@ -182,7 +199,7 @@ void EffectBar::configureDeck(std::size_t i)
     d.wetLabel.setAccessible(false);
     configureParameters(i, tag, suffix);
     configureSwitches(i, tag, suffix);
-    auto order = i == 0 ? 1 : 8;
+    auto order = i == 0 ? 1 : 9;
     for (auto *control :
          std::array<juce::Component *, 5>{&d.choice, &d.beats, &d.wet, &d.hold, &d.latch})
     {
@@ -269,8 +286,24 @@ void EffectBar::show()
     }
     for (std::size_t i = 0; i < decks.size(); ++i)
         showDeck(i);
+    if (hotCue.getToggleState() != live.exitLoopOnHotCue)
+        showHotCue();
     memoryPanel.refresh();
     memoryPanel.place();
+}
+
+void EffectBar::showHotCue()
+{
+    const bool exit = live.exitLoopOnHotCue;
+    const auto caption = exit ? tr("Hot Cue · Salir") : tr("Hot Cue · Mover");
+    const auto action = exit ? tr("saltar y apagar el loop") : tr("mover el loop a la marca");
+    hotCue.setToggleState(exit, juce::dontSendNotification);
+    hotCue.setButtonText(caption);
+    hotCue.setTitle(tr("Hot Cue con loop en A y B · ") + action);
+    hotCue.setTooltip(exit ? tr("El próximo Hot Cue saltará a la marca y apagará el loop activo. "
+                                "El loop guardado se conserva.")
+                           : tr("El próximo Hot Cue moverá el loop activo a la marca."));
+    repaint(hotCue.getBounds());
 }
 
 void EffectBar::showDeck(std::size_t i)
@@ -342,22 +375,52 @@ void EffectBar::resized()
     auto area = getLocalBounds();
     const auto centre = std::min(centreWidth(), area.getWidth());
     layoutDeck(decks[0], area.removeFromLeft((area.getWidth() - centre) / 2));
-    const auto controls = area.removeFromLeft(centre).reduced(6, 3);
-    const auto eqWidth = std::min(148, controls.getWidth());
-    const auto gap = 4;
-    const auto width = std::clamp(controls.getWidth() - eqWidth - gap, 0, 112);
-    auto group = controls.withSizeKeepingCentre(
-        std::min(controls.getWidth(), eqWidth + gap + width), controls.getHeight());
-    eq.setBounds(group.removeFromLeft(eqWidth));
-    group.removeFromLeft(gap);
-    memories.setBounds(group);
-    const auto caption = tr("Memorias FX");
-    const auto height = memories.getHeight();
-    const auto type = style::font(height <= 32 ? 13.F : 14.F, true);
-    const auto textWidth = juce::GlyphArrangement::getStringWidthInt(type, caption);
-    memories.setButtonText(textWidth + 16 <= group.getWidth() ? caption : tr("Mem. FX"));
+    layoutCentre(area.removeFromLeft(centre).reduced(6, 3));
     layoutDeck(decks[1], area);
     memoryPanel.place();
+}
+
+void EffectBar::layoutCentre(juce::Rectangle<int> controls)
+{
+    constexpr int kGap = 4;
+    const auto width = controls.getWidth();
+    const auto standard = std::clamp(width, 220, 282);
+    const auto wide = std::clamp(width, 282, 368);
+    const auto eqWidth =
+        juce::jmap(standard, 220, 282, 76, 106) + juce::jmap(wide, 282, 368, 0, 42);
+    const auto cueWidth =
+        juce::jmap(standard, 220, 282, 68, 100) + juce::jmap(wide, 282, 368, 0, 4);
+    auto group = controls.withSizeKeepingCentre(std::min(width, 368), controls.getHeight());
+    eq.setBounds(group.removeFromLeft(width < 220 ? width / 3 : eqWidth));
+    group.removeFromLeft(kGap);
+    hotCue.setBounds(group.removeFromLeft(width < 220 ? width / 3 : cueWidth));
+    group.removeFromLeft(kGap);
+    memories.setBounds(group);
+    const auto caption = tr("Memorias FX");
+    const auto type = style::font(13.F, true);
+    const auto textWidth = juce::GlyphArrangement::getStringWidthInt(type, caption);
+    memories.setButtonText(textWidth + 16 <= group.getWidth() ? caption : tr("Mem. FX"));
+    const auto cueTextWidth =
+        std::max(juce::GlyphArrangement::getStringWidthInt(type, tr("Hot Cue · Mover")),
+                 juce::GlyphArrangement::getStringWidthInt(type, tr("Hot Cue · Salir")));
+    compactHotCue = cueTextWidth + 8 > hotCue.getWidth();
+    hotCue.setColour(juce::TextButton::textColourOffId,
+                     compactHotCue ? juce::Colours::transparentBlack : style::kText);
+    hotCue.setColour(juce::TextButton::textColourOnId,
+                     compactHotCue ? juce::Colours::transparentBlack : style::kWell);
+}
+
+void EffectBar::paintOverChildren(juce::Graphics &g)
+{
+    if (!compactHotCue)
+        return;
+    auto caption = hotCue.getBounds().reduced(2, 3);
+    g.setColour(live.exitLoopOnHotCue ? style::kWell : style::kText);
+    g.setFont(style::font(11.F, true));
+    g.drawFittedText(tr("Hot Cue"), caption.removeFromTop(caption.getHeight() / 2),
+                     juce::Justification::centred, 1);
+    g.drawFittedText(live.exitLoopOnHotCue ? tr("Salir") : tr("Mover"), caption,
+                     juce::Justification::centred, 1);
 }
 
 void EffectBar::layoutDeck(DeckEffects &d, juce::Rectangle<int> area)

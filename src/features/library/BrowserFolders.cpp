@@ -358,12 +358,12 @@ void TrackBrowser::rebuildFolder(bool preserve)
         const auto found =
             std::ranges::find(rows, std::exchange(restoreToneRow, 0), &BrowserRow::key);
         const auto index = found == rows.end() ? -1 : static_cast<int>(found - rows.begin());
-        table.show(std::move(rows), false, false);
+        table.show(std::move(rows), false, false, true);
         table.restorePosition(index, std::exchange(searchScroll, -1));
         return;
     }
     const bool requested = preferred != juce::File{};
-    table.show(std::move(rows), preserve && !requested, !requested);
+    table.show(std::move(rows), preserve && !requested, !requested, true);
     if (returningFolder && !scanning)
     {
         const auto saved = std::exchange(returningFolder->scrollY, -1);

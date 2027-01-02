@@ -47,18 +47,67 @@ void DeckPads::FinePitchPanel::paint(juce::Graphics &g)
     g.drawRoundedRectangle(bounds, 5.F, 1.F);
 }
 
+DeckPads::PitchSlider::PitchSlider(DeckPads &pads)
+    : CabinSlider(tr("Ajuste de tempo") + " " + style::deckLetter(pads.deck),
+                  juce::Slider::LinearVertical, pads.accent),
+      owner(pads)
+{
+}
+
+void DeckPads::PitchSlider::mouseDown(const juce::MouseEvent &event)
+{
+    dragging = isEnabled() && event.mods.isLeftButtonDown() && !event.mods.isPopupMenu() &&
+               event.getNumberOfClicks() == 1;
+    if (!dragging)
+        return;
+    const auto &state = owner.controls.decks[static_cast<std::size_t>(owner.deck)];
+    origin = lastPitch = state.pitch;
+    generation = state.generation;
+    range = state.range;
+    distancePerPoint = state.finePitchDistance();
+    precise = event.mods.isAltDown();
+}
+
+void DeckPads::PitchSlider::mouseDrag(const juce::MouseEvent &event)
+{
+    if (!dragging)
+        return;
+    const auto &state = owner.controls.decks[static_cast<std::size_t>(owner.deck)];
+    if (!isEnabled() || generation != state.generation || range != state.range ||
+        state.pitch != lastPitch || distancePerPoint != state.finePitchDistance())
+    {
+        dragging = false;
+        return;
+    }
+
+    // Compute from the press, so coalesced events and retracing a drag give the same BPM.
+    constexpr double kFinePoints = 32.;
+    constexpr double kTravel = 160.;
+    const double points = -static_cast<double>(event.getDistanceFromDragStartY());
+    const double beyond = precise ? 0. : std::max(0., std::abs(points) - kFinePoints) / kTravel;
+    const auto position =
+        origin + points * distancePerPoint + std::copysign(beyond * beyond, points);
+    setValue(std::abs(position - .5) < 1.e-12 ? .5 : std::clamp(position, 0., 1.),
+             juce::sendNotificationSync);
+    lastPitch = state.pitch;
+}
+
+void DeckPads::PitchSlider::mouseUp(const juce::MouseEvent &) { dragging = false; }
+
+void DeckPads::PitchSlider::focusLost(FocusChangeType cause)
+{
+    dragging = false;
+    CabinSlider::focusLost(cause);
+}
+
 void DeckPads::configureFinePitch()
 {
     pitch.setComponentID("pitch");
     pitch.setRange(0.0, 1.0);
     pitch.setDoubleClickReturnValue(true, .5);
-    pitch.onDragStart = [this] { pitchDragging = true; };
-    pitch.onDragEnd = [this] { pitchDragging = false; };
     pitch.onValueChange = [this]
     {
-        constexpr auto kStep = app::LiveControls::kCoarsePitchStep;
-        const auto coarse = std::round(pitch.getValue() / kStep) * kStep;
-        send("pitch", static_cast<float>(coarse));
+        controls.movePitch(deck, pitch.getValue());
         refreshFinePitch();
     };
     pitch.textFromValueFunction = [this](double value)
@@ -126,8 +175,7 @@ void DeckPads::refreshFinePitch()
     }
     if (finePitch.isVisible())
         fineValue.setText(percent(basePercent(state, state.pitch)), juce::dontSendNotification);
-    if (!pitchDragging)
-        pitch.setValue(state.pitch, juce::dontSendNotification);
+    pitch.setValue(state.pitch, juce::dontSendNotification);
 }
 
 void DeckPads::layoutFinePitch()

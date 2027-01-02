@@ -294,6 +294,23 @@ class TrackBrowser final : public juce::Component, public juce::FileDragAndDropT
     juce::Rectangle<int> reanalysisBar;
     void layoutReanalysis(juce::Rectangle<int> &area);
     void updateReanalysis();
+    struct AnalysisTargets
+    {
+        Source origin;
+        std::uint64_t epoch{};
+        std::vector<library::Track> saved, temporary;
+        auto size() const -> std::size_t { return saved.size() + temporary.size(); }
+    };
+    auto analysisTargets() const -> AnalysisTargets;
+    auto canAnalyzeSelection(const AnalysisTargets &) const -> bool;
+    void runSelection(AnalysisTargets);
+    static auto selectionTitle(const AnalysisTargets &) -> juce::String;
+    auto catalogBusy() const -> bool;
+    std::uint64_t selectionTicket{};
+    bool includeTemporary{};
+    int selectionSavedCount{};
+    int progressTotal{}, progressDone{};
+
     [[nodiscard]] auto analysisBusy() const -> bool;
     void paintReanalysis(juce::Graphics &);
     LoadClock loadClock;

@@ -134,6 +134,7 @@ void TrackBrowser::beginPreview()
     folderAnalysis.cancel();
     skippedEntries = 0;
     showingTemporaryResult = false;
+    includeTemporary = false;
     discovering = true;
     if (!multiple && !batch.folders.empty() && !batch.files.empty())
         libraryModel.preview({batch.folders, {}});

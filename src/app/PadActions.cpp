@@ -301,7 +301,7 @@ void LiveControls::pad(Deck id, std::size_t index, bool down)
         if (!tempoDeckReady(id, session.snapshot()))
             return;
         if (!d.shift && d.marks[index])
-            return session.seek(id, *d.marks[index]);
+            return recallHotCue(id, *d.marks[index], t.durationSeconds);
         if (d.shift)
             d.marks[index].reset();
         else

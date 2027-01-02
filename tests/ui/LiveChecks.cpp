@@ -631,6 +631,30 @@ void checkSyncGeneration(Rig &rig, const juce::File &directory)
            "reject stale Sync without affecting pitch or transport");
 }
 
+void checkRepeatedSyncMidi(Rig &rig)
+{
+    constexpr Address sync{1, 2, true}, shift{1, 32, true};
+    rig.live.gridTempo(Deck::a, 80., 0.);
+    rig.live.gridTempo(Deck::b, 158., 0.);
+    rig.live.centerPitch(Deck::a);
+    const auto &a = rig.live.decks[0];
+    const auto referencePitch = rig.live.decks[1].pitch;
+    for (int i = 0; i < 2; ++i)
+    {
+        rig.click(sync);
+        rig.tick();
+        expect(a.sync && a.syncRatio == .5 && std::abs(a.effectiveTempo() - 79.) < .001,
+               "repeated MIDI Sync retains the half-tempo match");
+    }
+    rig.send(shift, 127);
+    rig.click(sync);
+    rig.send(shift, 0);
+    rig.tick();
+    expect(!a.sync && !a.phaseSynced && !a.phaseTicket && a.effectiveTempo() == 80. &&
+               rig.live.decks[1].pitch == referencePitch,
+           "Shift plus MIDI Sync cancels and centers only the selected deck");
+}
+
 template <typename Control> auto effectControl(ui::EffectBar &effects, const char *id) -> Control &
 {
     auto *found = dynamic_cast<Control *>(effects.findChildWithID(id));
@@ -908,15 +932,17 @@ void checkFineTempoControl(Rig &rig, ui::DeckPads &pads)
            "fine edit rearms physical pickup");
     const juce::KeyPress upArrow{juce::KeyPress::upKey, {}, 0};
     const juce::KeyPress downArrow{juce::KeyPress::downKey, {}, 0};
-    expect(pads.keyPressed(upArrow, slider) && std::abs(a.pitch - .505) < 1.e-12,
-           "ordinary Up leaves centered pitch by one coarse step");
+    const auto atTempo = [&](double bpm) { return std::abs(a.effectiveTempo() - bpm) < 1.e-9; };
+    expect(pads.keyPressed(upArrow, slider) && atTempo(128.01),
+           "ordinary Up raises the fader by 0.01 BPM");
     expect(pads.keyPressed(downArrow, slider) && a.pitch == .5 &&
-               pads.keyPressed(downArrow, slider) && std::abs(a.pitch - .495) < 1.e-12,
-           "ordinary Down returns to center and can step past it");
+               pads.keyPressed(downArrow, slider) && atTempo(127.99),
+           "ordinary Down returns to exact center and can step past it");
     slider->setValue(.578, juce::sendNotificationSync);
-    expect(a.pitch == .58F, "ordinary slider edits keep their original resolution");
-    expect(pads.keyPressed(upArrow, slider) && std::abs(a.pitch - .585) < 1.e-12,
-           "unmodified arrow keeps the coarse step");
+    expect(a.pitch == .578, "slider edits keep the exact double without coarse rounding");
+    const auto tempo = a.effectiveTempo();
+    expect(pads.keyPressed(upArrow, slider) && atTempo(tempo + .01),
+           "unmodified arrow adjusts by one hundredth of a BPM from a fractional position");
     rig.send(rig.mapped("a.bendPlus"), 127);
     auto *key = dynamic_cast<juce::Button *>(pads.findChildWithID("keyLock"));
     expect(key && key->onClick && key->isEnabled(), "independent key button");
@@ -936,6 +962,111 @@ void checkFineTempoControl(Rig &rig, ui::DeckPads &pads)
            "Escape closes fine tempo");
     readout->onClick();
     expect(panel->isVisible() && base->getText() == "0,00 %", "click reopens fine tempo");
+    rig.live.gridTempo(Deck::a, {}, {});
+    expect(a.tempo == 0. && pads.keyPressed(upArrow, slider) &&
+               std::abs(a.nominalSpeed() - 1.0001) < 1.e-10,
+           "ordinary Up adjusts by 0.01 percentage points when BPM is unknown");
+    expect(pads.keyPressed(downArrow, slider) && std::abs(a.pitch - .5) < 1.e-12,
+           "ordinary Down restores center without BPM");
+    readout->onClick();
+}
+
+auto pitchEvent(const fixture::Drag &drag, float dy, int modifiers) -> juce::MouseEvent
+{
+    return {juce::Desktop::getInstance().getMainMouseSource(),
+            drag.start.translated(0.F, dy),
+            juce::ModifierKeys{modifiers},
+            0,
+            0,
+            0,
+            0,
+            0,
+            &drag.target,
+            &drag.target,
+            drag.time,
+            drag.start,
+            drag.time,
+            1,
+            dy != 0.F};
+}
+
+void checkFineTempoClock(Rig &rig)
+{
+    rig.session.play(Deck::a);
+    rig.session.play(Deck::b);
+    for (int i = 0; i < 5; ++i)
+        rig.tick();
+    const auto start = rig.session.snapshot();
+    constexpr int kBlocks = 320;
+    for (int i = 0; i < kBlocks; ++i)
+        rig.tick();
+    const auto end = rig.session.snapshot();
+    const auto frames = [&](std::size_t i)
+    { return (end.decks[i].positionSeconds - start.decks[i].positionSeconds) * 48000.; };
+    constexpr double kFrames = 128. * kBlocks;
+    expect(std::abs(frames(0) - kFrames * 127.71 / 128.) < 1. && std::abs(frames(1) - kFrames) < 1.,
+           "127.71 BPM reaches the playback clock within one sample and B keeps its speed");
+    rig.session.pause(Deck::a);
+    rig.session.pause(Deck::b);
+    rig.tick();
+}
+
+void checkTempoDrag(Rig &rig, ui::DeckView &deck)
+{
+    constexpr auto kLeft = juce::ModifierKeys::leftButtonModifier;
+    constexpr auto kAlt = juce::ModifierKeys::altModifier;
+    auto &a = rig.live.decks[0];
+    rig.live.gridTempo(Deck::a, 128., 0.);
+    const auto prepare = [&]
+    {
+        expect(rig.live.setTargetBpm(Deck::a, a.generation, 12772),
+               "set starting tempo to 127.72 BPM");
+        const auto view = rig.tick();
+        deck.show(view.engine.decks[0], view.tracks[0], true);
+    };
+    prepare();
+    auto *slider = dynamic_cast<juce::Slider *>(tempoPads(deck).findChildWithID("pitch"));
+    expect(slider && slider->isVisible() && slider->isEnabled(), "show ready fader for drag");
+    const fixture::Drag drag{*slider};
+    const auto atTempo = [&](double bpm) { return std::abs(a.effectiveTempo() - bpm) < 1.e-9; };
+    slider->mouseDown(pitchEvent(drag, 0, kLeft));
+    expect(atTempo(127.72), "fader press starts from the current tempo without a jump");
+    slider->mouseDrag(pitchEvent(drag, 1, kLeft));
+    expect(atTempo(127.71), "one point down from 127.72 yields 127.71 BPM");
+    checkFineTempoClock(rig);
+    slider->mouseDrag(pitchEvent(drag, 10, kLeft));
+    expect(atTempo(127.62), "ten points down from 127.72 yield 127.62 BPM");
+    slider->mouseDrag(pitchEvent(drag, 0, kLeft));
+    expect(atTempo(127.72), "returning to the press point restores the starting tempo");
+    slider->mouseDrag(pitchEvent(drag, -28, kLeft));
+    expect(a.pitch == .5 && a.effectiveTempo() == 128., "crossing 128 BPM hits the exact center");
+    slider->mouseDrag(pitchEvent(drag, -29, kLeft));
+    expect(atTempo(128.01), "drag can move past the exact center");
+    slider->mouseDrag(pitchEvent(drag, 32, kLeft));
+    expect(atTempo(127.40), "last fine point keeps one hundredth BPM resolution");
+    slider->mouseDrag(pitchEvent(drag, 33, kLeft));
+    expect(a.effectiveTempo() < 127.39 && a.effectiveTempo() > 127.38,
+           "acceleration starts continuously after the last fine point");
+    slider->mouseDrag(pitchEvent(drag, 100, kLeft));
+    const auto accelerated = a.effectiveTempo();
+    expect(accelerated < 126.72 && a.pitch > 0.,
+           "a longer drag accelerates while staying within the pitch range");
+    slider->mouseDrag(pitchEvent(drag, 150, kLeft));
+    expect(a.effectiveTempo() < accelerated, "moving further down continues to lower the tempo");
+    slider->mouseDrag(pitchEvent(drag, 500, kLeft));
+    expect(a.pitch == 0., "long unmodified drag reaches the bottom of the pitch range");
+    slider->mouseUp(pitchEvent(drag, 500, 0));
+    prepare();
+    slider->mouseDown(pitchEvent(drag, 0, kLeft | kAlt));
+    slider->mouseDrag(pitchEvent(drag, 500, kLeft));
+    expect(atTempo(122.72), "Alt at press keeps the entire drag at 0.01 BPM per point");
+    slider->mouseUp(pitchEvent(drag, 500, 0));
+    prepare();
+    slider->mouseDown(pitchEvent(drag, 0, kLeft));
+    rig.live.centerPitch(Deck::a);
+    slider->mouseDrag(pitchEvent(drag, 7, kLeft));
+    slider->mouseUp(pitchEvent(drag, 7, 0));
+    expect(atTempo(128.), "stale drag cannot overwrite a new external pitch");
 }
 
 void checkFineTempoStability(app::LiveControls &live)
@@ -958,7 +1089,9 @@ void checkFineTempo(const juce::File &directory)
     loadTracks(rig, directory);
     ui::DeckView deck(rig.session, Deck::a, rig.live);
     deck.setSize(352, 363);
+    rig.live.gridTempo(Deck::a, 128., 0.);
     checkFineTempoControl(rig, tempoPads(deck));
+    checkTempoDrag(rig, deck);
     for (int range = 0; range < static_cast<int>(app::LiveControls::kRanges.size()); ++range)
     {
         auto &a = rig.live.decks[0];
@@ -1022,7 +1155,11 @@ void checkPhaseSync(const juce::File &directory)
         if (withdrawGrid)
             rig.live.gridTempo(Deck::b, 120., std::nullopt);
         else
+        {
+            rig.send({1, 32, true}, 127);
             rig.click({1, 2, true});
+            rig.send({1, 32, true}, 0);
+        }
         const auto cancelled = rig.tick();
         expect(std::abs(cancelled.engine.decks[1].positionSeconds -
                         cancelled.engine.decks[0].positionSeconds - .1) < 1. / 48000.,
@@ -1383,4 +1520,7 @@ void checkLive()
     checkSyncBounds(tempo);
     checkSyncSelection(tempo);
     checkSyncGeneration(tempo, tracks.directory);
+    Rig repeatedSync;
+    loadTracks(repeatedSync, tracks.directory);
+    checkRepeatedSyncMidi(repeatedSync);
 }

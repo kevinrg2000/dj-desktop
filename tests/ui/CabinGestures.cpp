@@ -506,7 +506,10 @@ void checkWavePlaybackScale(const juce::File &screenshots)
     constexpr float kDistance = 64.F;
     detail.mouseDown(drag.event(0.F, true));
     detail.mouseDrag(drag.event(-kDistance, true));
+    auto &shift = control(deckB, "shift");
+    check(shift.keyPressed(juce::KeyPress{juce::KeyPress::spaceKey}), "hold Shift for Sync reset");
     click(deckB, "sync");
+    shift.focusLost(juce::Component::focusChangedDirectly);
     waitPausedTempo(rig, deckB, kSource, kPosition);
     detail.mouseUp(drag.event(-kDistance, false));
     rig.render();

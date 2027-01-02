@@ -73,18 +73,7 @@ void LiveControls::apply(Deck id)
             side.syncRatio = 1.;
         }
     }
-    if (d.sound.loop && d.tempo > 0)
-    {
-        const auto beats = d.loopLengthBeats();
-        // Snap arithmetic noise, without quantising manual or truncated intervals.
-        const auto fraction = std::round(beats * 32.) / 32.;
-        const auto actual = std::abs(fraction - beats) < 1.e-8 ? fraction : beats;
-        if (d.loopBeats != actual)
-            d.clippedPadBeats.reset();
-        d.loopBeats = actual;
-    }
-    else
-        d.clippedPadBeats.reset();
+    d.updateLoopBeats();
     d.sound.speed = d.speed();
     d.sound.fx = d.held || d.locked || d.paddleUp || d.paddleDown;
     d.sound.bpm =

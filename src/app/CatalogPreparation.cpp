@@ -23,7 +23,7 @@ void CatalogWorker::reanalyzeAll() { requestAnalysis(AnalysisMode::all); }
 void CatalogWorker::requestAnalysis(AnalysisMode mode)
 {
     const std::scoped_lock lock(mutex);
-    if (closing || busy || singleTicket)
+    if (closing || busy || targetedTicket)
         return;
     pendingAnalysis =
         AnalysisPass{cancellation.load(), mode, mode == AnalysisMode::all ? ++nextReanalysis : 0,
@@ -47,33 +47,45 @@ void CatalogWorker::stopAnalysis()
     cache.analyzing = false;
 }
 
-void CatalogWorker::beginSingle(Catalog &db, const Track &target, AnalysisPass pass)
+void CatalogWorker::beginTargets(Catalog &db, std::vector<Track> targets, AnalysisPass pass)
 {
     analysisPass = pass;
     reanalysisOutcomes.clear();
-    auto &progress = cache.reanalysis;
-    progress = {.id = pass.id,
-                .state = ReanalysisState::running,
-                .total = 1,
-                .singleId = target.id,
-                .singleTitle = target.title};
+    const bool batch = pass.mode == AnalysisMode::selection;
+    cache.analysisTotal = static_cast<int>(targets.size());
+    cache.reanalysis = {.id = pass.id,
+                        .state = ReanalysisState::running,
+                        .total = cache.analysisTotal,
+                        .singleId = batch ? 0 : targets.front().id,
+                        .singleTitle = batch ? std::string{} : targets.front().title,
+                        .selection = batch};
     cache.analyzed = cache.analysisErrors = cache.reused = cache.incomplete = 0;
-    cache.analysisTotal = 1;
     if (pass.token != cancellation)
         return endReanalysis(pass, ReanalysisState::cancelled);
-    const auto current = db.find(target.path);
+    cache.analyzing = true;
+    candidates.clear();
+    for (auto &target : targets)
+        candidates.push_back(std::move(target));
+    advanceAnalysis(db, false);
+}
+
+auto CatalogWorker::resolveTarget(Catalog &db, const Track &target) const -> std::optional<Track>
+{
+    if (target.id <= 0 || target.status != Status::available || target.path.empty() ||
+        target.identity.empty())
+        return {};
+    auto current = db.find(target.path);
     if (!current || current->id != target.id || current->revision != target.revision ||
         !sameSource(*current, target) || current->status != Status::available ||
         current->analysisVersion > kAnalysisVersion)
+        return {};
+    if (analysisPass.mode == AnalysisMode::selection)
     {
-        cache.analysisErrors = cache.analyzed = 1;
-        recordReanalysis(target, ReanalysisRowState::failed);
-        return endReanalysis(pass, ReanalysisState::failed);
+        const auto stamp = inspect(current->path, false);
+        if (stamp.status != Status::available || !sameSource(stamp, *current))
+            return {};
     }
-    cache.analyzing = true;
-    candidates.clear();
-    candidates.push_back(*current);
-    advanceAnalysis(db, false);
+    return current;
 }
 
 void CatalogWorker::beginAnalysis(Catalog &db, AnalysisPass pass)
@@ -128,6 +140,8 @@ auto CatalogWorker::finishAnalysis(Catalog &db, const Track &track, const io::De
         if (output.error == io::ReadError::protectedContent)
         {
             db.status(track.id, track.revision, Status::protectedContent);
+            if (analysisPass.mode == AnalysisMode::selection)
+                return ReanalysisRowState::skipped;
             cache.analysisTotal = std::max(cache.analyzed, cache.analysisTotal - 1);
             if (analysisPass.id && analysisPass.id == cache.reanalysis.id)
                 cache.reanalysis.total = cache.analysisTotal;
@@ -144,10 +158,9 @@ auto CatalogWorker::finishAnalysis(Catalog &db, const Track &track, const io::De
     try
     {
         const auto &measured = *output.source->analysis;
-        const auto merged =
-            analysisPass.mode == AnalysisMode::all || analysisPass.mode == AnalysisMode::single
-                ? measured
-                : io::mergeAnalysis(*current, measured);
+        const auto merged = analysisPass.mode == AnalysisMode::all || analysisPass.targeted()
+                                ? measured
+                                : io::mergeAnalysis(*current, measured);
         db.saveAnalysis(*current, merged);
         if (missing(*current, merged))
             ++cache.incomplete;
@@ -169,6 +182,8 @@ void CatalogWorker::recordReanalysis(const Track &track, ReanalysisRowState stat
     progress.processed = cache.analyzed;
     progress.errors = cache.analysisErrors;
     progress.incomplete = cache.incomplete;
+    if (progress.selection && state == ReanalysisRowState::skipped)
+        ++progress.skipped;
     progress.total = std::max(progress.total, progress.processed);
 }
 
@@ -211,7 +226,8 @@ void CatalogWorker::advanceAnalysis(Catalog &db, bool ready)
             const auto track = std::move(*selected);
             selected.reset();
             const auto outcome = finishAnalysis(db, track, *result);
-            if (outcome != ReanalysisRowState::skipped)
+            if (outcome != ReanalysisRowState::skipped ||
+                (cache.reanalysis.selection && analysisPass.token == cancellation))
             {
                 ++cache.analyzed;
                 recordReanalysis(track, outcome);
@@ -221,8 +237,8 @@ void CatalogWorker::advanceAnalysis(Catalog &db, bool ready)
     }
     if (candidates.empty())
     {
-        auto rows = analysisPass.mode == AnalysisMode::single ? std::vector<Track>{}
-                                                              : db.batch(analysisCursor, 64, true);
+        auto rows =
+            analysisPass.targeted() ? std::vector<Track>{} : db.batch(analysisCursor, 64, true);
         if (rows.empty())
         {
             cache.analyzing = false;
@@ -244,11 +260,29 @@ void CatalogWorker::advanceAnalysis(Catalog &db, bool ready)
     {
         auto track = std::move(candidates.front());
         candidates.pop_front();
+        if (analysisPass.targeted())
+        {
+            auto current = resolveTarget(db, track);
+            if (!current)
+            {
+                ++cache.analyzed;
+                if (analysisPass.mode == AnalysisMode::single)
+                {
+                    ++cache.analysisErrors;
+                    recordReanalysis(track, ReanalysisRowState::failed);
+                    cache.analyzing = false;
+                    return endReanalysis(analysisPass, ReanalysisState::failed);
+                }
+                recordReanalysis(track, ReanalysisRowState::skipped);
+                continue;
+            }
+            track = std::move(*current);
+        }
         const bool partial = track.analysis && missing(track, *track.analysis);
         const auto mode = analysisPass.mode;
         const bool eligible =
             !track.analysis || track.damagedGrid || mode == AnalysisMode::all ||
-            mode == AnalysisMode::single ||
+            analysisPass.targeted() ||
             (mode == AnalysisMode::incomplete ? partial : !currentAnalysis(track));
         if (track.status != Status::available || !eligible)
         {

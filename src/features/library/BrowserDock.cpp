@@ -239,6 +239,8 @@ void TrackBrowser::actionsMenu()
         menu.addItem(24, tr("Borrar este historial…"), historySelection != 0 && !historyErase);
     const bool canReanalyze = libraryModel.ready && !libraryModel.importing && !analysisBusy() &&
                               libraryModel.sources.total > 0;
+    auto group = analysisTargets();
+    menu.addItem(27, selectionTitle(group), canAnalyzeSelection(group));
     menu.addItem(14, tr("Reanalizar pistas sin BPM o tono"), canReanalyze);
     menu.addItem(16, tr("Reanalizar toda la biblioteca"), canReanalyze);
     menu.addItem(17, tr("Sugerir siguiente con A"), canSuggest(audio::Deck::a));
@@ -272,11 +274,13 @@ void TrackBrowser::actionsMenu()
     menu.showMenuAsync(
         juce::PopupMenu::Options{}.withTargetComponent(options),
         [safe = SafePointer<TrackBrowser>{this}, origin = source, preparing, row = table.selected(),
-         id = track ? track->id : 0, item = track ? track->item : 0,
-         file = selectedFile()](int choice)
+         id = track ? track->id : 0, item = track ? track->item : 0, file = selectedFile(),
+         group = std::move(group)](int choice) mutable
         {
             if (!safe || choice == 0)
                 return;
+            if (choice == 27)
+                return safe->runSelection(std::move(group));
             if (choice == 19)
                 return safe->openPicker(tr("Elige una o varias pistas"), safe->activeFolder,
                                         juce::FileBrowserComponent::openMode |
@@ -296,10 +300,15 @@ void TrackBrowser::actionsMenu()
                 return safe->setAnalysisSource(choice == 25);
             if (choice == 13)
                 return safe->session.setAutomaticGain(!safe->session.automaticGain());
-            if (choice == 14)
-                return safe->libraryModel.retryIncomplete();
-            if (choice == 16)
-                return safe->libraryModel.reanalyzeAll();
+            if (choice == 14 || choice == 16)
+            {
+                if (safe->analysisBusy() || safe->libraryModel.importing)
+                    return;
+                safe->includeTemporary = safe->showingTemporaryResult = false;
+                safe->selectionTicket = 0;
+                return choice == 14 ? safe->libraryModel.retryIncomplete()
+                                    : safe->libraryModel.reanalyzeAll();
+            }
             if ((choice == 17 || choice == 18) && safe->source == origin)
                 return safe->suggestNext(choice == 17 ? audio::Deck::a : audio::Deck::b);
             if (choice == 15 && safe->source == origin)

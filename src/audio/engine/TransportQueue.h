@@ -66,6 +66,8 @@ class TransportQueue
     {
         Progress progress;
         std::array<Stop, kDeckCount> stops{};
+        // The loop and the jump to its new position must reach the same block.
+        std::array<Parameters, kDeckCount> parameters{};
     };
 
   public:
@@ -92,6 +94,19 @@ class TransportQueue
     {
         stage(std::move(command));
         return publish();
+    }
+
+    auto push(Command command, const Parameters &parameters) noexcept -> std::uint64_t
+    {
+        pending.parameters[static_cast<std::size_t>(command.deck)] = parameters;
+        return push(std::move(command));
+    }
+
+    // Knob edits do not consume command slots or advance the transport sequence.
+    void setParameters(std::size_t index, const Parameters &parameters) noexcept
+    {
+        pending.parameters[index] = parameters;
+        boundary.publish(pending);
     }
 
     // Reserve space for all eight entries before calling. Only the final boundary
@@ -152,7 +167,8 @@ class TransportQueue
     }
 
     // Audio thread. At most 32 commands and two trailing stops per block.
-    auto consume(std::array<Voice, kDeckCount> &voices) noexcept -> Progress
+    auto consume(std::array<Voice, kDeckCount> &voices,
+                 std::array<Parameters, kDeckCount> &parameters) noexcept -> Progress
     {
         const auto &end = boundary.read();
         while (consumed.count != end.progress.count)
@@ -164,6 +180,7 @@ class TransportQueue
         }
         for (std::size_t i = 0; i < voices.size(); ++i)
             applyStop(voices[i], end.stops[i]);
+        parameters = end.parameters;
         consumed = end.progress;
         return consumed;
     }

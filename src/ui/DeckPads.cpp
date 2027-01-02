@@ -147,9 +147,7 @@ void DeckPads::SyncButton::mouseUp(const juce::MouseEvent &event)
 DeckPads::DeckPads(app::LiveControls &sessionControls, audio::Deck deckId,
                    juce::TextButton &startButton, juce::TextButton &playButton,
                    DeckSurfaceLookAndFeel &surfaceStyle)
-    : controls(sessionControls), deck(deckId), start(startButton), play(playButton),
-      pitch(tr("Ajuste de tempo") + " " + style::deckLetter(deck), juce::Slider::LinearVertical,
-            accent)
+    : controls(sessionControls), deck(deckId), start(startButton), play(playButton)
 {
     setLookAndFeel(&surfaceStyle);
     setComponentID("deck-controls");

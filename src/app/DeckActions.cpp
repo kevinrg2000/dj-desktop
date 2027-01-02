@@ -143,16 +143,25 @@ void LiveControls::nudgePitch(Deck id, int steps)
     movePitch(id, d.pitch + steps * kFineSpeedStep / (2.0 * extent));
 }
 
+auto DeckControls::finePitchDistance() const -> double
+{
+    const auto span = 2.0 * LiveControls::kRanges[static_cast<std::size_t>(range)];
+    // One hundredth of a BPM, or 0.01 percentage points before tempo detection.
+    return (std::isfinite(tempo) && tempo > 0. ? .01 / tempo : .0001) / span;
+}
+
 void LiveControls::stepPitch(Deck id, int steps)
 {
-    const auto step = std::round(state(id).pitch / kCoarsePitchStep) + steps;
-    movePitch(id, step * kCoarsePitchStep);
+    const auto &d = state(id);
+    movePitch(id, d.pitch + steps * d.finePitchDistance());
 }
 
 void LiveControls::centerPitch(Deck id) { movePitch(id, .5); }
 
 void LiveControls::movePitch(Deck id, double position)
 {
+    if (!std::isfinite(position) || (id != Deck::a && id != Deck::b))
+        return;
     rearm(id == Deck::a ? "a.pitch" : "b.pitch");
     manualPitch(id, std::clamp(position, 0.0, 1.0));
 }

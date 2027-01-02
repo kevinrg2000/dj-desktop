@@ -76,6 +76,8 @@ auto batchMessage(const library::ReanalysisProgress &job, int width)
     juce::String suffix;
     if (job.errors)
         suffix += tr(" · Errores ") + juce::String(job.errors);
+    if (job.skipped)
+        suffix += tr(" · Omitidas ") + juce::String(job.skipped);
     if (job.incomplete)
         suffix += tr(" · Incompletas ") + juce::String(job.incomplete);
     const auto full = prefix + " " + numbers + suffix;
@@ -128,13 +130,49 @@ void BrowserTable::setReanalysis(const library::ReanalysisProgress *progress)
         table.repaint();
 }
 
-auto TrackBrowser::analysisBusy() const -> bool
+auto TrackBrowser::catalogBusy() const -> bool
 {
     using library::ReanalysisState;
-    const auto stage = libraryModel.reanalysis.state;
-    return libraryModel.analyzing || stage == ReanalysisState::scanning ||
-           stage == ReanalysisState::running;
+    const auto &job = libraryModel.reanalysis;
+    return (libraryModel.ready && selectionTicket > job.id && selectionSavedCount > 0) ||
+           libraryModel.analyzing || job.state == ReanalysisState::scanning ||
+           job.state == ReanalysisState::running;
 }
+
+auto TrackBrowser::analysisBusy() const -> bool
+{
+    return catalogBusy() ||
+           (source.kind == Origin::temporary && includeTemporary &&
+            folderAnalysis.selectionProgress().state == library::ReanalysisState::running);
+}
+
+namespace
+{
+auto combineSelection(const library::ReanalysisProgress &local,
+                      const library::ReanalysisProgress &saved, int savedCount,
+                      std::uint64_t ticket) -> library::ReanalysisProgress
+{
+    using library::ReanalysisState;
+    auto result = local;
+    if (!ticket)
+        return result;
+    result.total += saved.id == ticket ? saved.total : savedCount;
+    if (saved.id != ticket)
+        return result;
+    result.rows.insert(result.rows.end(), saved.rows.begin(), saved.rows.end());
+    result.processed += saved.processed;
+    result.skipped += saved.skipped;
+    result.incomplete += saved.incomplete;
+    result.errors += saved.errors;
+    if (saved.state != ReanalysisState::completed)
+    {
+        result.state = saved.state;
+        result.current = saved.current;
+        result.currentRevision = saved.currentRevision;
+    }
+    return result;
+}
+} // namespace
 
 void TrackBrowser::updateReanalysis()
 {
@@ -142,13 +180,20 @@ void TrackBrowser::updateReanalysis()
     const bool folder = source.kind == Origin::temporary;
     const bool local =
         folder && showingTemporaryResult && folderAnalysis.singlePath() != juce::File{};
+    const auto &saved = libraryModel.reanalysis;
+    const auto &portion = folderAnalysis.selectionProgress();
+    const auto grouped = folder && includeTemporary && portion.selection;
     const auto temporary =
-        local ? temporaryProgress(folderAnalysis) : library::ReanalysisProgress{};
-    const auto &job = local ? temporary : libraryModel.reanalysis;
+        local     ? temporaryProgress(folderAnalysis)
+        : grouped ? combineSelection(portion, saved, selectionSavedCount, selectionTicket)
+                  : library::ReanalysisProgress{};
+    const auto &job = local || grouped ? temporary : saved;
     const bool relevant =
-        !folder || local ||
+        !folder || local || grouped || (job.selection && job.id == selectionTicket) ||
         (job.singleId && std::ranges::any_of(libraryModel.page.rows, [&](const auto &track)
                                              { return track.id == job.singleId; }));
+    progressTotal = job.total;
+    progressDone = job.processed;
     const bool showProgress = relevant && (docked || expanded()) && (local || job.id != 0) &&
                               job.state != ReanalysisState::idle;
     table.setReanalysis(showProgress && !libraryModel.searching ? &job : nullptr);
@@ -184,18 +229,10 @@ void TrackBrowser::paintReanalysis(juce::Graphics &graphics)
 {
     if (reanalysisLabel.isVisible())
     {
-        const auto &job = libraryModel.reanalysis;
-        const bool local = source.kind == Origin::temporary && showingTemporaryResult &&
-                           folderAnalysis.singlePath() != juce::File{};
-        const auto *row = local ? folderAnalysis.find(folderAnalysis.singlePath()) : nullptr;
-        if (row && row->status == library::Status::protectedContent)
+        const auto total = std::max(0, progressTotal);
+        if (!total)
             return;
-        const auto total = local ? 1 : std::max(0, job.total);
-        if (!total && job.state == library::ReanalysisState::completed)
-            return;
-        const auto done = local ? static_cast<int>(!folderAnalysis.singleRunning() &&
-                                                   !folderAnalysis.singleFailed())
-                                : std::clamp(job.processed, 0, total);
+        const auto done = std::clamp(progressDone, 0, total);
         const auto filled =
             total > 0 ? static_cast<int>(static_cast<std::int64_t>(reanalysisBar.getWidth()) *
                                          done / total)

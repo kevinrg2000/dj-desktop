@@ -438,6 +438,228 @@ void checkTrackMenu()
     expect(session.loadGeneration(Deck::a) == 0 && session.loadGeneration(Deck::b) == 0,
            "track popup interaction never requests a deck load");
 }
+
+void expectFirstMenuAction(const juce::String &title)
+{
+    const auto *popup = juce::Component::getCurrentlyModalComponent();
+    expect(popup != nullptr, "show the native reanalysis menu");
+    for (auto *item : popup->getChildren())
+        if (const auto *accessible = item->getAccessibilityHandler();
+            accessible && accessible->getRole() == juce::AccessibilityRole::menuItem)
+        {
+            expect(accessible->getTitle() == title, "first menu item matches the selected scope");
+            return;
+        }
+    throw std::runtime_error("missing accessible reanalysis menu item");
+}
+
+void chooseAccessibleMenuAction(const juce::String &title)
+{
+    const auto *popup = juce::Component::getCurrentlyModalComponent();
+    expect(popup != nullptr, "show the native Actions menu");
+    for (auto *item : popup->getChildren())
+        if (const auto *accessible = item->getAccessibilityHandler();
+            accessible && accessible->getRole() == juce::AccessibilityRole::menuItem &&
+            accessible->getTitle() == title)
+        {
+            expect(accessible->getActions().invoke(juce::AccessibilityActionType::press),
+                   "activate the selected scope from Actions");
+            dj::fixture::flushMenuChoice();
+            return;
+        }
+    throw std::runtime_error("missing selection reanalysis action");
+}
+
+void checkSelectionRefresh()
+{
+    using namespace dj;
+    ui::BrowserTable browser;
+    browser.setSize(800, 220);
+    auto *results = dynamic_cast<juce::TableListBox *>(browser.findChildWithID("library-results"));
+    expect(results != nullptr, "show the result table");
+    auto &table = *results;
+    ui::BrowserRow a, b;
+    a.key = a.trackId = 1;
+    b.key = b.trackId = 2;
+    a.markPath = "a.wav";
+    b.markPath = "b.wav";
+    browser.show({a, b}, false);
+    secondaryClick(table, 0, juce::ModifierKeys::leftButtonModifier);
+    expect(browser.marks().contains(a.markPath), "mark the first queue entry");
+    browser.show({b}, true);
+    expect(browser.marks().empty() && browser.selectionKey() == b.key,
+           "a removed queue entry cannot remain marked for reanalysis");
+    secondaryClick(table, 0, juce::ModifierKeys::leftButtonModifier);
+    browser.show({a}, true, false, true);
+    expect(browser.marks().contains(b.markPath),
+           "temporary folder navigation retains hidden marks");
+}
+
+void checkSelectedReanalysis()
+{
+    using namespace dj;
+    const TestFolder folder;
+    const std::filesystem::path database{
+        folder.file.getChildFile("selection.sqlite3").getFullPathName().toStdString()};
+    constexpr int frames = kRate * 2;
+    const library::Analysis sentinel{
+        .frames = frames, .rate = kRate, .bpm100 = 12300, .key = 2, .gainDb = -5.};
+    std::vector<library::Track> tracks;
+    {
+        library::Catalog catalog(database);
+        for (const auto *name : {"01.wav", "02.wav", "03.wav"})
+        {
+            const auto file = folder.file.getChildFile(name);
+            putSilentWav(file, frames);
+            tracks.push_back(library::inspect(file.getFullPathName().toStdString(), true));
+        }
+        expect(catalog.add(tracks) == 3, "seed three tracks for selection reanalysis");
+        for (auto &track : tracks)
+        {
+            const auto record = catalog.find(track.path).value();
+            catalog.saveAnalysis(record, sentinel);
+            track = catalog.find(track.path).value();
+        }
+    }
+    auto backend = std::make_unique<audio::test::TestBackend>();
+    const auto &hardware = backend->hw;
+    app::Session session(std::move(backend));
+    ui::TrackBrowser browser(session, database);
+    browser.setSize(960, 300);
+    browser.setDocked(true);
+    auto &table = childOf<juce::TableListBox>(browser);
+    auto &model = browser.library();
+    const auto wait = [&](const auto &condition, const char *message)
+    {
+        fixture::waitFor(
+            &hardware, session,
+            [&](const auto &view)
+            {
+                browser.show(view);
+                return condition();
+            },
+            message);
+    };
+    wait(
+        [&]
+        {
+            return table.getTableListBoxModel()->getNumRows() == 3 && !model.searching &&
+                   !model.analyzing;
+        },
+        "show all three tracks before selecting a subset");
+    const auto first = model.page.rows[0].id;
+    const auto second = model.page.rows[1].id;
+    const auto witness = model.page.rows[2];
+    const auto prior = model.reanalysis.id;
+    constexpr auto left = juce::ModifierKeys::leftButtonModifier;
+    constexpr auto right = juce::ModifierKeys::rightButtonModifier;
+    secondaryClick(table, 0, left);
+    secondaryClick(table, 1, left | juce::ModifierKeys::commandModifier);
+    secondaryClick(table, 1, right);
+    expectFirstMenuAction(juce::String::fromUTF8("Reanalizar selección (2)"));
+    useTrackMenu(false);
+    secondaryClick(table, 2, right);
+    expectFirstMenuAction("Reanalizar esta pista");
+    useTrackMenu(false);
+    expect(model.reanalysis.id == prior, "dismissing either scope never starts a job");
+
+    secondaryClick(table, 0, left);
+    secondaryClick(table, 1, left | juce::ModifierKeys::shiftModifier);
+    secondaryClick(table, 0, right);
+    expectFirstMenuAction(juce::String::fromUTF8("Reanalizar selección (2)"));
+    useTrackMenu(true);
+    const auto waitForSelection = [&](auto previous)
+    {
+        wait(
+            [&]
+            {
+                return model.reanalysis.id != previous &&
+                       model.reanalysis.state == library::ReanalysisState::completed &&
+                       !model.searching && !model.analyzing;
+            },
+            "finish reanalysis for the marked selection");
+        const auto &job = model.reanalysis;
+        expect(job.selection && job.singleId == 0 && job.total == 2 && job.processed == 2 &&
+                   job.errors == 0 && job.skipped == 0,
+               "report two processed tracks in the selected scope");
+        const auto verified = [&job](library::Id id)
+        {
+            return std::ranges::any_of(
+                job.rows, [id](const auto &row)
+                { return row.id == id && row.state == library::ReanalysisRowState::verified; });
+        };
+        expect(job.rows.size() == 2 && verified(first) && verified(second),
+               "publish outcomes for both selected tracks and no other track");
+        return job.id;
+    };
+    const auto contextual = waitForSelection(prior);
+    const auto rowFor = [&model](library::Id id)
+    {
+        const auto &rows = model.page.rows;
+        const auto position = std::ranges::find(rows, id, &library::Track::id);
+        expect(position != rows.end(), "find the selected track after resorting");
+        return static_cast<int>(position - rows.begin());
+    };
+    secondaryClick(table, rowFor(first), left);
+    secondaryClick(table, rowFor(second), left | juce::ModifierKeys::commandModifier);
+    auto *actions = dynamic_cast<juce::Button *>(browser.findChildWithID("library-track-actions"));
+    expect(actions && actions->isVisible() && actions->onClick, "find the docked Actions button");
+    actions->onClick();
+    chooseAccessibleMenuAction(juce::String::fromUTF8("Reanalizar selección (2)"));
+    waitForSelection(contextual);
+
+    const auto temporary = folder.file.getChildFile("04.wav");
+    putSilentWav(temporary, frames);
+    const auto entry = std::ranges::find(tracks, first, &library::Track::id);
+    expect(entry != tracks.end(), "locate the saved member of the mixed selection");
+    const auto &saved = *entry;
+    browser.filesDropped({juce::String::fromUTF8(saved.path.c_str()), temporary.getFullPathName()},
+                         0, 0);
+    const auto *notice = browser.findChildWithID("library-notice");
+    const auto *progress =
+        dynamic_cast<juce::Label *>(browser.findChildWithID("library-reanalysis"));
+    expect(notice && progress, "find batch status and selection footer");
+    wait(
+        [&]
+        {
+            return !model.searching && table.getTableListBoxModel()->getNumRows() == 2 &&
+                   notice->getDescription().contains("2 analizadas");
+        },
+        "both the saved and temporary track are ready");
+    const auto beforeMixed = model.reanalysis.id;
+    secondaryClick(table, 0, left);
+    secondaryClick(table, 1, left | juce::ModifierKeys::commandModifier);
+    secondaryClick(table, 0, right);
+    expectFirstMenuAction(juce::String::fromUTF8("Reanalizar selección (2)"));
+    const auto gallery =
+        juce::File::getCurrentWorkingDirectory().getChildFile("reanalysis-screens");
+    expect(gallery.createDirectory().wasOk(), "create group analysis gallery");
+    fixture::capture(*juce::Component::getCurrentlyModalComponent(), gallery, "grupo-menu");
+    useTrackMenu(true);
+    wait(
+        [&]
+        {
+            return model.reanalysis.id != beforeMixed && progress->isVisible() &&
+                   progress->getText().contains("2/2");
+        },
+        "combine the progress of the saved and temporary tracks");
+    expect(model.reanalysis.total == 1 && model.reanalysis.processed == 1 &&
+               model.reanalysis.rows.size() == 1 && model.reanalysis.rows.front().id == first &&
+               !progress->getText().contains("Errores") &&
+               !progress->getText().contains("Omitidas"),
+           "only the saved member of a mixed selection is written to the library");
+    fixture::capture(browser, gallery, "grupo-resultado");
+    library::Catalog catalog(database);
+    expect(!catalog.find(temporary.getFullPathName().toStdString()),
+           "temporary track stays private to this batch");
+    const auto untouched = catalog.find(witness.path);
+    expect(untouched && untouched->analysis == witness.analysis &&
+               untouched->revision == witness.revision && untouched->status == witness.status,
+           "preserve the unselected track's stored analysis and identity");
+    expect(session.loadGeneration(Deck::a) == 0 && session.loadGeneration(Deck::b) == 0,
+           "selection reanalysis leaves both decks unloaded");
+    std::cout << "PASS: context menu and Actions both reanalyze only the two selected tracks\n";
+}
 #endif
 
 void checkProtectedSelection(dj::ui::TrackBrowser &browser, juce::TableListBox &table,
@@ -648,6 +870,8 @@ void checkBrowser()
     checkProtectedBrowser();
 #if JUCE_MAC
     checkTrackMenu();
+    checkSelectionRefresh();
+    checkSelectedReanalysis();
 #endif
     checkSuggestions();
     const TestFolder folder, initial;

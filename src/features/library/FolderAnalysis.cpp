@@ -8,19 +8,16 @@
 
 namespace dj::library
 {
-namespace
-{
-auto failedAnalysis(const Track &track) -> bool
+auto FolderAnalysis::failedAnalysis(const Track &track) -> bool
 {
     return !track.analysis || track.status != Status::available;
 }
 
-auto incompleteAnalysis(const Track &track) -> bool
+auto FolderAnalysis::incompleteAnalysis(const Track &track) -> bool
 {
     return !failedAnalysis(track) &&
            (track.analysis->key < 0 || (!track.grid && !track.analysis->bpm100));
 }
-} // namespace
 
 FolderAnalysis::FolderAnalysis() : worker([this](std::stop_token stop) { run(stop); }) {}
 
@@ -47,6 +44,9 @@ void FolderAnalysis::cancel()
     individualPath = juce::File{};
     individualPending.reset();
     individualRunning = individualFailed = false;
+    selectionItems.clear();
+    selectionIds.clear();
+    selection = {};
 }
 
 void FolderAnalysis::start(const std::vector<juce::File> &files)
@@ -108,7 +108,8 @@ auto FolderAnalysis::find(const juce::File &file) const -> const Track *
 
 auto FolderAnalysis::reanalyze(const juce::File &file, const Track *expected) -> bool
 {
-    if (individualRunning || order.empty() || !file.hasFileExtension("wav;mp3;m4a;flac") ||
+    if (individualRunning || selectionRunning() || order.empty() ||
+        !file.hasFileExtension("wav;mp3;m4a;flac") ||
         (!find(file) &&
          file.getParentDirectory() !=
              juce::File(juce::String::fromUTF8(order.front().c_str())).getParentDirectory()))
@@ -123,7 +124,7 @@ auto FolderAnalysis::reanalyze(const juce::File &file, const Track *expected) ->
         return false;
 
     individualPath = file;
-    individualPending = Job{std::move(stamp), true, preferFile.load()};
+    individualPending = Job{std::move(stamp), Purpose::single, preferFile.load()};
     individualRunning = true;
     individualFailed = false;
     return true;
@@ -149,15 +150,21 @@ void FolderAnalysis::recordSingle(Track track)
                        stamp.status != Status::available || !sameSource(track, stamp);
     individualRunning = false;
     waiting = false;
-    if (individualFailed)
-        return;
+    if (!individualFailed)
+        replaceMeasured(std::move(track));
+}
 
+void FolderAnalysis::replaceMeasured(Track track)
+{
     const auto boundary = order.begin() + completed;
     if (std::find(order.begin(), boundary, track.path) != boundary)
     {
         const auto &old = rows.at(track.path);
-        protectedFiles += static_cast<int>(protectedContent);
-        failed -= static_cast<int>(failedAnalysis(old));
+        const auto isError = [](const Track &item)
+        { return item.status != Status::protectedContent && failedAnalysis(item); };
+        protectedFiles += static_cast<int>(track.status == Status::protectedContent) -
+                          static_cast<int>(old.status == Status::protectedContent);
+        failed += static_cast<int>(isError(track)) - static_cast<int>(isError(old));
         missing +=
             static_cast<int>(incompleteAnalysis(track)) - static_cast<int>(incompleteAnalysis(old));
     }
@@ -167,36 +174,51 @@ void FolderAnalysis::recordSingle(Track track)
 
 auto FolderAnalysis::update(const std::vector<Track> &catalog, bool suspended) -> bool
 {
-    if (completed == total() && !individualRunning)
+    if (completed == total() && !individualRunning && !selectionRunning())
         return false;
     std::optional<Job> finished;
     {
         const std::scoped_lock lock(mutex);
         finished = std::exchange(result, {});
     }
-    if (finished && finished->forced)
-        recordSingle(std::move(finished->track));
-    else if (finished)
-        record(std::move(finished->track));
+    if (finished)
+        switch (finished->purpose)
+        {
+        case Purpose::folder:
+            record(std::move(finished->track));
+            break;
+        case Purpose::single:
+            recordSingle(std::move(finished->track));
+            break;
+        case Purpose::selection:
+            recordSelection(std::move(finished->track));
+            break;
+        }
 
     if (waiting || suspended)
         return finished.has_value();
     const std::scoped_lock lock(mutex);
     if (individualPending)
         request = std::exchange(individualPending, {});
+    else if (selectionRunning())
+    {
+        request = nextSelectionJob();
+        if (!request)
+            return true;
+    }
     else if (completed < total())
     {
         const auto &path = order[static_cast<std::size_t>(completed)];
         const auto stored = std::ranges::lower_bound(catalog, path, {}, &Track::path);
         request = Job{stored != catalog.end() && stored->path == path ? *stored : rows.at(path),
-                      false, batchUsesFile};
+                      Purpose::folder, batchUsesFile};
     }
     if (request)
     {
         waiting = true;
         wake.notify_one();
     }
-    return finished.has_value();
+    return finished.has_value() || (waiting && selection.current != 0);
 }
 
 auto FolderAnalysis::analyze(Track item, std::uint64_t ticket, bool force, bool useFile) const
@@ -258,7 +280,7 @@ void FolderAnalysis::run(std::stop_token stop)
         Track measured;
         try
         {
-            measured = analyze(item.track, ticket, item.forced, item.useFile);
+            measured = analyze(item.track, ticket, item.purpose != Purpose::folder, item.useFile);
         }
         catch (const std::bad_alloc &)
         {

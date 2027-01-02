@@ -177,6 +177,9 @@ class Engine final
     // Coalesced platter seeks retain the requested play state even in large MIDI batches.
     auto jog(Deck deck, double seconds) noexcept -> bool;
     auto seek(Deck deck, double seconds) noexcept -> bool;
+    // During a loop, move its entry to the mark or exit with an empty interval.
+    auto recallHotCue(Deck deck, std::uint64_t generation, double seconds,
+                      std::optional<LoopBounds> loop) noexcept -> bool;
     // Relative to the audio cursor when consumed, in beats of the source track.
     auto beatJump(Deck deck, std::uint64_t generation, int beats,
                   const grid::BeatGrid &timing) noexcept -> bool;

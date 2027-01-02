@@ -266,13 +266,28 @@ void BrowserTable::setDocked(bool enabled)
     resized();
 }
 
-void BrowserTable::show(std::vector<BrowserRow> replacement, bool preserve, bool autoSelect)
+void BrowserTable::show(std::vector<BrowserRow> replacement, bool preserve, bool autoSelect,
+                        bool keepHiddenMarks)
 {
     const auto selectedKey = preserve ? selectionKey() : 0;
     const bool readingElsewhere =
         selectedKey &&
         !table.getRowPosition(selected(), true).intersects(table.getViewport()->getBounds());
     highlights.reset();
+    if (!keepHiddenMarks && !markedPaths.empty())
+    {
+        // A saved playlist or smart list may lose entries during a background refresh.
+        decltype(markedPaths) retained;
+        for (const auto &row : replacement)
+            if (isMarked(row))
+                retained.emplace(row.markPath, row.markFolder);
+        if (markedPaths.size() == 1 && selectedKey &&
+            std::ranges::find(replacement, selectedKey, &BrowserRow::key) == replacement.end())
+            retained.clear();
+        markedPaths.swap(retained);
+        if (!markedPaths.contains(markAnchor))
+            markAnchor.clear();
+    }
     rows = std::move(replacement);
     table.updateContent();
     const auto found = std::ranges::find(rows, selectedKey, &BrowserRow::key);
@@ -349,7 +364,7 @@ auto BrowserTable::getNameForRow(int row) -> juce::String
     if (item.decks.isNotEmpty())
         parts.insert(0, tr("Deck") + " " + item.decks);
     if (isMarked(item))
-        parts.add(tr("Marcada para guardar"));
+        parts.add(tr("En selección"));
     if (item.measured)
         parts.add(tr("Analizada por DJ Desktop"));
     if (item.favorite)

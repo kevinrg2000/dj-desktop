@@ -53,6 +53,7 @@ class Library final
     void retryIncomplete();
     void reanalyzeAll();
     auto reanalyzeOne(const Track &track) -> bool { return worker().reanalyzeOne(track); }
+    auto reanalyzeSelection(std::vector<Track> tracks) -> std::uint64_t;
     void favorite(Id track, bool enabled);
     void remove(Id track);
     [[nodiscard]] auto reviewMissing() -> std::uint64_t;

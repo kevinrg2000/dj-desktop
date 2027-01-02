@@ -15,6 +15,7 @@ class FifthsWheel final : public juce::Component
                    const std::array<bool, 2> &between);
     void setDeckColours(app::DeckColours);
     void focusWheel();
+    [[nodiscard]] static auto preferredWidth(int height) -> int;
     std::function<void(std::optional<int>)> onFilter;
 
     void paint(juce::Graphics &) override;
@@ -35,7 +36,7 @@ class FifthsWheel final : public juce::Component
         juce::Path path;
 
       private:
-        juce::Point<float> label;
+        juce::Point<float> label, badge;
         float unit{};
         int count{};
         bool selected{}, a{}, b{}, busy{};
@@ -43,6 +44,8 @@ class FifthsWheel final : public juce::Component
 
     void focusSector(int index, bool grab);
     void updateSectors();
+    void layoutStacked(juce::Rectangle<int> &);
+    void layoutSideBySide(juce::Rectangle<int> &);
 
     std::array<Sector, 24> sectors;
     juce::Label title, legend, centreText, relativeText;

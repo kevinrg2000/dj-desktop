@@ -83,17 +83,45 @@ void checkSizes(juce::Component &root, ui::EffectBar &bar, juce::Component &pane
         bar.setBounds(0, size.y * 2 / 3, size.x, size.x == 960 ? 35 : 46);
         bar.show();
         const auto &eq = find<juce::ComboBox>(bar, "eq-mode");
+        const auto &hot = find<juce::TextButton>(bar, "fx-hot-cue-loop");
         const auto &access = find<juce::Button>(bar, "fx-memories");
+        const auto &right = find<juce::ComboBox>(bar, "fx-choice-b");
+        const auto &left = find<juce::Button>(bar, "fx-latch-a");
+        const auto eqWidth = size.x == 960 ? 76 : size.x == 1280 ? 106 : 148;
+        const auto hotWidth = size.x == 960 ? 68 : size.x == 1280 ? 100 : 104;
         check(panel.isVisible() && root.getLocalBounds().contains(panel.getBounds()) &&
-                  !bar.getBounds().intersects(panel.getBounds()) &&
-                  eq.getRight() + 4 <= access.getX() && access.getWidth() >= 68 &&
-                  eq.getWidth() == 148,
-              "FX panel fits and preserves equalizer");
+                  !bar.getBounds().intersects(panel.getBounds()) && left.getRight() < eq.getX() &&
+                  eq.getRight() + 4 == hot.getX() && hot.getRight() + 4 == access.getX() &&
+                  access.getRight() < right.getX() && access.getWidth() >= 68 &&
+                  eq.getWidth() == eqWidth && hot.getWidth() == hotWidth &&
+                  hot.getHeight() == eq.getHeight(),
+              "FX panel fits with EQ, Hot Cue and memories centred in one row");
         for (const auto scale : {1, 2})
             fixture::capture(root, juce::File::getCurrentWorkingDirectory(),
                              "fx-memory-" + juce::String(size.x) + "-" + juce::String(scale),
                              scale);
     }
+}
+
+void checkHotCueToggle(ui::EffectBar &bar, app::LiveControls &live)
+{
+    auto &button = find<juce::TextButton>(bar, "fx-hot-cue-loop");
+    check(button.isToggleable() && button.getWantsKeyboardFocus() &&
+              button.getExplicitFocusOrder() == 7 &&
+              find<juce::Button>(bar, "fx-memories").getExplicitFocusOrder() == 8 &&
+              find<juce::ComboBox>(bar, "fx-choice-b").getExplicitFocusOrder() == 9 &&
+              button.getButtonText().contains("Mover") && !live.exitLoopOnHotCue,
+          "Hot Cue starts in Move and sits before FX memories in the focus order");
+    const auto before = live.currentEffect();
+    button.setToggleState(true, juce::sendNotificationSync);
+    check(live.exitLoopOnHotCue && button.getButtonText().contains("Salir") &&
+              button.getTitle().contains("apagar") && button.getTooltip().contains("guardado") &&
+              live.currentEffect() == before,
+          "Hot Cue toggle changes the shared mode without editing the effects");
+    live.exitLoopOnHotCue = false;
+    bar.show();
+    check(!button.getToggleState() && button.getButtonText().contains("Mover"),
+          "the button reflects the shared mode");
 }
 } // namespace
 
@@ -109,6 +137,7 @@ void checkEffectPanel()
     ui::EffectBar bar(live);
     root.addAndMakeVisible(bar);
     bar.setBounds(0, 460, 1280, 46);
+    checkHotCueToggle(bar, live);
     live.dispatch("reverb", 1);
     live.dispatch("beats", -1);
     live.dispatch("wet", .375F);

@@ -663,6 +663,16 @@ auto Session::stopRoll(Deck deck) -> bool
     return impl->engine.stopRoll(deck);
 }
 
+auto Session::recallHotCue(Deck deck, std::uint64_t generation, double seconds,
+                           std::optional<audio::LoopBounds> loop) -> bool
+{
+    if (!generation || generation != loadGeneration(deck) || !manualTransport(deck))
+        return false;
+    const auto accepted = impl->engine.recallHotCue(deck, generation, seconds, loop);
+    impl->acknowledge(accepted);
+    return accepted;
+}
+
 auto Session::beatJump(Deck deck, std::uint64_t generation, int beats, const grid::BeatGrid &timing)
     -> bool
 {

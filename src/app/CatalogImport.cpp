@@ -45,7 +45,7 @@ auto CatalogWorker::addFolder(std::string path) -> bool
 auto CatalogWorker::addSelection(ImportSelection items) -> bool
 {
     const std::scoped_lock lock(mutex);
-    if (closing || busy || singleTicket || (items.folders.empty() && items.files.empty()))
+    if (closing || busy || targetedTicket || (items.folders.empty() && items.files.empty()))
         return false;
     incoming.emplace();
     incoming->token = ++cancellation;

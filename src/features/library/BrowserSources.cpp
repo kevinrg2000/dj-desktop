@@ -277,7 +277,11 @@ void TrackBrowser::browse(int delta)
     if (source.kind == Origin::history && !query.history)
         return;
     if (!libraryModel.searching && !movingItem && pendingRow < 0 && delta != 0)
+    {
+        if (table.marks().size() == 1)
+            table.clearMarks();
         table.navigate(delta);
+    }
 }
 
 void TrackBrowser::toggleBrowseSources()

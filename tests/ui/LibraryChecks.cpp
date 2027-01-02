@@ -1265,6 +1265,73 @@ void reanalyzeTemporary()
               folder.singlePath() == juce::File{} && !folder.find(second.file),
           "changing the folder clears the single request and rejects old results");
 }
+
+void reanalyzeTemporarySelection()
+{
+    using library::ReanalysisState;
+    const Workspace fixtures;
+    const auto first = taggedSilence(fixtures.root, "selected-first");
+    const auto second = taggedSilence(fixtures.root, "selected-second");
+    const auto third = taggedSilence(fixtures.root, "selected-missing");
+    const auto other = taggedSilence(fixtures.root, "unselected");
+    const auto protectedFile = taggedSilence(fixtures.root, "selected-protected");
+    auto protectedStamp = library::inspect(protectedFile.getFullPathName().toStdString(), false);
+    protectedStamp.status = library::Status::protectedContent;
+    library::FolderAnalysis folder;
+    folder.start({first, second, third, other, protectedFile});
+    waitForFolder(folder, {protectedStamp}, [&] { return folder.finished() == 5; });
+    const auto firstStamp = *folder.find(first);
+    const auto secondStamp = *folder.find(second);
+    const auto thirdStamp = *folder.find(third);
+    const auto otherAnalysis = folder.find(other)->analysis;
+    check(firstStamp.analysis && firstStamp.analysis->bpm100 == 12700,
+          "temporary source starts with file BPM before forced analysis");
+    auto stale = secondStamp;
+    ++stale.modified;
+    const auto complete = [&]
+    { return folder.selectionProgress().state == ReanalysisState::completed; };
+
+    folder.setAnalysisSource(false);
+    check(folder.reanalyzeSelection({firstStamp, firstStamp, stale, thirdStamp, protectedStamp}),
+          "start just the deduplicated temporary selection");
+    check(third.deleteFile(), "unlink a selected fixture after the selection was recorded");
+    check(!folder.update({}, true) && !folder.selectionProgress().current &&
+              !folder.selectionProgress().processed && !folder.singleRunning(),
+          "pending selection waits while catalog analysis owns the worker turn");
+    check(folder.temporaryId(first) < -1 && folder.temporaryId(other) == 0 &&
+              folder.temporaryId(second) != folder.temporaryId(first),
+          "selection highlighting has distinct non-catalog IDs");
+    folder.setAnalysisSource(true);
+    waitForFolder(folder, {}, complete);
+    const auto &passed = folder.selectionProgress();
+    check(passed.total == 4 && passed.processed == 4 && passed.skipped == 3 && passed.errors == 0 &&
+              passed.incomplete == 1 && passed.rows.size() == 4 &&
+              folder.find(first)->analysis->bpm100 == 0 &&
+              folder.find(second)->analysis == secondStamp.analysis &&
+              folder.find(other)->analysis == otherAnalysis && folder.finished() == 5 &&
+              folder.find(protectedFile)->status == library::Status::protectedContent,
+          "selection reanalyzes only the valid target and keeps the chosen data source");
+
+    check(folder.reanalyzeSelection({*folder.find(first), secondStamp}) && folder.update({}, false),
+          "start an outstanding selection request");
+    folder.cancelSelection();
+    check(folder.selectionProgress().state == ReanalysisState::cancelled &&
+              folder.find(first)->analysis->bpm100 == 0 && folder.find(second),
+          "cancelling a selection retains all previous rows");
+    check(folder.reanalyzeSelection({secondStamp}), "start a replacement selection after cancel");
+    waitForFolder(folder, {}, complete);
+    check(folder.selectionProgress().total == 1 && folder.selectionProgress().processed == 1 &&
+              folder.selectionProgress().skipped == 0 && folder.find(first)->analysis->bpm100 == 0,
+          "an in-flight cancelled result cannot update a later selection or its rows");
+
+    check(folder.reanalyzeSelection({secondStamp}), "start one final selection before navigation");
+    folder.update({}, false);
+    folder.start({other});
+    waitForFolder(folder, {}, [&] { return folder.finished() == 1; });
+    check(folder.selectionProgress().state == ReanalysisState::idle &&
+              folder.temporaryId(second) == 0 && !folder.find(second),
+          "navigation clears selection results and rejects replies for the prior folder");
+}
 } // namespace
 
 void checkLibrary()
@@ -1277,6 +1344,7 @@ void checkLibrary()
     checkNativeMissingReview(true, MissingSource::all);
     keepTemporaryBatchSource();
     reanalyzeTemporary();
+    reanalyzeTemporarySelection();
     const Workspace workspace;
     const auto path =
         workspace.root.getChildFile("catalog.sqlite3").getFullPathName().toStdString();

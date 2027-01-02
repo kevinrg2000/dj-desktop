@@ -237,6 +237,10 @@ void Library::cancel() { impl->worker.cancel(); }
 void Library::refresh() { impl->worker.refresh(); }
 void Library::retryIncomplete() { impl->worker.retryIncomplete(); }
 void Library::reanalyzeAll() { impl->worker.reanalyzeAll(); }
+auto Library::reanalyzeSelection(std::vector<Track> tracks) -> std::uint64_t
+{
+    return impl->worker.reanalyzeSelection(std::move(tracks));
+}
 void Library::clear()
 {
     stopHistory();

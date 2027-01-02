@@ -6,7 +6,7 @@ El pie de Orígenes muestra la búsqueda, el avance y los errores. La tabla mues
 
 ## Recuperar la biblioteca tras reiniciar el Mac
 
-Cierra la versión anterior cuando hayas terminado tu sesión y abre la entrega Miniaturas. Al arrancar, DJ Desktop comprueba las referencias antiguas con la ruta y los metadatos del sistema de archivos. Si solo cambió el número de montaje, migra la referencia a un identificador estable del volumen cuando está disponible. Conserva los análisis vigentes, las listas, la rejilla y las marcas guardadas. No modifica los archivos de audio. Evita alternar con versiones anteriores que desconocen este identificador.
+Cierra la versión anterior cuando hayas terminado tu sesión y abre la entrega HotCueQuintas. Al arrancar, DJ Desktop comprueba las referencias antiguas con la ruta y los metadatos del sistema de archivos. Si solo cambió el número de montaje, migra la referencia a un identificador estable del volumen cuando está disponible. Conserva los análisis vigentes, las listas, la rejilla y las marcas guardadas. No modifica los archivos de audio. Evita alternar con versiones anteriores que desconocen este identificador.
 
 Para pistas temporales o retiradas del catálogo, la app recupera las marcas antiguas si el identificador del montaje sigue coincidiendo al cargar el archivo. Si el volumen cambió de número y no hay ruta registrada, conserva las marcas por separado sin asignarlas a otra pista.
 
@@ -82,6 +82,12 @@ Confirma con **Guardar referencias**. Las pistas quedan en **Todas** y en **Carp
 Al abrir la biblioteca o guardar archivos, la aplicación analiza las referencias disponibles que no tienen resultados vigentes. Puedes buscar y cargar mientras trabaja. **Cancelar análisis** conserva los resultados terminados. **Filtros → Actualizar disponibilidad** revisa las referencias y reanuda el trabajo pendiente. Si sustituyes un archivo revisa **Por revisar**. Los originales se mantienen intactos.
 
 La base guarda el tempo, el pulso y el acento cuando se detectan, la tonalidad estimada y la compensación de nivel. Conserva también los resultados indeterminados para evitar repetir el trabajo. Las correcciones manuales de rejilla tienen prioridad. Las ondas se reconstruyen al cargar. La ganancia se aplica una vez al preparar cada deck, antes de tus ajustes de mezcla. El detalle de pista incluye el tono y los dB de ajuste.
+
+## Reanalizar una selección
+
+Marca canciones con ⌘ + clic o un rango con Mayús + clic. Abre **Acciones → Reanalizar selección (N)** o haz clic derecho sobre una de las pistas marcadas y elige esa opción. Comprueba la cantidad antes de iniciar. Al hacer clic derecho fuera del grupo, el menú se aplica solo a esa pista.
+
+Se procesan las canciones visibles de la selección, con una sola medición por referencia repetida. Seleccionar una carpeta no incorpora sus pistas. Se omiten las pistas con protección DRM y los archivos que hayan cambiado desde la selección. El pie muestra el avance y permite cancelar. Las mediciones guardadas se actualizan en la biblioteca. Las temporales siguen sin guardarse y su reanálisis se interrumpe al salir del lote a una búsqueda global. El audio original y los decks cargados se conservan.
 
 ## Reanalizar solo una fila
 

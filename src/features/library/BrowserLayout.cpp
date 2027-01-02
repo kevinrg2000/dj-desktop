@@ -197,7 +197,8 @@ void TrackBrowser::updateFooter()
                                    : libraryModel.page.total;
     const auto title = sourceTitle();
     const auto directory = selectedDirectory();
-    const auto marked = temporary ? static_cast<int>(table.marks().size()) : 0;
+    const auto marked =
+        temporary || table.marks().size() > 1 ? static_cast<int>(table.marks().size()) : 0;
     selection.setText(marked                      ? juce::String(marked) + tr(" en selección")
                       : directory != juce::File{} ? directory.getFileName()
                       : file != juce::File{}      ? file.getFileName()

@@ -161,6 +161,9 @@ class Session final
     void returnToCue(audio::Deck deck, double seconds);
     void jog(audio::Deck deck, double seconds);
     void seek(audio::Deck deck, double seconds);
+    // During a loop, move its entry to the mark or exit with an empty interval.
+    auto recallHotCue(audio::Deck deck, std::uint64_t generation, double seconds,
+                      std::optional<audio::LoopBounds> loop) -> bool;
     auto beatJump(audio::Deck deck, std::uint64_t generation, int beats,
                   const grid::BeatGrid &timing) -> bool;
     auto startRoll(audio::Deck deck, std::uint64_t generation, unsigned slot,

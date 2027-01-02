@@ -106,9 +106,47 @@ void checkOnce(PadDeck &deck, juce::Component &sync)
         check(deck.state().sync && !deck.state().following &&
                   std::abs(deck.state().effectiveTempo() - 79.) < .01,
               "primary keyboard activation matches BPM once");
-        deck.desk.live.centerPitch(deck.id);
-        deck.tick();
     }
+    auto &shift = find<juce::Component>(deck.bank(), "shift");
+    check(shift.keyPressed({juce::KeyPress::spaceKey, {}, 0}), "hold the deck Shift control");
+    check(sync.keyPressed({juce::KeyPress::returnKey, {}, 0}), "activate shifted SYNC");
+    shift.focusLost(juce::Component::focusChangedDirectly);
+    deck.tick();
+    check(!deck.state().sync && deck.state().effectiveTempo() == 80.,
+          "shifted keyboard activation leaves Sync and centers the deck");
+}
+
+void checkFollowWhileSyncHeld(PadDeck &deck, juce::Component &sync)
+{
+    const auto &state = deck.state();
+    check(state.followPending, "follow waits for the first audio block");
+    check(sync.keyPressed({juce::KeyPress::returnKey, {}, 0}), "press SYNC during pending follow");
+    check(state.sync && state.followPending, "SYNC preserves pending follow");
+    deck.tick();
+    check(sync.keyPressed({juce::KeyPress::spaceKey, {}, 0}), "press SYNC during confirmed follow");
+    deck.tick();
+    check(state.sync && state.following && std::abs(state.effectiveTempo() - 79.) < .01,
+          "SYNC preserves following and its current tempo");
+
+    deck.desk.note(2, 32, true);
+    deck.desk.click(2, 2);
+    deck.desk.note(2, 32, false);
+    deck.tick();
+    check(state.sync && state.following, "Shift plus SYNC on the reference preserves follow");
+}
+
+void checkShiftLeavesFollow(PadDeck &deck)
+{
+    deck.desk.live.toggleFollow(deck.id);
+    deck.tick();
+    check(deck.state().following, "follow starts for shifted SYNC test");
+    deck.desk.note(1, 32, true);
+    deck.desk.click(1, 2);
+    deck.desk.note(1, 32, false);
+    deck.tick();
+    const auto &state = deck.state();
+    check(!state.sync && !state.followPending && !state.following && state.effectiveTempo() == 80.,
+          "Shift plus SYNC on the follower cancels follow and centers pitch");
 }
 
 void checkConfirmed(PadDeck &deck, const juce::TextButton &sync)
@@ -192,9 +230,11 @@ void checkFollowTempo()
 #else
     deck.desk.live.toggleFollow(deck.id);
 #endif
+    checkFollowWhileSyncHeld(deck, sync);
     checkConfirmed(deck, sync);
     leaveFollowing(deck);
     check(sync.getButtonText() == "SYNC", "button returns to one-shot after leaving follow");
+    checkShiftLeavesFollow(deck);
     checkManualTakeover(deck);
     std::cout << "PASS: follow tempo controls and confirmed silent playback" << std::endl;
 }

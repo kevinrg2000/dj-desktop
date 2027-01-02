@@ -73,9 +73,20 @@ struct Control
     std::uint64_t lastCommand{};
     double duration{}, sourceRate{};
     Performance settings;
-    detail::Latest<detail::Parameters> parameters;
     std::array<PadControl, kSampleSlotCount> pads{};
 };
+
+auto validLoop(const Control &control, const Performance &settings) noexcept -> bool
+{
+    if (settings.loop &&
+        (!control.loaded || settings.loopStart < 0 || settings.loopEnd > control.duration ||
+         std::ceil(settings.loopStart * control.sourceRate) >=
+             std::ceil(settings.loopEnd * control.sourceRate) ||
+         std::round(settings.loopStart * control.sourceRate) >=
+             std::round(settings.loopEnd * control.sourceRate)))
+        return false;
+    return true;
+}
 } // namespace
 
 struct Engine::Impl
@@ -158,7 +169,6 @@ struct Engine::Impl
                 command.track ? static_cast<double>(command.track->left.size()) / control.sourceRate
                               : 0;
             control.settings.loop = false;
-            control.parameters.publish(detail::prepareParameters(control.settings, rate));
             control.loadPending = control.loadPending || control.loaded;
             return true;
         }
@@ -171,7 +181,7 @@ struct Engine::Impl
         return true;
     }
 
-    auto submit(Command command) noexcept -> bool
+    auto submit(Command command, const Performance *edit = nullptr) noexcept -> bool
     {
         observe();
         const auto index = static_cast<std::size_t>(command.deck);
@@ -185,7 +195,14 @@ struct Engine::Impl
         if (command.action != Action::sample && command.action != Action::installPad &&
             command.action != Action::playPad)
             follow.cancel();
-        controls[index].lastCommand = transport.push(std::move(command));
+        auto &control = controls[index];
+        if (edit)
+            control.settings = *edit;
+        if (edit || command.action == Action::replace)
+            control.lastCommand = transport.push(std::move(command),
+                                                 detail::prepareParameters(control.settings, rate));
+        else
+            control.lastCommand = transport.push(std::move(command));
         flushIfStopped();
         return true;
     }
@@ -246,9 +263,9 @@ struct Engine::Impl
     {
         peaks = {};
         const auto &request = phase.pending();
-        progress = transport.consume(voices);
+        std::array<detail::Parameters, kDeckCount> parameters;
+        progress = transport.consume(voices, parameters);
         history.begin(clock, rate, {voices[0].generation(), voices[1].generation()});
-        std::array parameters{controls[0].parameters.read(), controls[1].parameters.read()};
         follow.adjust(voices, parameters, connected, phase.needsAlignment(request));
         const bool adapt = adaptive.load(std::memory_order_relaxed);
 
@@ -349,8 +366,9 @@ auto Engine::prepare(double sampleRateHz) noexcept -> bool
     }
     impl->recorder.configure(impl->connected ? rate : 0.0);
     impl->capture.configure(impl->connected ? rate : 0.0, impl->clock);
-    for (auto &control : impl->controls)
-        control.parameters.publish(detail::prepareParameters(control.settings, rate));
+    for (std::size_t i = 0; i < kDeckCount; ++i)
+        impl->transport.setParameters(i,
+                                      detail::prepareParameters(impl->controls[i].settings, rate));
     impl->beginBlock();
     impl->fadeLength = detail::rampFrames(rate);
     for (auto &voice : impl->voices)
@@ -495,6 +513,32 @@ auto Engine::seek(Deck deck, double seconds) noexcept -> bool
     return impl->submit({Action::seek, deck, impl->target(deck, seconds)});
 }
 
+auto Engine::recallHotCue(Deck deck, std::uint64_t generation, double seconds,
+                          std::optional<LoopBounds> loop) noexcept -> bool
+{
+    const auto index = static_cast<std::size_t>(deck);
+    if (index >= kDeckCount || !generation || !std::isfinite(seconds) || seconds < 0.)
+        return false;
+    const auto current = impl->observe().decks[index];
+    const auto &control = impl->controls[index];
+    if (current.loadGeneration != generation || control.loadPending || !control.settings.loop ||
+        seconds >= control.duration)
+        return false;
+    auto settings = control.settings;
+    settings.loop = loop.has_value();
+    Command command{loop ? Action::loopEntry : Action::seek, deck, seconds};
+    if (loop)
+    {
+        if (loop->start != seconds || !std::isfinite(loop->end))
+            return false;
+        settings.loopStart = seconds;
+        settings.loopEnd = command.loopEnd = loop->end;
+        if (!validLoop(control, settings))
+            return false;
+    }
+    return impl->submit(std::move(command), &settings);
+}
+
 auto Engine::beatJump(Deck deck, std::uint64_t generation, int beats,
                       const grid::BeatGrid &timing) noexcept -> bool
 {
@@ -579,17 +623,12 @@ auto Engine::setPerformance(Deck deck, const Performance &settings) noexcept -> 
     if (index >= impl->controls.size() || !detail::valid(settings))
         return false;
     auto &control = impl->controls[index];
-    if (settings.loop &&
-        (!control.loaded || settings.loopStart < 0 || settings.loopEnd > control.duration ||
-         std::ceil(settings.loopStart * control.sourceRate) >=
-             std::ceil(settings.loopEnd * control.sourceRate) ||
-         std::round(settings.loopStart * control.sourceRate) >=
-             std::round(settings.loopEnd * control.sourceRate)))
+    if (!validLoop(control, settings))
         return false;
     if (settings.loop)
         impl->follow.cancel();
     control.settings = settings;
-    control.parameters.publish(detail::prepareParameters(settings, impl->rate));
+    impl->transport.setParameters(index, detail::prepareParameters(settings, impl->rate));
     impl->flushIfStopped();
     return true;
 }

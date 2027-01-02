@@ -83,6 +83,7 @@ TrackBrowser::TrackBrowser(app::Session &target, std::filesystem::path database,
             (track.item ? track.item : track.id) != item.key)
             return;
         auto row = makeRow(juce::File{fromUtf8(track.path)}, &track, item.key);
+        row.markPath = item.markPath;
         row.status = statusText(track.status);
         row.analysisState = item.analysisState;
         if (source.kind == Origin::history)
@@ -112,7 +113,7 @@ void TrackBrowser::setExpanded(bool opened)
     updateToggle();
     if (opened && changed && !docked)
         searchPage(false);
-    if (!opened)
+    if (!opened && !docked)
         fifthsOpen = false;
     if (changed && onLayout)
         onLayout();
@@ -188,6 +189,8 @@ void TrackBrowser::editSearch()
         searchScroll = -1;
         if (global)
         {
+            if (source.kind == Origin::temporary)
+                folderAnalysis.cancelSelection();
             searchReturn = SearchReturn{source, query, table.selectionKey(), table.scrollY()};
             source = {};
             query = {};
@@ -203,6 +206,7 @@ void TrackBrowser::editSearch()
             if (source.kind == Origin::temporary)
                 searchPreview();
         }
+        table.clearMarks();
         table.show({}, false);
         rebuildSources();
     }
@@ -216,6 +220,8 @@ void TrackBrowser::searchPage(bool reset)
     table.setSort(query.sort, query.descending, query.playlist != 0 && !query.playlistSort);
     if (reset)
     {
+        if (source.kind != Origin::temporary && !ordering)
+            table.clearMarks();
         requireNewSelection = false;
         ++selectionEpoch;
         pendingRow = -1;
@@ -251,6 +257,7 @@ void TrackBrowser::rebuildList(bool preserve)
         row.trackId = track.id;
         row.trackRevision = track.revision;
         row.protectedContent = track.status == library::Status::protectedContent;
+        row.markPath = fromUtf8(track.path);
         row.pendingFormat = true;
     }
     const auto preserveOnly = std::exchange(ordering, false);

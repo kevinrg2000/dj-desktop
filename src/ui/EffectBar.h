@@ -15,6 +15,7 @@ class EffectBar final : public juce::Component
     void resized() override;
     void visibilityChanged() override;
     void paint(juce::Graphics &) override;
+    void paintOverChildren(juce::Graphics &) override;
     void show();
     void setDeckColours(app::DeckColours);
     void setMixerWidth(int);
@@ -54,6 +55,7 @@ class EffectBar final : public juce::Component
         bool holding{};
     };
     void configureEq();
+    void configureHotCue();
     void configureMemories();
     void showMemories(juce::Component &source);
     auto hasPendingChoice() const -> bool;
@@ -61,15 +63,18 @@ class EffectBar final : public juce::Component
     void configureParameters(std::size_t, const juce::String &, const juce::String &);
     void configureSwitches(std::size_t, const juce::String &, const juce::String &);
     void showDeck(std::size_t);
+    void showHotCue();
+    void layoutCentre(juce::Rectangle<int>);
     static void layoutDeck(DeckEffects &, juce::Rectangle<int>);
     auto centreWidth() const -> int;
 
     app::LiveControls &live;
     std::array<DeckEffects, 2> decks;
     FocusedComboBox eq;
-    CabinButton memories;
+    CabinButton hotCue, memories;
     EffectMemoryPanel memoryPanel;
     bool shownAdaptive{};
+    bool compactHotCue{};
     int mixerWidth{};
 };
 } // namespace dj::ui

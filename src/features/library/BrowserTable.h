@@ -67,7 +67,8 @@ class BrowserTable final : public juce::Component, private juce::TableListBoxMod
         deckColours = pair;
         repaint();
     }
-    void show(std::vector<BrowserRow> rows, bool preserve, bool autoSelect = true);
+    void show(std::vector<BrowserRow> rows, bool preserve, bool autoSelect = true,
+              bool keepHiddenMarks = false);
     void navigate(int delta);
     void select(int row);
     [[nodiscard]] auto scrollY() const -> int;

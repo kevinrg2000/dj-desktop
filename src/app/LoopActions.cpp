@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace dj::app
 {
@@ -30,6 +31,22 @@ auto DeckControls::loopLengthBeats() const -> double
     return grid::beatsBetween(performanceGrid(), sound.loopStart * sourceRate,
                               sound.loopEnd * sourceRate)
         .value_or(fixed);
+}
+
+void DeckControls::updateLoopBeats()
+{
+    if (!sound.loop || !(tempo > 0.))
+    {
+        clippedPadBeats.reset();
+        return;
+    }
+    const auto beats = loopLengthBeats();
+    // Snap arithmetic noise while preserving fractional manual or truncated intervals.
+    const auto fraction = std::round(beats * 32.) / 32.;
+    const auto actual = std::abs(fraction - beats) < 1.e-8 ? fraction : beats;
+    if (loopBeats != actual)
+        clippedPadBeats.reset();
+    loopBeats = actual;
 }
 
 namespace
@@ -80,6 +97,43 @@ auto setLoopInterval(DeckControls &d, const audio::DeckSnapshot &t, std::optiona
     return true;
 }
 } // namespace
+
+void LiveControls::recallHotCue(Deck id, double seconds, double duration)
+{
+    auto &d = state(id);
+    auto &sound = d.sound;
+    if (!sound.loop)
+        return session.seek(id, seconds);
+
+    std::optional<audio::LoopBounds> loop;
+    bool fallback = false;
+    if (!exitLoopOnHotCue)
+    {
+        const auto original = sound.loopEnd - sound.loopStart;
+        const auto length = d.manualInterval || d.tempo <= 0.
+                                ? LoopLength{original}
+                                : automaticLength(d, seconds, d.loopBeats, false);
+        const auto end = seconds + length.seconds;
+        const auto tolerance = 8. * std::numeric_limits<double>::epsilon() * duration;
+        if (!std::isfinite(end) || end <= seconds || end - duration > tolerance)
+            return inform(tr("El loop no cabe desde el Hot Cue. Acórtalo o usa Salir."));
+        loop = audio::LoopBounds{seconds, std::min(end, duration)};
+        fallback = length.fallback;
+    }
+    if (!session.recallHotCue(id, d.generation, seconds, loop))
+        return inform(tr("No se pudo saltar. Vuelve a intentarlo."));
+    sound.loop = loop.has_value();
+    if (loop)
+    {
+        sound.loopStart = loop->start;
+        sound.loopEnd = loop->end;
+        d.fixedLoopFallback = fallback;
+        if (d.manualInterval && d.tempo > 0.)
+            d.updateLoopBeats();
+    }
+    else
+        d.clippedPadBeats.reset();
+}
 
 void LiveControls::manualLoop(Deck id, const String &name, double position)
 {

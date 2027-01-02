@@ -248,17 +248,20 @@ void LiveControls::match(Deck id)
     const auto snapshot = session.snapshot();
     if (!tempoDeckReady(id, snapshot))
         return inform(tr("Carga una pista en el deck para ajustar Sync."));
-    const bool wasSynced = d.sync;
-    stopFollowing();
-    if (wasSynced || d.shift)
+    if (d.shift)
     {
+        if (follower == id)
+            stopFollowing();
+        else if (d.phaseTicket)
+            session.cancelPhase();
         rearm(id == Deck::a ? "a.pitch" : "b.pitch");
-        session.cancelPhase();
         d.sync = d.phaseSynced = false;
         d.phaseTicket = 0;
         d.pitch = .5F;
         return apply(id);
     }
+    if (follower == id)
+        return;
     const auto target = state(otherId).effectiveTempo();
     if (!tempoDeckReady(otherId, snapshot) || !std::isfinite(d.tempo) || d.tempo <= 0 ||
         !std::isfinite(target) || target <= 0)
@@ -267,6 +270,7 @@ void LiveControls::match(Deck id)
     const auto choice = tempo::nearest({d.tempo, d.effectiveTempo(), offset, d.range}, target);
     if (!choice)
         return inform(tr("El tempo de referencia supera el rango de pitch disponible."));
+    stopFollowing();
     session.cancelPhase();
     state(otherId).sync = false;
     d.pitch = choice->pitch;

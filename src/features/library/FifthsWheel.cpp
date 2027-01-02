@@ -2,6 +2,8 @@
 
 #include "app/Text.h"
 
+#include <algorithm>
+
 namespace dj::ui
 {
 namespace
@@ -11,6 +13,8 @@ constexpr float kOuter = 243.F;
 constexpr float kJoin = 165.F;
 constexpr float kHole = 86.F;
 constexpr float kWheelSize = 500.F;
+constexpr int kStackedHeight = 330;
+constexpr int kSideWidth = 128;
 
 auto wheelNote(int key) -> juce::String
 {
@@ -26,12 +30,14 @@ auto wheelPoint(juce::Point<float> centre, float radius, float angle) -> juce::P
 }
 
 void marker(juce::Graphics &g, juce::Point<float> p, float diameter, audio::Deck deck,
-            app::DeckColours pair)
+            app::DeckColours pair, bool compact)
 {
     const auto colour = style::deckColour(deck, pair);
     const auto bounds = juce::Rectangle<float>(diameter, diameter).withCentre(p);
     g.setColour(colour);
     g.fillEllipse(bounds);
+    if (compact)
+        return;
     g.setColour(style::textOnDeckColour(colour));
     g.setFont(style::font(diameter * .76F, true));
     g.drawText(style::deckLetter(deck), bounds, juce::Justification::centred);
@@ -202,23 +208,61 @@ void FifthsWheel::paint(juce::Graphics &g)
 void FifthsWheel::resized()
 {
     auto area = getLocalBounds().reduced(8, 3);
+    const auto compact = getHeight() < kStackedHeight;
+    all.setButtonText(compact ? tr("Todos") : tr("Todos los tonos"));
+    if (compact)
+        layoutSideBySide(area);
+    else
+        layoutStacked(area);
+    const auto diameter = static_cast<float>(std::min(area.getWidth(), area.getHeight()));
+    const auto centre = area.toFloat().getCentre();
+    if (!compact)
+    {
+        const auto label = juce::Rectangle<float>(diameter * .32F, 20.F).withCentre(centre);
+        centreText.setFont(style::font(std::clamp(diameter * .044F, 9.F, 17.F), true));
+        centreText.setBounds(label.translated(0.F, -6.F).getSmallestIntegerContainer());
+        relativeText.setBounds(label.translated(0.F, 11.F).getSmallestIntegerContainer());
+    }
+    for (auto &sector : sectors)
+        sector.layout(centre, diameter / kWheelSize, sector.index);
+}
+
+auto FifthsWheel::preferredWidth(int height) -> int
+{
+    return std::clamp(height + (height < kStackedHeight ? kSideWidth : 0), 230, 545);
+}
+
+void FifthsWheel::layoutStacked(juce::Rectangle<int> &area)
+{
     title.setBounds(area.removeFromTop(22));
+    title.setFont(style::font(16.F, true));
     auto info = area.removeFromTop(22);
     decks[0].setBounds(info.removeFromLeft(info.getWidth() / 2));
     decks[1].setBounds(info);
     auto controls = area.removeFromBottom(26);
     all.setBounds(controls.removeFromLeft(controls.getWidth() / 2).reduced(2, 0));
     unknown.setBounds(controls.reduced(2, 0));
+    legend.setFont(style::font(13.F));
     legend.setBounds(area.removeFromBottom(19));
-    const auto diameter = static_cast<float>(std::min(area.getWidth(), area.getHeight()));
-    const auto scale = diameter / kWheelSize;
-    const auto centre = area.toFloat().getCentre();
-    centreText.setFont(style::font(std::clamp(diameter * .044F, 9.F, 17.F), true));
-    const auto label = juce::Rectangle<float>(diameter * .32F, 20.F).withCentre(centre);
-    centreText.setBounds(label.translated(0.F, -6.F).getSmallestIntegerContainer());
-    relativeText.setBounds(label.translated(0.F, 11.F).getSmallestIntegerContainer());
-    for (auto &sector : sectors)
-        sector.layout(centre, scale, sector.index);
+}
+
+void FifthsWheel::layoutSideBySide(juce::Rectangle<int> &area)
+{
+    auto info = area.removeFromRight(std::min(kSideWidth, area.getWidth() / 2)).reduced(3, 0);
+    const auto contentHeight = std::min(info.getHeight(), 148);
+    info = info.withSizeKeepingCentre(info.getWidth(), contentHeight);
+    unknown.setBounds(info.removeFromBottom(21));
+    info.removeFromBottom(3);
+    all.setBounds(info.removeFromBottom(21));
+    title.setFont(style::font(13.F, true));
+    title.setBounds(info.removeFromTop(contentHeight >= 121 ? 17 : 0));
+    decks[0].setBounds(info.removeFromTop(15));
+    decks[1].setBounds(info.removeFromTop(15));
+    legend.setFont(style::font(10.F));
+    legend.setBounds(info.removeFromBottom(contentHeight >= 136 ? 13 : 0));
+    centreText.setFont(style::font(12.F, true));
+    centreText.setBounds(info.removeFromTop(20));
+    relativeText.setBounds(info.removeFromTop(14));
 }
 
 void FifthsWheel::Sector::layout(juce::Point<float> centre, float scale, int position)
@@ -243,6 +287,7 @@ void FifthsWheel::Sector::layout(juce::Point<float> centre, float scale, int pos
     const auto bounds = path.getBounds().expanded(2.F).getSmallestIntegerContainer();
     const auto offset = bounds.getPosition().toFloat();
     label = wheelPoint(centre, (outer + inner) * .5F, angle) - offset;
+    badge = wheelPoint(centre, inner + (outer - inner) * .18F, angle) - offset;
     path.applyTransform(juce::AffineTransform::translation(-offset.x, -offset.y));
     setBounds(bounds);
 }
@@ -287,6 +332,7 @@ void FifthsWheel::Sector::paintButton(juce::Graphics &g, bool hovered, bool pres
     g.strokePath(path,
                  juce::PathStrokeType(hasKeyboardFocus(false) || getToggleState() ? 2.F : 1.F));
     const bool minor = index >= library::kFifthsSectors;
+    const bool compact = unit < .42F;
     const auto size = std::clamp((minor ? 21.F : 25.F) * unit, 8.F, 18.F);
     const auto width = (minor ? 50.F : 80.F) * unit;
     const auto line = juce::Rectangle<float>(width, size).withCentre(label);
@@ -297,21 +343,26 @@ void FifthsWheel::Sector::paintButton(juce::Graphics &g, bool hovered, bool pres
         font.setHorizontalScale(font.getHorizontalScale() * width / natural);
     g.setColour(style::kText);
     g.setFont(font);
-    g.drawText(note, line.translated(0.F, -size * .42F), juce::Justification::centred);
-    const bool highlightedDeck = (a || b) && (selected || hovered || pressed);
-    g.setColour(highlightedDeck ? style::kText : style::kSecondary);
-    g.setFont(style::numberFont(size * .82F));
-    g.drawFittedText(busy ? tr("…") : juce::String(count),
-                     line.translated(0.F, size * .54F).getSmallestIntegerContainer(),
-                     juce::Justification::centred, 1);
-    const auto diameter = std::clamp(21.F * unit, 8.F, 15.F);
-    const auto y = -size - diameter * .43F;
+    g.drawText(note, compact ? line : line.translated(0.F, -size * .42F),
+               juce::Justification::centred);
+    if (!compact)
+    {
+        const bool highlightedDeck = (a || b) && (selected || hovered || pressed);
+        g.setColour(highlightedDeck ? style::kText : style::kSecondary);
+        g.setFont(style::numberFont(size * .82F));
+        g.drawFittedText(busy ? tr("…") : juce::String(count),
+                         line.translated(0.F, size * .54F).getSmallestIntegerContainer(),
+                         juce::Justification::centred, 1);
+    }
+    const auto diameter =
+        compact ? std::clamp(12.F * unit, 2.F, 4.F) : std::clamp(21.F * unit, 8.F, 15.F);
+    const auto origin = compact ? badge : label.translated(0.F, -size - diameter * .43F);
     if (a)
-        marker(g, label.translated(b ? -diameter * .56F : 0.F, y), diameter, audio::Deck::a,
-               wheel->colours);
+        marker(g, origin.translated(b ? -diameter * .56F : 0.F, 0.F), diameter, audio::Deck::a,
+               wheel->colours, compact);
     if (b)
-        marker(g, label.translated(a ? diameter * .56F : 0.F, y), diameter, audio::Deck::b,
-               wheel->colours);
+        marker(g, origin.translated(a ? diameter * .56F : 0.F, 0.F), diameter, audio::Deck::b,
+               wheel->colours, compact);
 }
 
 auto FifthsWheel::Sector::hitTest(int x, int y) -> bool

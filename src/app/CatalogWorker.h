@@ -64,6 +64,8 @@ struct ReanalysisProgress
     int processed{}, total{}, errors{}, incomplete{};
     Id singleId{};
     std::string singleTitle{};
+    int skipped{};
+    bool selection{};
     std::vector<ReanalysisRow> rows; // Outcomes for the published page only.
 };
 struct SuggestionResult
@@ -150,6 +152,7 @@ class CatalogWorker final
     void retryIncomplete();
     void reanalyzeAll();
     auto reanalyzeOne(const Track &) -> bool;
+    auto reanalyzeSelection(std::vector<Track>) -> std::uint64_t;
     void cancel();
     void refresh();
     auto take() -> std::optional<CatalogResult>;
@@ -160,7 +163,8 @@ class CatalogWorker final
         automatic,
         incomplete,
         all,
-        single
+        single,
+        selection
     };
 
     struct AnalysisPass
@@ -169,6 +173,10 @@ class CatalogWorker final
         AnalysisMode mode{AnalysisMode::automatic};
         std::uint64_t id{};
         bool useFile{true};
+        [[nodiscard]] auto targeted() const -> bool
+        {
+            return mode == AnalysisMode::single || mode == AnalysisMode::selection;
+        }
     };
 
     struct Job
@@ -193,7 +201,9 @@ class CatalogWorker final
     void publish(Catalog &, bool changed);
     void notifyChange();
     void requestAnalysis(AnalysisMode);
-    void beginSingle(Catalog &, const Track &, AnalysisPass);
+    auto requestTargets(std::vector<Track>, AnalysisMode) -> std::uint64_t;
+    void beginTargets(Catalog &, std::vector<Track>, AnalysisPass);
+    auto resolveTarget(Catalog &, const Track &) const -> std::optional<Track>;
     void beginAnalysis(Catalog &, AnalysisPass);
     void advanceAnalysis(Catalog &, bool ready);
     void stopAnalysis();
@@ -227,8 +237,9 @@ class CatalogWorker final
     std::optional<FolderImport> previewScan; // Worker only.
     std::optional<AnalysisPass> pendingAnalysis;
     bool dirty{true}, checking{true}, closing{}, busy{};
+    bool analysisActive{};         // Admission gate under mutex during scans and decoding.
     std::uint64_t nextGridWrite{}; // Single UI producer.
-    std::uint64_t nextReanalysis{}, singleTicket{};
+    std::uint64_t nextReanalysis{}, targetedTicket{};
     std::uint64_t requestId{}, publishedId{};
     std::atomic<std::uint64_t> cancellation{};
 

@@ -231,7 +231,23 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     CabinButton shortcuts;
     std::array<ActionButton, 8> pads;
     SampleLevelPanel sampleLevel{*this};
-    CabinSlider pitch;
+    class PitchSlider final : public CabinSlider
+    {
+      public:
+        explicit PitchSlider(DeckPads &);
+        void mouseDown(const juce::MouseEvent &) override;
+        void mouseDrag(const juce::MouseEvent &) override;
+        void mouseUp(const juce::MouseEvent &) override;
+        void focusLost(FocusChangeType) override;
+
+      private:
+        DeckPads &owner;
+        double origin{}, distancePerPoint{}, lastPitch{};
+        std::uint64_t generation{};
+        int range{};
+        bool precise{}, dragging{};
+    };
+    PitchSlider pitch{*this};
     PitchReadout pitchValue;
     FinePitchPanel finePitch;
     CabinButton fineDown, fineUp, fineCenter;
@@ -239,6 +255,6 @@ class DeckPads final : public juce::Component, private juce::KeyListener
     juce::String padsTitle, samplerNotice;
     std::optional<unsigned> menuBank;
     juce::Rectangle<int> tempoHeading, loopHeading, padsHeading, bankDivider;
-    bool pitchDragging{}, announcedFollowing{};
+    bool announcedFollowing{};
 };
 } // namespace dj::ui

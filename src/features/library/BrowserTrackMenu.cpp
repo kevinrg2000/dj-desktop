@@ -71,8 +71,13 @@ void TrackBrowser::trackMenu(juce::Component *anchor, juce::Rectangle<int> area)
     clearSuggestion();
     juce::PopupMenu menu;
     const auto *record = trackMenuRecord(target->file);
-    const auto enabled = canReanalyze(*target, record);
-    menu.addItem(kReanalyze, tr("Reanalizar esta pista"), enabled);
+    auto group = analysisTargets();
+    const auto multipleTracks =
+        group.size() > 1 && table.marks().contains(target->file.getFullPathName());
+    const auto enabled =
+        multipleTracks ? canAnalyzeSelection(group) : canReanalyze(*target, record);
+    menu.addItem(kReanalyze, multipleTracks ? selectionTitle(group) : tr("Reanalizar esta pista"),
+                 enabled);
     if (source.kind == Origin::temporary)
         menu.addSectionHeader(tr("Guarda la pista en Biblioteca para añadirla a la cola"));
     else
@@ -80,7 +85,7 @@ void TrackBrowser::trackMenu(juce::Component *anchor, juce::Rectangle<int> area)
     if (source.kind == Origin::upNext)
         menu.addItem(kDropQueue, tr("Quitar de la cola"),
                      target->item != 0 && !libraryModel.queueEditing());
-    if (!enabled)
+    if (!enabled && !multipleTracks)
         menu.addSectionHeader(selectedProtected() ? protectedFileText()
                               : !target->file.existsAsFile() ||
                                       (record && record->status != library::Status::available)
@@ -104,8 +109,11 @@ void TrackBrowser::trackMenu(juce::Component *anchor, juce::Rectangle<int> area)
     if (!area.isEmpty())
         placement = placement.withTargetScreenArea(area);
     menu.showMenuAsync(placement,
-                       [safe = SafePointer<TrackBrowser>{this}, saved = *target](int id)
+                       [safe = SafePointer<TrackBrowser>{this}, saved = *target,
+                        group = std::move(group), multipleTracks](int id) mutable
                        {
+                           if (safe && id == kReanalyze && multipleTracks)
+                               return safe->runSelection(std::move(group));
                            if (safe && id)
                                safe->chooseTrackAction(saved, id);
                        });
@@ -145,6 +153,7 @@ void TrackBrowser::chooseTrackAction(const TrackMenuTarget &target, int choice)
         {
             clearSuggestion();
             libraryModel.notice.clear();
+            includeTemporary = false;
             showingTemporaryResult = record == nullptr;
             if (showingTemporaryResult)
                 return rebuildFolder(true);
@@ -275,7 +284,8 @@ void BrowserTable::pickMarkedRow(int row, juce::ModifierKeys modifiers)
     else
     {
         // A plain directory click focuses it for navigation. Mark directories with modifiers.
-        if (!item.markFolder && (markAnchor != item.markPath || !isMarked(item)))
+        if (!item.markFolder &&
+            (item.trackId > 0 || markAnchor != item.markPath || !isMarked(item)))
         {
             markedPaths.clear();
             markedPaths.emplace(item.markPath, false);
@@ -294,6 +304,9 @@ void BrowserTable::cellClicked(int row, int, const juce::MouseEvent &event)
     {
         if (onTrackMenu)
         {
+            const auto &item = rows[static_cast<std::size_t>(row)];
+            if (!item.markFolder && !isMarked(item))
+                clearMarks();
             select(row);
             onTrackMenu(table, {event.getScreenPosition(), {1, 1}});
         }

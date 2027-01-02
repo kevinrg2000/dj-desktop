@@ -3,6 +3,7 @@
 #include "features/library/TrackBrowser.h"
 #include "infrastructure/MediaInfo.h"
 #include "infrastructure/catalog/Catalog.h"
+#include "ui/Cabin.h"
 
 namespace
 {
@@ -169,6 +170,8 @@ void checkCatalogue(Rig &rig)
         },
         "load every occurrence of the playlist");
     find<juce::Button>(rig.browser, "library-fifths-toggle").onClick();
+    check(!rig.browser.expanded(), "opening Quintas leaves the dock in place");
+    find<juce::Button>(rig.browser, "library-toggle").onClick();
     rig.wait([&] { return rig.model.page.tones.keys[0] == 102; },
              "count every playlist occurrence");
     checkPlacement(rig);
@@ -336,6 +339,87 @@ void checkTemporary(Rig &rig, const juce::File &directory)
     find<juce::Button>(rig.wheel, "library-fifths-all").onClick();
     rig.wait([&] { return rig.table.getNumRows() == 1; }, "return to temporary text results");
 }
+
+void checkDockedWheel(Rig &rig, const std::filesystem::path &path, const juce::File &gallery)
+{
+    ui::Cabin cabin(rig.session, false, path);
+    auto &wheel = find<ui::FifthsWheel>(cabin, "library-fifths-wheel");
+    auto &browser = dynamic_cast<ui::TrackBrowser &>(*wheel.getParentComponent());
+    auto &toggle = find<juce::Button>(browser, "library-fifths-toggle");
+    auto &table = find<juce::TableListBox>(browser, "library-results");
+    auto &expand = find<juce::Button>(browser, "library-toggle");
+    const auto parts = std::array{
+        &find<juce::Component>(cabin, "deck-a"),
+        &find<juce::Component>(cabin, "deck-b"),
+        find<juce::Component>(cabin, "crossfader").getParentComponent(),
+        &find<juce::Component>(cabin, "wave-detail-a"),
+        &find<juce::Component>(cabin, "wave-detail-b"),
+    };
+    const auto wait = [&](const auto &condition, const char *name)
+    {
+        fixture::waitFor(
+            &rig.hardware, rig.session,
+            [&](const auto &view)
+            {
+                browser.show(view);
+                return !browser.library().searching && condition();
+            },
+            name);
+    };
+    cabin.setSize(960, 660);
+    wait([&] { return table.getNumRows() == 3; }, "dock shows all three fifths fixtures");
+    for (const auto &[width, height] : {std::pair{960, 660}, {1280, 800}, {1920, 1080}})
+    {
+        cabin.setSize(width, height);
+        const auto layout = [&](auto *part)
+        { return cabin.getLocalArea(part, part->getLocalBounds()); };
+        std::array<juce::Rectangle<int>, parts.size()> original{};
+        std::ranges::transform(parts, original.begin(), layout);
+        const auto name = "quintas-cabina-" + juce::String(width);
+        const auto scale = width == 1920 ? 2 : 1;
+        fixture::capture(cabin, gallery, name + "-cerrado", scale);
+        toggle.onClick();
+        wait([&] { return table.getNumRows() == 3; }, "settle the dock while the wheel is open");
+        check(wheel.isVisible() && !browser.expanded() &&
+                  layout(&wheel).getRight() == layout(&table).getX(),
+              "show the wheel inside the dock beside the table");
+        for (std::size_t i = 0; i < parts.size(); ++i)
+            check(parts[i]->isVisible() && layout(parts[i]) == original[i],
+                  "opening Quintas retains deck, mixer and waveform bounds");
+        for (int tone = 0; tone < 24; ++tone)
+        {
+            auto &sector = find<juce::Button>(wheel, "library-fifths-key-" + juce::String(tone));
+            const auto centre = sector.getBounds().getCentre();
+            check(wheel.getComponentAt(centre) == &sector &&
+                      wheel.getLocalBounds().contains(centre),
+                  "all wheel sectors are clickable in the short dock");
+        }
+        fixture::capture(cabin, gallery, name + "-abierto", scale);
+        toggle.onClick();
+        check(!wheel.isVisible() && !browser.expanded(), "close only Quintas");
+    }
+
+    rig.session.play(audio::Deck::a);
+    wait([&] { return rig.session.snapshot().decks[0].playRequested; },
+         "start the silent track before filtering");
+    const auto playingFrom = rig.session.snapshot().decks[0].positionSeconds;
+    toggle.onClick();
+    find<juce::Button>(wheel, "library-fifths-key-21").onClick();
+    wait([&] { return table.getNumRows() == 1; }, "filter the dock by the exact tone");
+    const auto playing = rig.session.snapshot().decks[0];
+    check(playing.state == audio::State::playing && playing.positionSeconds > playingFrom,
+          "filtering through Quintas leaves the playing deck running");
+    rig.session.pause(audio::Deck::a);
+    fixture::renderSilentBlock(rig.hardware);
+    expand.onClick();
+    check(browser.expanded() && wheel.isVisible(), "allow manual expansion from the open wheel");
+    expand.onClick();
+    check(!browser.expanded() && wheel.isVisible() && table.getNumRows() == 1,
+          "restoring the cabin keeps the wheel and its filter");
+    find<juce::Button>(wheel, "library-fifths-all").onClick();
+    wait([&] { return table.getNumRows() == 3; }, "clear tone without expanding the library");
+    std::cout << "PASS: Fifths wheel in the dock keeps the cabin visible and its bounds fixed\n";
+}
 } // namespace
 
 void checkFifthsWheel()
@@ -363,6 +447,7 @@ void checkFifthsWheel()
     const auto gallery =
         juce::File::getCurrentWorkingDirectory().getChildFile("fifths-wheel-screens");
     check(gallery.createDirectory().wasOk(), "create fifths screenshots");
+    checkDockedWheel(rig, path, gallery);
     fixture::capture(rig.browser, gallery, "quintas-960");
     rig.browser.setSize(960, 494);
     fixture::capture(rig.browser, gallery, "quintas-compacta");
